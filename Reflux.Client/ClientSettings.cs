@@ -1,0 +1,39 @@
+using System.Text.Json;
+
+namespace Reflux.Client
+{
+    /// <summary>
+    /// Connection settings, stored as client.json next to the executable
+    /// </summary>
+    public class ClientSettings
+    {
+        public string Host { get; set; } = "localhost";
+        public int Port { get; set; } = 8790;
+        public string ApiKey { get; set; } = "";
+        public int PollIntervalMs { get; set; } = 2000;
+
+        static string FilePath => Path.Combine(AppContext.BaseDirectory, "client.json");
+        static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+        public static ClientSettings Load()
+        {
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    return JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FilePath)) ?? new ClientSettings();
+                }
+            }
+            catch
+            {
+                /* Fall back to defaults on broken file */
+            }
+            return new ClientSettings();
+        }
+
+        public void Save()
+        {
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
+        }
+    }
+}

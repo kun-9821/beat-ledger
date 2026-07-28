@@ -1,0 +1,49 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Reflux.Client
+{
+    /// <summary>
+    /// HTTP client for the Reflux core API
+    /// </summary>
+    public sealed class ApiClient : IDisposable
+    {
+        static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+        readonly HttpClient http;
+
+        public ApiClient(string host, int port, string apiKey)
+        {
+            http = new HttpClient
+            {
+                BaseAddress = new Uri($"http://{host}:{port}/"),
+                Timeout = TimeSpan.FromSeconds(10),
+            };
+            if (!string.IsNullOrEmpty(apiKey))
+            {
+                http.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
+            }
+        }
+
+        public string BaseAddress => http.BaseAddress.ToString();
+
+        public Task<StatusDto> GetStatusAsync(CancellationToken ct = default) => Get<StatusDto>("api/status", ct);
+        public Task<List<SongDto>> GetSongsAsync(CancellationToken ct = default) => Get<List<SongDto>>("api/songs", ct);
+        public Task<List<ChartDto>> GetChartsAsync(CancellationToken ct = default) => Get<List<ChartDto>>("api/charts", ct);
+        public Task<List<ScoreDto>> GetScoresAsync(CancellationToken ct = default) => Get<List<ScoreDto>>("api/scores", ct);
+
+        public async Task RequestRetryAsync(CancellationToken ct = default)
+        {
+            using var res = await http.PostAsync("api/attach/retry", new ByteArrayContent(Array.Empty<byte>()), ct);
+            res.EnsureSuccessStatusCode();
+        }
+
+        async Task<T> Get<T>(string path, CancellationToken ct)
+        {
+            using var res = await http.GetAsync(path, ct);
+            res.EnsureSuccessStatusCode();
+            return await res.Content.ReadFromJsonAsync<T>(JsonOptions, ct);
+        }
+
+        public void Dispose() => http.Dispose();
+    }
+}

@@ -1,0 +1,145 @@
+namespace Reflux.Client
+{
+    /* DTOs matching the Reflux core API (Reflux/Api/*.cs). JSON is camelCase. */
+
+    public class StatusDto
+    {
+        public int ApiVersion { get; set; }
+        public string InstanceId { get; set; }
+        public string RefluxVersion { get; set; }
+        public string AttachState { get; set; }
+        public DateTime AttachStateSince { get; set; }
+        public string Message { get; set; }
+        public int? ProcessId { get; set; }
+        public string GameVersion { get; set; }
+        public string OffsetsVersion { get; set; }
+        public bool PlayStateDetection { get; set; }
+        public string GameState { get; set; }
+        public CurrentChartDto CurrentChart { get; set; }
+        public int SongsRevision { get; set; }
+        public int ScoresRevision { get; set; }
+        public int SessionPlays { get; set; }
+        public DateTime ServerTime { get; set; }
+    }
+
+    public class CurrentChartDto
+    {
+        public string SongId { get; set; }
+        public string Title { get; set; }
+        public string Difficulty { get; set; }
+    }
+
+    public class SongDto
+    {
+        public string Id { get; set; }
+        public string Title { get; set; }
+        public string Title2 { get; set; }
+        public string Artist { get; set; }
+        public string Genre { get; set; }
+        public int Folder { get; set; }
+        public string UnlockType { get; set; }
+        public string Label { get; set; }
+    }
+
+    public class ChartDto
+    {
+        public string SongId { get; set; }
+        public string Difficulty { get; set; }
+        public int Level { get; set; }
+        public int Notes { get; set; }
+        public string Bpm { get; set; }
+    }
+
+    public class ScoreDto
+    {
+        public string SongId { get; set; }
+        public string Difficulty { get; set; }
+        public bool Unlocked { get; set; }
+        public string Lamp { get; set; }
+        public string Grade { get; set; }
+        public int ExScore { get; set; }
+        public int? MissCount { get; set; }
+        public int? PGreat { get; set; }
+        public int? Great { get; set; }
+        public int? Bad { get; set; }
+        public int? Poor { get; set; }
+    }
+
+    /// <summary>
+    /// Display names and orders shared by the UI and the database view
+    /// </summary>
+    public static class Names
+    {
+        public static readonly string[] ClearMarks =
+        {
+            "LOCKED", "NO PLAY", "FAILED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR",
+            "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR",
+        };
+
+        public static readonly string[] DjLevels =
+        {
+            "LOCKED", "NO PLAY", "F", "E", "D", "C", "B", "A", "AA", "AAA", "MAX",
+        };
+
+        /// <summary>Lamp code from the core API → clear mark display name</summary>
+        public static readonly Dictionary<string, string> LampToClearMark = new()
+        {
+            ["NP"] = "NO PLAY",
+            ["F"] = "FAILED",
+            ["AC"] = "ASSIST CLEAR",
+            ["EC"] = "EASY CLEAR",
+            ["NC"] = "CLEAR",
+            ["HC"] = "HARD CLEAR",
+            ["EX"] = "EXHARD CLEAR",
+            ["FC"] = "FULLCOMBO CLEAR",
+            ["PFC"] = "PERFECT CLEAR",
+        };
+
+        public static readonly Dictionary<char, string> ChartTypes = new()
+        {
+            ['B'] = "BEGINNER",
+            ['N'] = "NORMAL",
+            ['H'] = "HYPER",
+            ['A'] = "ANOTHER",
+            ['L'] = "LEGGENDARIA",
+        };
+
+        public static readonly string[] ChartTypeOrder = { "BEGINNER", "NORMAL", "HYPER", "ANOTHER", "LEGGENDARIA" };
+
+        /// <summary>
+        /// Default series names by the game's version folder number. Stored in the series table on first run,
+        /// edit the table to correct names (the numbering has not been verified against every game build).
+        /// </summary>
+        public static readonly (int no, string name)[] DefaultSeries =
+        {
+            (1, "1st style"), (2, "2nd style"), (3, "3rd style"), (4, "4th style"), (5, "5th style"),
+            (6, "6th style"), (7, "7th style"), (8, "8th style"), (9, "9th style"), (10, "10th style"),
+            (11, "11 IIDX RED"), (12, "12 HAPPY SKY"), (13, "13 DistorteD"), (14, "14 GOLD"),
+            (15, "15 DJ TROOPERS"), (16, "16 EMPRESS"), (17, "17 SIRIUS"), (18, "18 Resort Anthem"),
+            (19, "19 Lincle"), (20, "20 tricoro"), (21, "21 SPADA"), (22, "22 PENDUAL"), (23, "23 copula"),
+            (24, "24 SINOBUZ"), (25, "25 CANNON BALLERS"), (26, "26 Rootage"), (27, "27 HEROIC VERSE"),
+            (28, "28 BISTROVER"), (29, "29 CastHour"), (30, "30 RESIDENT"), (31, "31 EPOLIS"),
+            (32, "32 Pinky Crush"), (33, "33 Sparkle Shower"),
+        };
+
+        public static string AttachStateJa(string state) => state switch
+        {
+            "waitingForProcess" => "INFINITAS 待機中",
+            "checkingVersion" => "バージョン確認中",
+            "offsetSearch" => "オフセット不一致（ゲームPCのコンソールで操作が必要）",
+            "loading" => "曲データ読込中",
+            "ready" => "監視中",
+            null => "-",
+            _ => state,
+        };
+
+        public static string GameStateJa(string state) => state switch
+        {
+            "songSelect" => "選曲中",
+            "playing" => "プレー中",
+            "resultScreen" => "リザルト",
+            null => "-",
+            _ => state,
+        };
+    }
+}
