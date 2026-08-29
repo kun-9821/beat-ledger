@@ -31,7 +31,12 @@ namespace Reflux.Client
             ("ミスカウント", 80, HorizontalAlignment.Right, r => Played(r) ? (r.MissCount?.ToString() ?? "-") : "", r => r.MissCount ?? int.MaxValue),
             ("BAD", 50, HorizontalAlignment.Right, r => Dash(r, r.Bad), r => r.Bad ?? -1),
             ("POOR", 50, HorizontalAlignment.Right, r => Dash(r, r.Poor), r => r.Poor ?? -1),
+            ("DJ POINT", 75, HorizontalAlignment.Right, r => Djp(r.DjPoint, r.IsSongBest), r => r.DjPoint ?? -1),
+            ("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),
         };
+
+        /// <summary>2 decimals, "*" marks the chart that counts as the song's DJ POINT</summary>
+        static string Djp(double? v, bool songBest) => v.HasValue ? v.Value.ToString("F2") + (songBest ? "*" : "") : "";
 
         static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED";
         static string Dash(ChartRow r, int? v) => Played(r) ? (v?.ToString() ?? "-") : "";

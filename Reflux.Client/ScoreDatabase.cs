@@ -26,6 +26,12 @@ namespace Reflux.Client
         public int? Great { get; set; }
         public int? Bad { get; set; }
         public int? Poor { get; set; }
+        /// <summary>DJ POINT of this chart, null when not played</summary>
+        public double? DjPoint { get; set; }
+        /// <summary>DJ POINT of the song (highest chart of the same song and play side)</summary>
+        public double? SongDjPoint { get; set; }
+        /// <summary>This chart is the one that counts for the song's DJ POINT (one chart per song and play side)</summary>
+        public bool IsSongBest { get; set; }
     }
 
     public class FolderInfo
@@ -164,14 +170,22 @@ CREATE TABLE IF NOT EXISTS folder (
                 tx, ("$g", group), ("$n", name), ("$o", order), ("$c", condition));
         }
 
-        /// <summary>Views are recreated on every start so display rules can change without migration</summary>
+        /// <summary>
+        /// Views are recreated on every start so display rules can change without migration.
+        /// DJ POINT (bemaniwiki "隠し要素" DJ POINT算出式): EX score × (100 + clear lamp bonus + DJ level bonus) ÷ 10000.
+        ///   lamp:  ASSIST CLEAR or lower 0 / EASY 10 / CLEAR 15 / HARD 20 / EX HARD 25 / FULL COMBO (and PERFECT) 30
+        ///   level: B or lower 0 / A 10 / AA 15 / AAA 20
+        /// A song's DJ POINT is its highest chart within the play side (SP and DP are counted separately).
+        /// Note: the core's Utils.CalculateDJP uses different lamp bonuses (EASY 5, CLEAR 10, PFC 35), not used here.
+        /// </summary>
         void CreateViews()
         {
             var lampCase = string.Join("\n        ",
                 Names.LampToClearMark.Select(kv => $"WHEN sc.lamp = '{kv.Key}' THEN '{kv.Value}'"));
             Exec($@"
 DROP VIEW IF EXISTS v_chart;
-CREATE VIEW v_chart AS
+DROP VIEW IF EXISTS v_chart_base;
+CREATE VIEW v_chart_base AS
 SELECT
     c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
     s.title, s.title2, s.artist, s.genre, s.series_no,
@@ -189,11 +203,26 @@ SELECT
         WHEN sc.grade IS NULL OR sc.grade = 'NP' THEN 'NO PLAY'
         WHEN c.notes > 0 AND sc.ex_score >= c.notes * 2 THEN 'MAX'
         ELSE sc.grade
-    END AS dj_level
+    END AS dj_level,
+    CASE WHEN sc.ex_score > 0 THEN
+        sc.ex_score * (100
+            + CASE sc.lamp WHEN 'EC' THEN 10 WHEN 'NC' THEN 15 WHEN 'HC' THEN 20 WHEN 'EX' THEN 25
+                           WHEN 'FC' THEN 30 WHEN 'PFC' THEN 30 ELSE 0 END
+            + CASE sc.grade WHEN 'A' THEN 10 WHEN 'AA' THEN 15 WHEN 'AAA' THEN 20 ELSE 0 END) / 10000.0
+    END AS dj_point
 FROM chart c
 JOIN song s ON s.song_id = c.song_id
 LEFT JOIN score sc ON sc.song_id = c.song_id AND sc.difficulty = c.difficulty
-LEFT JOIN series se ON se.series_no = s.series_no;");
+LEFT JOIN series se ON se.series_no = s.series_no;
+
+CREATE VIEW v_chart AS
+SELECT b.*,
+    MAX(b.dj_point) OVER w AS song_dj_point,
+    CASE WHEN b.dj_point IS NOT NULL
+          AND ROW_NUMBER() OVER (PARTITION BY b.song_id, b.play_side ORDER BY b.dj_point DESC, b.difficulty) = 1
+         THEN 1 ELSE 0 END AS is_song_best
+FROM v_chart_base b
+WINDOW w AS (PARTITION BY b.song_id, b.play_side);");
         }
         #endregion
 
@@ -323,7 +352,8 @@ LEFT JOIN series se ON se.series_no = s.series_no;");
         public List<ChartRow> GetCharts(string playSide, string condition)
         {
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
-                    series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor
+                    series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
+                    dj_point, song_dj_point, is_song_best
                 FROM v_chart WHERE play_side = $side {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -355,6 +385,9 @@ LEFT JOIN series se ON se.series_no = s.series_no;");
                     Great = NullableInt(r, 18),
                     Bad = NullableInt(r, 19),
                     Poor = NullableInt(r, 20),
+                    DjPoint = r.IsDBNull(21) ? null : r.GetDouble(21),
+                    SongDjPoint = r.IsDBNull(22) ? null : r.GetDouble(22),
+                    IsSongBest = r.GetInt32(23) == 1,
                 });
             }
             return rows;

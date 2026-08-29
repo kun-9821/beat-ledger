@@ -1,0 +1,87 @@
+namespace Reflux.Client
+{
+    /// <summary>One row of a statistics table. Section rows only have a label.</summary>
+    public class StatsRow
+    {
+        public string Label { get; init; }
+        public bool IsSection { get; init; }
+        public string[] Values { get; init; }
+    }
+
+    /// <summary>Statistics table: rows = metrics, columns = categories (+ Total as the last column)</summary>
+    public class StatsTable
+    {
+        public string[] Columns { get; init; }
+        public List<StatsRow> Rows { get; } = new();
+    }
+
+    public static class StatsCalculator
+    {
+        /* Display order of the count rows (best first, as in the old Excel sheet) */
+        static readonly string[] ClearOrder =
+        {
+            "PERFECT CLEAR", "FULLCOMBO CLEAR", "EXHARD CLEAR", "HARD CLEAR", "CLEAR", "EASY CLEAR",
+            "ASSIST CLEAR", "FAILED", "NO PLAY", "LOCKED",
+        };
+        static readonly string[] DjLevelOrder = { "MAX", "AAA", "AA", "A", "B", "C", "D", "E", "F", "NO PLAY", "LOCKED" };
+        /* Rate rows are cumulative: "HARD CLEAR以上" etc. */
+        const int ClearRateRows = 7;   /* PERFECT .. ASSIST CLEAR */
+        const int DjLevelRateRows = 9; /* MAX .. F */
+
+        /// <param name="categories">Columns: name and the charts that belong to it</param>
+        /// <param name="all">Charts of the Total column (normally the union of the categories)</param>
+        public static StatsTable Build(IReadOnlyList<(string name, List<ChartRow> rows)> categories, List<ChartRow> all)
+        {
+            var cols = categories.Select(c => c.rows).Append(all).ToList();
+            var table = new StatsTable { Columns = categories.Select(c => c.name).Append("Total").ToArray() };
+
+            void Section(string label) => table.Rows.Add(new StatsRow { Label = label, IsSection = true });
+            void Row(string label, Func<List<ChartRow>, string> value) =>
+                table.Rows.Add(new StatsRow { Label = label, Values = cols.Select(value).ToArray() });
+
+            Section("譜面数・DJ POINT");
+            Row("譜面数", rs => rs.Count.ToString("N0"));
+            Row("解禁済み譜面数（割合の分母）", rs => Unlocked(rs).ToString("N0"));
+            Row("1譜面の最大 DJ POINT", rs => Fmt(rs.Max(r => r.DjPoint)));
+            Row("DJ POINT 合計（全譜面）", rs => Fmt(rs.Sum(r => r.DjPoint ?? 0)));
+            Row("DJ POINT 合計（曲ごとの最高譜面のみ）", rs => Fmt(rs.Where(r => r.IsSongBest).Sum(r => r.DjPoint ?? 0)));
+
+            Section("クリアマーク");
+            foreach (var mark in ClearOrder)
+            {
+                Row(mark, rs => rs.Count(r => r.ClearMark == mark).ToString("N0"));
+            }
+            Section("クリアマーク（以上の割合）");
+            for (int i = 0; i < ClearRateRows; i++)
+            {
+                var marks = ClearOrder.Take(i + 1).ToHashSet();
+                Row($"{ClearOrder[i]} 以上", rs => Rate(rs.Count(r => marks.Contains(r.ClearMark)), Unlocked(rs)));
+            }
+
+            Section("DJ LEVEL");
+            foreach (var level in DjLevelOrder)
+            {
+                Row(level, rs => rs.Count(r => r.DjLevel == level).ToString("N0"));
+            }
+            Section("DJ LEVEL（以上の割合）");
+            for (int i = 0; i < DjLevelRateRows; i++)
+            {
+                var levels = DjLevelOrder.Take(i + 1).ToHashSet();
+                Row($"{DjLevelOrder[i]} 以上", rs => Rate(rs.Count(r => levels.Contains(r.DjLevel)), Unlocked(rs)));
+            }
+            return table;
+        }
+
+        static int Unlocked(List<ChartRow> rs) => rs.Count(r => r.ClearMark != "LOCKED");
+        static string Fmt(double? v) => v.HasValue ? v.Value.ToString("N2") : "-";
+        static string Rate(int n, int total) => total == 0 ? "-" : ((double)n / total).ToString("0.00%");
+
+        /// <summary>Chart types that exist in the rows, in the fixed type order (DP has no BEGINNER)</summary>
+        public static string[] ChartTypesOf(List<ChartRow> rows) =>
+            Names.ChartTypeOrder.Where(t => rows.Any(r => r.ChartType == t)).ToArray();
+
+        /// <summary>Category list "by chart type"</summary>
+        public static List<(string, List<ChartRow>)> ByChartType(List<ChartRow> rows, string[] types) =>
+            types.Select(t => (t, rows.Where(r => r.ChartType == t).ToList())).ToList();
+    }
+}

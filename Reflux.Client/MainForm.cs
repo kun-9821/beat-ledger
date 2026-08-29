@@ -30,11 +30,13 @@ namespace Reflux.Client
 
         readonly ScoreListView spView = new("SP") { Dock = DockStyle.Fill };
         readonly ScoreListView dpView = new("DP") { Dock = DockStyle.Fill };
+        readonly StatsView spStats = new("SP") { Dock = DockStyle.Fill };
+        readonly StatsView dpStats = new("DP") { Dock = DockStyle.Fill };
 
         public MainForm()
         {
             Text = $"Reflux Client {Application.ProductVersion.Split('+')[0]}";
-            Width = 1500;
+            Width = 1700;
             Height = 850;
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -86,18 +88,9 @@ namespace Reflux.Client
             });
             lblMessage.ForeColor = Color.Firebrick;
 
-            var sideTabs = new TabControl { Dock = DockStyle.Fill };
-            var spPage = new TabPage("SP");
-            spPage.Controls.Add(spView);
-            var dpPage = new TabPage("DP");
-            dpPage.Controls.Add(dpView);
-            sideTabs.TabPages.Add(spPage);
-            sideTabs.TabPages.Add(dpPage);
-
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
-            var scorePage = new TabPage("曲スコア一覧");
-            scorePage.Controls.Add(sideTabs);
-            mainTabs.TabPages.Add(scorePage);
+            mainTabs.TabPages.Add(SidePage("曲スコア一覧", spView, dpView));
+            mainTabs.TabPages.Add(SidePage("統計", spStats, dpStats));
 
             var strip = new StatusStrip();
             strip.Items.Add(stLabel);
@@ -107,6 +100,21 @@ namespace Reflux.Client
             Controls.Add(connBar);
             Controls.Add(strip);
             UpdateStatusLabels(null, null);
+        }
+
+        /// <summary>Main tab page holding SP / DP sub tabs</summary>
+        static TabPage SidePage(string title, Control sp, Control dp)
+        {
+            var sideTabs = new TabControl { Dock = DockStyle.Fill };
+            var spPage = new TabPage("SP");
+            spPage.Controls.Add(sp);
+            var dpPage = new TabPage("DP");
+            dpPage.Controls.Add(dp);
+            sideTabs.TabPages.Add(spPage);
+            sideTabs.TabPages.Add(dpPage);
+            var page = new TabPage(title);
+            page.Controls.Add(sideTabs);
+            return page;
         }
 
         #region Connection
@@ -214,6 +222,8 @@ namespace Reflux.Client
             {
                 spView.Reload(db);
                 dpView.Reload(db);
+                spStats.Reload(db);
+                dpStats.Reload(db);
             }
             catch (Exception e)
             {

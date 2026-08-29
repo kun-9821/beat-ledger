@@ -1,0 +1,258 @@
+namespace Reflux.Client
+{
+    /// <summary>
+    /// Statistics of one play side (SP / DP): sub tabs for overall (by chart type), by level, by series,
+    /// and folder × chart type (folder chosen from the same folder tree as the score list).
+    /// </summary>
+    public class StatsView : UserControl
+    {
+        readonly string playSide;
+        readonly StatsGrid overall = new(false);
+        readonly StatsGrid byLevel = new(false);
+        readonly StatsGrid bySeries = new(true);
+        readonly StatsGrid byFolder = new(false);
+        readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
+        readonly Label folderTitle = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
+        ScoreDatabase db;
+        string[] chartTypes = Array.Empty<string>();
+        bool firstLoad = true;
+
+        public StatsView(string playSide)
+        {
+            this.playSide = playSide;
+
+            var tabs = new TabControl { Dock = DockStyle.Fill };
+            tabs.TabPages.Add(Page("全体（譜面種別）", overall));
+            tabs.TabPages.Add(Page("Lv別", byLevel));
+            tabs.TabPages.Add(Page("シリーズ別", bySeries));
+
+            tree.AfterSelect += (_, _) => ShowSelectedFolder();
+            var right = new Panel { Dock = DockStyle.Fill };
+            byFolder.Dock = DockStyle.Fill;
+            right.Controls.Add(byFolder);
+            right.Controls.Add(folderTitle);
+            var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
+            split.Panel1.Controls.Add(tree);
+            split.Panel2.Controls.Add(right);
+            HandleCreated += (_, _) => split.SplitterDistance = 230;
+            var folderPage = new TabPage("フォルダ×譜面種別");
+            folderPage.Controls.Add(split);
+            tabs.TabPages.Add(folderPage);
+
+            var note = new Label
+            {
+                Dock = DockStyle.Bottom,
+                Height = 36,
+                ForeColor = SystemColors.GrayText,
+                Padding = new Padding(4, 2, 4, 2),
+                Text = "割合は解禁済み譜面数が分母（「以上」は上位のマークを含む累計）。DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000（bemaniwiki の算出式）。\n" +
+                       "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。",
+            };
+
+            Controls.Add(tabs);
+            Controls.Add(note);
+        }
+
+        static TabPage Page(string title, Control content)
+        {
+            var page = new TabPage(title);
+            content.Dock = DockStyle.Fill;
+            page.Controls.Add(content);
+            return page;
+        }
+
+        public void Reload(ScoreDatabase database)
+        {
+            db = database;
+            var all = db.GetCharts(playSide, null);
+            chartTypes = StatsCalculator.ChartTypesOf(all);
+
+            overall.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all));
+
+            var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
+                .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
+            byLevel.SetTable(StatsCalculator.Build(levels, all));
+
+            var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
+                .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
+            bySeries.SetTable(StatsCalculator.Build(series, all));
+
+            ReloadTree();
+        }
+
+        void ReloadTree()
+        {
+            var selectedKey = tree.SelectedNode?.Name;
+            var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
+
+            tree.BeginUpdate();
+            tree.Nodes.Clear();
+            foreach (var g in db.GetFolderTree(playSide))
+            {
+                var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
+                foreach (var f in g.Folders)
+                {
+                    var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
+                    groupNode.Nodes.Add(new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f });
+                }
+                tree.Nodes.Add(groupNode);
+                if (expanded.Contains(groupNode.Name) || (firstLoad && g.GroupId == ScoreDatabase.GroupSeries))
+                {
+                    groupNode.Expand();
+                }
+            }
+            tree.EndUpdate();
+
+            TreeNode toSelect = selectedKey == null ? null : tree.Nodes.Find(selectedKey, true).FirstOrDefault();
+            if (toSelect == null && firstLoad)
+            {
+                toSelect = tree.Nodes.Find($"g{ScoreDatabase.GroupSeries}", false).FirstOrDefault()?.Nodes.Cast<TreeNode>().FirstOrDefault();
+            }
+            firstLoad = false;
+            if (toSelect != null)
+            {
+                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolder via AfterSelect (nodes are new objects) */
+            }
+            else
+            {
+                byFolder.SetTable(null);
+                folderTitle.Text = "左のフォルダを選択してください";
+            }
+        }
+
+        void ShowSelectedFolder()
+        {
+            if (db == null || tree.SelectedNode == null) { return; }
+            var node = tree.SelectedNode;
+            List<ChartRow> rows;
+            if (node.Tag is FolderInfo f)
+            {
+                if (f.Count < 0) { byFolder.SetTable(null); folderTitle.Text = $"条件式エラー: {f.Condition}"; return; }
+                rows = db.GetCharts(playSide, f.Condition);
+                folderTitle.Text = $"{node.Parent.Text} / {f.Name}: {rows.Count} 譜面";
+            }
+            else
+            {
+                rows = db.GetCharts(playSide, null);
+                folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
+            }
+            byFolder.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows));
+        }
+    }
+
+    /// <summary>DataGridView rendering of a StatsTable with a "swap rows and columns" option</summary>
+    public class StatsGrid : UserControl
+    {
+        static readonly Color SectionBack = Color.FromArgb(198, 217, 241);
+        readonly DataGridView grid;
+        readonly CheckBox chkTranspose;
+        StatsTable table;
+
+        public StatsGrid(bool transposed)
+        {
+            grid = new DataGridView
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                AllowUserToOrderColumns = false,
+                RowHeadersVisible = false,
+                SelectionMode = DataGridViewSelectionMode.CellSelect,
+                ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+                BackgroundColor = SystemColors.Window,
+                BorderStyle = BorderStyle.None,
+            };
+            grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            grid.RowTemplate.Height = 22;
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?.SetValue(grid, true);
+
+            chkTranspose = new CheckBox { Text = "縦横を入れ替える", AutoSize = true, Checked = transposed, Dock = DockStyle.Top, Padding = new Padding(4, 2, 0, 2) };
+            chkTranspose.CheckedChanged += (_, _) => Render();
+
+            Controls.Add(grid);
+            Controls.Add(chkTranspose);
+        }
+
+        public void SetTable(StatsTable t)
+        {
+            table = t;
+            Render();
+        }
+
+        void Render()
+        {
+            var first = grid.FirstDisplayedScrollingRowIndex;
+            grid.SuspendLayout();
+            grid.Rows.Clear();
+            grid.Columns.Clear();
+            if (table != null)
+            {
+                if (chkTranspose.Checked) { RenderTransposed(); } else { RenderNormal(); }
+                if (grid.Columns.Count > 0) { grid.Columns[0].Frozen = true; }
+                foreach (DataGridViewColumn c in grid.Columns) { c.SortMode = DataGridViewColumnSortMode.NotSortable; }
+            }
+            grid.ResumeLayout();
+            if (first > 0 && first < grid.Rows.Count) { grid.FirstDisplayedScrollingRowIndex = first; }
+        }
+
+        /// <summary>Rows = metrics, columns = categories (like the old Excel sheet)</summary>
+        void RenderNormal()
+        {
+            AddColumn("項目", 260, false);
+            for (int i = 0; i < table.Columns.Length; i++)
+            {
+                AddColumn(table.Columns[i], 95, true, bold: i == table.Columns.Length - 1);
+            }
+            foreach (var r in table.Rows)
+            {
+                int idx = grid.Rows.Add(new object[] { r.Label }.Concat(r.Values ?? Array.Empty<string>()).ToArray());
+                if (r.IsSection) { StyleSection(grid.Rows[idx]); }
+            }
+        }
+
+        /// <summary>Rows = categories, columns = metrics (for many categories such as series)</summary>
+        void RenderTransposed()
+        {
+            AddColumn("分類", 170, false);
+            var metrics = new List<StatsRow>();
+            var seen = new HashSet<string>();
+            string section = "";
+            foreach (var r in table.Rows)
+            {
+                if (r.IsSection) { section = r.Label; continue; }
+                /* NO PLAY / LOCKED appear in both the clear mark and DJ LEVEL sections */
+                var header = seen.Add(r.Label) ? r.Label : $"{r.Label}\n（{section}）";
+                var col = AddColumn(header, 90, true);
+                col.HeaderCell.ToolTipText = $"{section}: {r.Label}";
+                metrics.Add(r);
+            }
+            for (int i = 0; i < table.Columns.Length; i++)
+            {
+                int idx = grid.Rows.Add(new object[] { table.Columns[i] }.Concat(metrics.Select(m => m.Values[i])).ToArray());
+                if (i == table.Columns.Length - 1) { grid.Rows[idx].DefaultCellStyle.Font = new Font(grid.Font, FontStyle.Bold); }
+            }
+        }
+
+        DataGridViewColumn AddColumn(string header, int width, bool numeric, bool bold = false)
+        {
+            var col = new DataGridViewTextBoxColumn { HeaderText = header, Width = width };
+            if (numeric) { col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; }
+            if (bold) { col.DefaultCellStyle.Font = new Font(grid.Font, FontStyle.Bold); }
+            grid.Columns.Add(col);
+            return col;
+        }
+
+        void StyleSection(DataGridViewRow row)
+        {
+            row.DefaultCellStyle.BackColor = SectionBack;
+            row.DefaultCellStyle.SelectionBackColor = SectionBack;
+            row.DefaultCellStyle.SelectionForeColor = SystemColors.ControlText;
+            row.DefaultCellStyle.Font = new Font(grid.Font, FontStyle.Bold);
+        }
+    }
+}
