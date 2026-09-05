@@ -30,8 +30,11 @@ namespace Reflux.Client
 
         /// <param name="categories">Columns: name and the charts that belong to it</param>
         /// <param name="all">Charts of the Total column (normally the union of the categories)</param>
-        public static StatsTable Build(IReadOnlyList<(string name, List<ChartRow> rows)> categories, List<ChartRow> all)
+        /// <param name="includeLocked">Rate denominator: true = all charts, false = unlocked charts only</param>
+        public static StatsTable Build(IReadOnlyList<(string name, List<ChartRow> rows)> categories, List<ChartRow> all, bool includeLocked)
         {
+            int Denominator(List<ChartRow> rs) => includeLocked ? rs.Count : Unlocked(rs);
+            var denomName = includeLocked ? "分母: 全譜面" : "分母: 解禁済み譜面";
             var cols = categories.Select(c => c.rows).Append(all).ToList();
             var table = new StatsTable { Columns = categories.Select(c => c.name).Append("Total").ToArray() };
 
@@ -41,7 +44,7 @@ namespace Reflux.Client
 
             Section("譜面数・DJ POINT");
             Row("譜面数", rs => rs.Count.ToString("N0"));
-            Row("解禁済み譜面数（割合の分母）", rs => Unlocked(rs).ToString("N0"));
+            Row("解禁済み譜面数", rs => Unlocked(rs).ToString("N0"));
             Row("1譜面の最大 DJ POINT", rs => Fmt(rs.Max(r => r.DjPoint)));
             Row("DJ POINT 合計（全譜面）", rs => Fmt(rs.Sum(r => r.DjPoint ?? 0)));
             Row("DJ POINT 合計（曲ごとの最高譜面のみ）", rs => Fmt(rs.Where(r => r.IsSongBest).Sum(r => r.DjPoint ?? 0)));
@@ -51,11 +54,11 @@ namespace Reflux.Client
             {
                 Row(mark, rs => rs.Count(r => r.ClearMark == mark).ToString("N0"));
             }
-            Section("クリアマーク（以上の割合）");
+            Section($"クリアマーク（以上の割合、{denomName}）");
             for (int i = 0; i < ClearRateRows; i++)
             {
                 var marks = ClearOrder.Take(i + 1).ToHashSet();
-                Row($"{ClearOrder[i]} 以上", rs => Rate(rs.Count(r => marks.Contains(r.ClearMark)), Unlocked(rs)));
+                Row($"{ClearOrder[i]} 以上", rs => Rate(rs.Count(r => marks.Contains(r.ClearMark)), Denominator(rs)));
             }
 
             Section("DJ LEVEL");
@@ -63,11 +66,11 @@ namespace Reflux.Client
             {
                 Row(level, rs => rs.Count(r => r.DjLevel == level).ToString("N0"));
             }
-            Section("DJ LEVEL（以上の割合）");
+            Section($"DJ LEVEL（以上の割合、{denomName}）");
             for (int i = 0; i < DjLevelRateRows; i++)
             {
                 var levels = DjLevelOrder.Take(i + 1).ToHashSet();
-                Row($"{DjLevelOrder[i]} 以上", rs => Rate(rs.Count(r => levels.Contains(r.DjLevel)), Unlocked(rs)));
+                Row($"{DjLevelOrder[i]} 以上", rs => Rate(rs.Count(r => levels.Contains(r.DjLevel)), Denominator(rs)));
             }
             return table;
         }

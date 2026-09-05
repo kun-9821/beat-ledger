@@ -16,6 +16,14 @@ namespace Reflux.Client
         ScoreDatabase db;
         string[] chartTypes = Array.Empty<string>();
         bool firstLoad = true;
+        List<ChartRow> allRows = new();
+        readonly CheckBox chkIncludeLocked = new()
+        {
+            Text = "割合の分母に未解禁の譜面を含める（OFF: 解禁済み譜面のみ）",
+            AutoSize = true,
+            Dock = DockStyle.Top,
+            Padding = new Padding(4, 3, 0, 3),
+        };
 
         public StatsView(string playSide)
         {
@@ -45,12 +53,15 @@ namespace Reflux.Client
                 Height = 52,
                 ForeColor = SystemColors.GrayText,
                 Padding = new Padding(4, 2, 4, 2),
-                Text = "割合は解禁済み譜面数が分母（「以上」は上位のマークを含む累計）。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。\n" +
+                Text = "割合の「以上」は上位のマークを含む累計。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。\n" +
                        "DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000。クリアランプ補正: EASY 5 / CLEAR 10 / HARD 20 / EXHARD 25 / FULLCOMBO・PERFECT 30、DJ LEVEL補正: A 10 / AA 15 / AAA 20\n" +
                        "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
             };
 
+            chkIncludeLocked.CheckedChanged += (_, _) => { RenderTables(); ShowSelectedFolder(); };
+
             Controls.Add(tabs);
+            Controls.Add(chkIncludeLocked);
             Controls.Add(note);
         }
 
@@ -65,20 +76,26 @@ namespace Reflux.Client
         public void Reload(ScoreDatabase database)
         {
             db = database;
-            var all = db.GetCharts(playSide, null);
-            chartTypes = StatsCalculator.ChartTypesOf(all);
+            allRows = db.GetCharts(playSide, null);
+            chartTypes = StatsCalculator.ChartTypesOf(allRows);
+            RenderTables();
+            ReloadTree();
+        }
 
-            overall.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all));
+        /// <summary>Overall / level / series tables from the cached rows</summary>
+        void RenderTables()
+        {
+            var all = allRows;
+            bool locked = chkIncludeLocked.Checked;
+            overall.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all, locked));
 
             var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
                 .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
-            byLevel.SetTable(StatsCalculator.Build(levels, all));
+            byLevel.SetTable(StatsCalculator.Build(levels, all, locked));
 
             var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
                 .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
-            bySeries.SetTable(StatsCalculator.Build(series, all));
-
-            ReloadTree();
+            bySeries.SetTable(StatsCalculator.Build(series, all, locked));
         }
 
         void ReloadTree()
@@ -137,7 +154,7 @@ namespace Reflux.Client
                 rows = db.GetCharts(playSide, null);
                 folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
             }
-            byFolder.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows));
+            byFolder.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked));
         }
     }
 
