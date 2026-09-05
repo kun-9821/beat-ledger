@@ -42,11 +42,12 @@ namespace Reflux.Client
             var note = new Label
             {
                 Dock = DockStyle.Bottom,
-                Height = 36,
+                Height = 52,
                 ForeColor = SystemColors.GrayText,
                 Padding = new Padding(4, 2, 4, 2),
-                Text = "割合は解禁済み譜面数が分母（「以上」は上位のマークを含む累計）。DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000（bemaniwiki の算出式）。\n" +
-                       "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。",
+                Text = "割合は解禁済み譜面数が分母（「以上」は上位のマークを含む累計）。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。\n" +
+                       "DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000。クリアランプ補正: EASY 5 / CLEAR 10 / HARD 20 / EXHARD 25 / FULLCOMBO・PERFECT 30、DJ LEVEL補正: A 10 / AA 15 / AAA 20\n" +
+                       "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
             };
 
             Controls.Add(tabs);

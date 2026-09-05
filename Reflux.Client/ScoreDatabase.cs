@@ -172,11 +172,12 @@ CREATE TABLE IF NOT EXISTS folder (
 
         /// <summary>
         /// Views are recreated on every start so display rules can change without migration.
-        /// DJ POINT (bemaniwiki "隠し要素" DJ POINT算出式): EX score × (100 + clear lamp bonus + DJ level bonus) ÷ 10000.
-        ///   lamp:  ASSIST CLEAR or lower 0 / EASY 10 / CLEAR 15 / HARD 20 / EX HARD 25 / FULL COMBO (and PERFECT) 30
+        /// DJ POINT: EX score × (100 + clear lamp bonus + DJ level bonus) ÷ 10000, matching what the game itself shows.
+        ///   lamp:  ASSIST CLEAR or lower 0 / EASY 5 / CLEAR 10 / HARD 20 / EX HARD 25 / FULL COMBO 30 / PERFECT 30
         ///   level: B or lower 0 / A 10 / AA 15 / AAA 20
         /// A song's DJ POINT is its highest chart within the play side (SP and DP are counted separately).
-        /// Note: the core's Utils.CalculateDJP uses different lamp bonuses (EASY 5, CLEAR 10, PFC 35), not used here.
+        /// PERFECT is 30 (not 35 as in the core's Utils.CalculateDJP): INFINITAS stores it as FULL COMBO, PERFECT is Reflux's own record.
+        /// (bemaniwiki's EASY 10 / CLEAR 15 is wrong according to the user.)
         /// </summary>
         void CreateViews()
         {
@@ -206,7 +207,7 @@ SELECT
     END AS dj_level,
     CASE WHEN sc.ex_score > 0 THEN
         sc.ex_score * (100
-            + CASE sc.lamp WHEN 'EC' THEN 10 WHEN 'NC' THEN 15 WHEN 'HC' THEN 20 WHEN 'EX' THEN 25
+            + CASE sc.lamp WHEN 'EC' THEN 5 WHEN 'NC' THEN 10 WHEN 'HC' THEN 20 WHEN 'EX' THEN 25
                            WHEN 'FC' THEN 30 WHEN 'PFC' THEN 30 ELSE 0 END
             + CASE sc.grade WHEN 'A' THEN 10 WHEN 'AA' THEN 15 WHEN 'AAA' THEN 20 ELSE 0 END) / 10000.0
     END AS dj_point
