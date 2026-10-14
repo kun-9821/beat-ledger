@@ -126,7 +126,8 @@ namespace Reflux.Client
         {
             "waitingForProcess" => "INFINITAS 待機中",
             "checkingVersion" => "バージョン確認中",
-            "offsetSearch" => "オフセット不一致（ゲームPCのコンソールで操作が必要）",
+            "offsetMismatch" => "オフセット不一致（API で設定するか、ゲームPCのコンソールで Enter）",
+            "offsetSearch" => "対話式オフセット探索中（ゲームPCのコンソールで操作が必要）",
             "loading" => "曲データ読込中",
             "ready" => "監視中",
             null => "-",

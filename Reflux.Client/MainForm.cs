@@ -249,7 +249,7 @@ namespace Reflux.Client
             lblAttach.ForeColor = s.AttachState switch
             {
                 "ready" => Color.ForestGreen,
-                "offsetSearch" => Color.Firebrick,
+                "offsetSearch" or "offsetMismatch" => Color.Firebrick,
                 _ => Color.DarkOrange,
             };
             lblGame.Text = Names.GameStateJa(s.GameState);
