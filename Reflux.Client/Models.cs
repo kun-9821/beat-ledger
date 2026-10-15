@@ -108,18 +108,19 @@ namespace Reflux.Client
 
         /// <summary>
         /// Default series names by the game's version folder number. Stored in the series table on first run,
-        /// edit the table to correct names (the numbering has not been verified against every game build).
+        /// edit the table to correct names. Checked against the real game (2026101400): 0 is 1st style, 1 is substream,
+        /// 2 and later are the version numbers, 80 is INFINITAS original songs.
         /// </summary>
         public static readonly (int no, string name)[] DefaultSeries =
         {
-            (1, "1st style"), (2, "2nd style"), (3, "3rd style"), (4, "4th style"), (5, "5th style"),
+            (0, "1st style"), (1, "substream"), (2, "2nd style"), (3, "3rd style"), (4, "4th style"), (5, "5th style"),
             (6, "6th style"), (7, "7th style"), (8, "8th style"), (9, "9th style"), (10, "10th style"),
             (11, "11 IIDX RED"), (12, "12 HAPPY SKY"), (13, "13 DistorteD"), (14, "14 GOLD"),
             (15, "15 DJ TROOPERS"), (16, "16 EMPRESS"), (17, "17 SIRIUS"), (18, "18 Resort Anthem"),
             (19, "19 Lincle"), (20, "20 tricoro"), (21, "21 SPADA"), (22, "22 PENDUAL"), (23, "23 copula"),
             (24, "24 SINOBUZ"), (25, "25 CANNON BALLERS"), (26, "26 Rootage"), (27, "27 HEROIC VERSE"),
             (28, "28 BISTROVER"), (29, "29 CastHour"), (30, "30 RESIDENT"), (31, "31 EPOLIS"),
-            (32, "32 Pinky Crush"), (33, "33 Sparkle Shower"),
+            (32, "32 Pinky Crush"), (33, "33 Sparkle Shower"), (80, "INFINITAS"),
         };
 
         public static string AttachStateJa(string state) => state switch
