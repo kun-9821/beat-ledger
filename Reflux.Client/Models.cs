@@ -59,6 +59,21 @@ namespace Reflux.Client
         public double Rate { get; set; }
     }
 
+    /// <summary>Core runtime settings (GET|PUT /api/settings)</summary>
+    public class CoreSettingsValues
+    {
+        public int PollIntervalMs { get; set; }
+        public int UnlockCheckSeconds { get; set; }
+        public string TrackerTsv { get; set; }
+        public string ProcessPriority { get; set; }
+    }
+
+    public class CoreSettingsResponse
+    {
+        public CoreSettingsValues Values { get; set; }
+        public CoreSettingsValues Defaults { get; set; }
+    }
+
     public class ScoreDto
     {
         public string SongId { get; set; }

@@ -32,6 +32,19 @@ namespace Reflux.Client
         public Task<List<ScoreDto>> GetScoresAsync(CancellationToken ct = default) => Get<List<ScoreDto>>("api/scores", ct);
         public Task<List<ClearRateDto>> GetClearRatesAsync(CancellationToken ct = default) => Get<List<ClearRateDto>>("api/clearrates", ct);
 
+        public Task<CoreSettingsResponse> GetSettingsAsync(CancellationToken ct = default) => Get<CoreSettingsResponse>("api/settings", ct);
+
+        public async Task<CoreSettingsResponse> PutSettingsAsync(CoreSettingsValues values, CancellationToken ct = default)
+        {
+            using var res = await http.PutAsJsonAsync("api/settings", values, JsonOptions, ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadAsStringAsync(ct);
+                throw new HttpRequestException($"{(int)res.StatusCode} {body}");
+            }
+            return await res.Content.ReadFromJsonAsync<CoreSettingsResponse>(JsonOptions, ct);
+        }
+
         public async Task RequestRetryAsync(CancellationToken ct = default)
         {
             using var res = await http.PostAsync("api/attach/retry", new ByteArrayContent(Array.Empty<byte>()), ct);

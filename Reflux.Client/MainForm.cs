@@ -92,6 +92,14 @@ namespace Reflux.Client
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
             mainTabs.TabPages.Add(SidePage("曲スコア一覧", spView, dpView));
             mainTabs.TabPages.Add(SidePage("統計", spStats, dpStats));
+            var settingsView = new CoreSettingsView(() => api);
+            var settingsPage = new TabPage("コア設定");
+            settingsPage.Controls.Add(settingsView);
+            mainTabs.TabPages.Add(settingsPage);
+            mainTabs.SelectedIndexChanged += async (_, _) =>
+            {
+                if (mainTabs.SelectedTab == settingsPage && api != null) { await settingsView.LoadFromCore(); }
+            };
 
             var strip = new StatusStrip();
             strip.Items.Add(stLabel);
