@@ -17,12 +17,13 @@ namespace Reflux.Client
         /* Column definitions: header, width, value for display, key for sorting */
         static readonly (string header, int width, HorizontalAlignment align, Func<ChartRow, string> text, Func<ChartRow, IComparable> key)[] Columns =
         {
-            ("曲名", 240, HorizontalAlignment.Left, r => r.Title, r => r.Title),
-            ("アーティスト", 150, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
+            ("曲名", 220, HorizontalAlignment.Left, r => r.Title, r => r.Title),
+            ("アーティスト", 140, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
             ("BPM", 70, HorizontalAlignment.Right, r => r.Bpm, r => r.BpmMax),
-            ("登場作品", 130, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
+            ("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
             ("譜面", 100, HorizontalAlignment.Left, r => r.ChartType, r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
             ("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
+            ("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
             ("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
             ("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             ("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),

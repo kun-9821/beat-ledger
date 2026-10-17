@@ -12,6 +12,7 @@ namespace Reflux.Client
         string syncedInstance;
         int syncedSongsRevision = -1;
         int syncedScoresRevision = -1;
+        int syncedClearRatesRevision = -1;
 
         readonly TextBox txtHost = new() { Width = 160 };
         readonly NumericUpDown numPort = new() { Minimum = 1, Maximum = 65535, Width = 70 };
@@ -208,6 +209,13 @@ namespace Reflux.Client
                 syncedScoresRevision = status.ScoresRevision;
                 changed = true;
                 SetStatus($"スコア {scores.Count} 件を同期しました（{DateTime.Now:HH:mm:ss}）");
+            }
+            if (status.ClearRatesRevision > 0 && (newInstance || changed || status.ClearRatesRevision != syncedClearRatesRevision))
+            {
+                var rates = await client.GetClearRatesAsync();
+                await Task.Run(() => db.SaveClearRates(rates));
+                syncedClearRatesRevision = status.ClearRatesRevision;
+                changed = true;
             }
             if (status.SongsRevision > 0 && status.ScoresRevision > 0)
             {

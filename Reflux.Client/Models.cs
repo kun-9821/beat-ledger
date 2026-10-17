@@ -18,6 +18,7 @@ namespace Reflux.Client
         public CurrentChartDto CurrentChart { get; set; }
         public int SongsRevision { get; set; }
         public int ScoresRevision { get; set; }
+        public int ClearRatesRevision { get; set; }
         public int SessionPlays { get; set; }
         public DateTime ServerTime { get; set; }
     }
@@ -48,6 +49,14 @@ namespace Reflux.Client
         public int Level { get; set; }
         public int Notes { get; set; }
         public string Bpm { get; set; }
+    }
+
+    /// <summary>Clear rate among every player (server statistics), percent with 2 decimals</summary>
+    public class ClearRateDto
+    {
+        public string SongId { get; set; }
+        public string Difficulty { get; set; }
+        public double Rate { get; set; }
     }
 
     public class ScoreDto

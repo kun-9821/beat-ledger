@@ -30,6 +30,7 @@ namespace Reflux.Client
         public Task<List<SongDto>> GetSongsAsync(CancellationToken ct = default) => Get<List<SongDto>>("api/songs", ct);
         public Task<List<ChartDto>> GetChartsAsync(CancellationToken ct = default) => Get<List<ChartDto>>("api/charts", ct);
         public Task<List<ScoreDto>> GetScoresAsync(CancellationToken ct = default) => Get<List<ScoreDto>>("api/scores", ct);
+        public Task<List<ClearRateDto>> GetClearRatesAsync(CancellationToken ct = default) => Get<List<ClearRateDto>>("api/clearrates", ct);
 
         public async Task RequestRetryAsync(CancellationToken ct = default)
         {

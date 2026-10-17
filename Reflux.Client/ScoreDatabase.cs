@@ -32,6 +32,8 @@ namespace Reflux.Client
         public double? SongDjPoint { get; set; }
         /// <summary>This chart is the one that counts for the song's DJ POINT (one chart per song and play side)</summary>
         public bool IsSongBest { get; set; }
+        /// <summary>Clear rate among every player in percent, null when the game has none</summary>
+        public double? ClearRate { get; set; }
     }
 
     public class FolderInfo
@@ -58,11 +60,12 @@ namespace Reflux.Client
     ///   series       – series name per version folder number
     ///   folder_group – folder categories (Lv / series / clear mark / DJ level)
     ///   folder       – folders; condition is an SQL expression evaluated against the v_chart view
+    ///   clear_rate   – clear rate per chart among every player (server statistics read from game memory)
     /// </summary>
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4;
-        const int SchemaVersion = 1;
+        const int SchemaVersion = 2;
 
         readonly SqliteConnection conn;
 
@@ -82,6 +85,21 @@ namespace Reflux.Client
             if (version >= SchemaVersion) { return; }
 
             using var tx = conn.BeginTransaction();
+            /* v2: clear rates. CREATE IF NOT EXISTS, so it also runs for new databases */
+            Exec(@"
+CREATE TABLE IF NOT EXISTS clear_rate (
+    song_id     TEXT NOT NULL,
+    difficulty  TEXT NOT NULL,
+    rate        REAL NOT NULL,          -- percent, 2 decimals
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (song_id, difficulty)
+);", tx);
+            if (version >= 1)
+            {
+                Exec($"PRAGMA user_version = {SchemaVersion}", tx);
+                tx.Commit();
+                return;
+            }
             Exec(@"
 CREATE TABLE IF NOT EXISTS song (
     song_id     TEXT PRIMARY KEY,
@@ -210,11 +228,13 @@ SELECT
             + CASE sc.lamp WHEN 'EC' THEN 5 WHEN 'NC' THEN 10 WHEN 'HC' THEN 20 WHEN 'EX' THEN 25
                            WHEN 'FC' THEN 30 WHEN 'PFC' THEN 30 ELSE 0 END
             + CASE sc.grade WHEN 'A' THEN 10 WHEN 'AA' THEN 15 WHEN 'AAA' THEN 20 ELSE 0 END) / 10000.0
-    END AS dj_point
+    END AS dj_point,
+    cr.rate AS clear_rate
 FROM chart c
 JOIN song s ON s.song_id = c.song_id
 LEFT JOIN score sc ON sc.song_id = c.song_id AND sc.difficulty = c.difficulty
-LEFT JOIN series se ON se.series_no = s.series_no;
+LEFT JOIN series se ON se.series_no = s.series_no
+LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty;
 
 CREATE VIEW v_chart AS
 SELECT b.*,
@@ -295,6 +315,22 @@ WINDOW w AS (PARTITION BY b.song_id, b.play_side);");
             tx.Commit();
         }
 
+        /// <summary>Replace all clear rates (the core sends the whole set)</summary>
+        public void SaveClearRates(IReadOnlyCollection<ClearRateDto> rates)
+        {
+            if (rates.Count == 0) { return; } /* Core couldn't read them: keep the last known rates */
+            var now = DateTime.UtcNow.ToString("o");
+            using var tx = conn.BeginTransaction();
+            Exec("DELETE FROM clear_rate", tx);
+            using var cmd = Command("INSERT INTO clear_rate (song_id, difficulty, rate, updated_at) VALUES ($id, $d, $r, $now)", tx);
+            foreach (var c in rates)
+            {
+                Bind(cmd, ("$id", c.SongId), ("$d", c.Difficulty), ("$r", c.Rate), ("$now", now));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+
         /// <summary>"075~150" → ("75~150", 75, 150)</summary>
         static (string text, int? min, int? max) ParseBpm(string raw)
         {
@@ -354,7 +390,7 @@ WINDOW w AS (PARTITION BY b.song_id, b.play_side);");
         {
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
-                    dj_point, song_dj_point, is_song_best
+                    dj_point, song_dj_point, is_song_best, clear_rate
                 FROM v_chart WHERE play_side = $side {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -389,6 +425,7 @@ WINDOW w AS (PARTITION BY b.song_id, b.play_side);");
                     DjPoint = r.IsDBNull(21) ? null : r.GetDouble(21),
                     SongDjPoint = r.IsDBNull(22) ? null : r.GetDouble(22),
                     IsSongBest = r.GetInt32(23) == 1,
+                    ClearRate = r.IsDBNull(24) ? null : r.GetDouble(24),
                 });
             }
             return rows;
