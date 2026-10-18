@@ -499,21 +499,45 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
                         g.Folders.Add(new FolderInfo { FolderId = r.GetInt32(0), Name = r.GetString(1), Condition = r.GetString(2) });
                     }
                 }
-                foreach (var f in g.Folders)
+            }
+            CountFolders(groups.SelectMany(g => g.Folders).ToList(), playSide, from, filter, rival);
+            return groups;
+        }
+
+        /// <summary>
+        /// Count every folder in one scan of the view (one query per folder took seconds per tree with real data).
+        /// Falls back to one query per folder when a condition is broken, which then gets -1.
+        /// </summary>
+        void CountFolders(List<FolderInfo> folders, string playSide, string from, string filter, int? rival)
+        {
+            if (folders.Count == 0) { return; }
+            try
+            {
+                var sums = string.Join(", ", folders.Select(f => $"COALESCE(SUM(CASE WHEN ({f.Condition}) THEN 1 ELSE 0 END), 0)"));
+                using var cmd = Command($"SELECT {sums} FROM {from} WHERE play_side = $side {filter}");
+                Bind(cmd, ("$side", playSide), ("$rival", rival));
+                using var r = cmd.ExecuteReader();
+                r.Read();
+                for (int i = 0; i < folders.Count; i++) { folders[i].Count = r.GetInt32(i); }
+                return;
+            }
+            catch (SqliteException)
+            {
+                /* Some condition is broken: count one by one to find it */
+            }
+            foreach (var f in folders)
+            {
+                try
                 {
-                    try
-                    {
-                        using var cmd = Command($"SELECT COUNT(*) FROM {from} WHERE play_side = $side {filter} AND ({f.Condition})");
-                        Bind(cmd, ("$side", playSide), ("$rival", rival));
-                        f.Count = Convert.ToInt32(cmd.ExecuteScalar());
-                    }
-                    catch (SqliteException)
-                    {
-                        f.Count = -1; /* Broken condition */
-                    }
+                    using var cmd = Command($"SELECT COUNT(*) FROM {from} WHERE play_side = $side {filter} AND ({f.Condition})");
+                    Bind(cmd, ("$side", playSide), ("$rival", rival));
+                    f.Count = Convert.ToInt32(cmd.ExecuteScalar());
+                }
+                catch (SqliteException)
+                {
+                    f.Count = -1; /* Broken condition */
                 }
             }
-            return groups;
         }
 
         /// <summary>The view and filter for a player: v_chart for me, v_rival_chart (same columns) for a rival</summary>
