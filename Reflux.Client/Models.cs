@@ -19,6 +19,7 @@ namespace Reflux.Client
         public int SongsRevision { get; set; }
         public int ScoresRevision { get; set; }
         public int ClearRatesRevision { get; set; }
+        public int RivalsRevision { get; set; }
         public int SessionPlays { get; set; }
         public DateTime ServerTime { get; set; }
     }
@@ -72,6 +73,29 @@ namespace Reflux.Client
     {
         public CoreSettingsValues Values { get; set; }
         public CoreSettingsValues Defaults { get; set; }
+    }
+
+    /// <summary>Rival registered in the game (SP and DP rivals are separate)</summary>
+    public class RivalDto
+    {
+        public string Side { get; set; }
+        public int Index { get; set; }
+        public string InfinitasId { get; set; }
+        public string DjName { get; set; }
+        public int PrefId { get; set; }
+        public int GradeSp { get; set; }
+        public int GradeDp { get; set; }
+        public int Charts { get; set; }
+    }
+
+    public class RivalScoreDto
+    {
+        public string Side { get; set; }
+        public int Index { get; set; }
+        public string SongId { get; set; }
+        public string Difficulty { get; set; }
+        public int ExScore { get; set; }
+        public string Lamp { get; set; }
     }
 
     public class ScoreDto

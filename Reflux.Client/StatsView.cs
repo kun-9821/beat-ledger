@@ -17,6 +17,9 @@ namespace Reflux.Client
         string[] chartTypes = Array.Empty<string>();
         bool firstLoad = true;
         List<ChartRow> allRows = new();
+        List<RivalInfo> rivals = new();
+        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+        int? SelectedRival => player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
         readonly CheckBox chkIncludeLocked = new()
         {
             Text = "割合の分母に未解禁の譜面を含める（OFF: 解禁済み譜面のみ）",
@@ -60,8 +63,21 @@ namespace Reflux.Client
 
             chkIncludeLocked.CheckedChanged += (_, _) => { RenderTables(); ShowSelectedFolder(); };
 
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            top.Controls.Add(new Label { Text = "表示:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            top.Controls.Add(player);
+            top.Controls.Add(new Label
+            {
+                AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText,
+                Text = "ライバルを選ぶとライバルの値で集計します（ライバルには未解禁が無いので、分母は全譜面と同じ）",
+            });
+            player.Items.Add("自分");
+            player.SelectedIndex = 0;
+            player.SelectedIndexChanged += (_, _) => { if (db != null) { LoadRows(); } };
+
             Controls.Add(tabs);
             Controls.Add(chkIncludeLocked);
+            Controls.Add(top);
             Controls.Add(note);
         }
 
@@ -76,7 +92,24 @@ namespace Reflux.Client
         public void Reload(ScoreDatabase database)
         {
             db = database;
-            allRows = db.GetCharts(playSide, null);
+            var newRivals = db.GetRivals(playSide);
+            if (!newRivals.Select(r => r.ToString()).SequenceEqual(rivals.Select(r => r.ToString())))
+            {
+                var keep = SelectedRival;
+                rivals = newRivals;
+                player.BeginUpdate();
+                while (player.Items.Count > 1) { player.Items.RemoveAt(1); }
+                foreach (var r in rivals) { player.Items.Add(r); }
+                player.EndUpdate();
+                var again = rivals.FirstOrDefault(r => r.Index == keep);
+                player.SelectedItem = again != null ? again : player.Items[0];
+            }
+            LoadRows();
+        }
+
+        void LoadRows()
+        {
+            allRows = db.GetCharts(playSide, null, SelectedRival);
             chartTypes = StatsCalculator.ChartTypesOf(allRows);
             RenderTables();
             ReloadTree();
@@ -105,7 +138,7 @@ namespace Reflux.Client
 
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            foreach (var g in db.GetFolderTree(playSide))
+            foreach (var g in db.GetFolderTree(playSide, SelectedRival))
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
                 foreach (var f in g.Folders)
@@ -146,12 +179,12 @@ namespace Reflux.Client
             if (node.Tag is FolderInfo f)
             {
                 if (f.Count < 0) { byFolder.SetTable(null); folderTitle.Text = $"条件式エラー: {f.Condition}"; return; }
-                rows = db.GetCharts(playSide, f.Condition);
+                rows = db.GetCharts(playSide, f.Condition, SelectedRival);
                 folderTitle.Text = $"{node.Parent.Text} / {f.Name}: {rows.Count} 譜面";
             }
             else
             {
-                rows = db.GetCharts(playSide, null);
+                rows = db.GetCharts(playSide, null, SelectedRival);
                 folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
             }
             byFolder.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked));

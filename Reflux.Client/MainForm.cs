@@ -13,6 +13,7 @@ namespace Reflux.Client
         int syncedSongsRevision = -1;
         int syncedScoresRevision = -1;
         int syncedClearRatesRevision = -1;
+        int syncedRivalsRevision = -1;
 
         readonly TextBox txtHost = new() { Width = 160 };
         readonly NumericUpDown numPort = new() { Minimum = 1, Maximum = 65535, Width = 70 };
@@ -33,6 +34,8 @@ namespace Reflux.Client
         readonly ScoreListView dpView = new("DP") { Dock = DockStyle.Fill };
         readonly StatsView spStats = new("SP") { Dock = DockStyle.Fill };
         readonly StatsView dpStats = new("DP") { Dock = DockStyle.Fill };
+        readonly ScoreListView spCompare = new("SP", compare: true) { Dock = DockStyle.Fill };
+        readonly ScoreListView dpCompare = new("DP", compare: true) { Dock = DockStyle.Fill };
 
         public MainForm()
         {
@@ -92,6 +95,7 @@ namespace Reflux.Client
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
             mainTabs.TabPages.Add(SidePage("曲スコア一覧", spView, dpView));
             mainTabs.TabPages.Add(SidePage("統計", spStats, dpStats));
+            mainTabs.TabPages.Add(SidePage("ライバル比較", spCompare, dpCompare));
             var settingsView = new CoreSettingsView(() => api);
             var settingsPage = new TabPage("コア設定");
             settingsPage.Controls.Add(settingsView);
@@ -225,6 +229,14 @@ namespace Reflux.Client
                 syncedClearRatesRevision = status.ClearRatesRevision;
                 changed = true;
             }
+            if (status.RivalsRevision > 0 && (newInstance || changed || status.RivalsRevision != syncedRivalsRevision))
+            {
+                var rivals = await client.GetRivalsAsync();
+                var rivalScores = await client.GetRivalScoresAsync();
+                await Task.Run(() => db.SaveRivals(rivals, rivalScores));
+                syncedRivalsRevision = status.RivalsRevision;
+                changed = true;
+            }
             if (status.SongsRevision > 0 && status.ScoresRevision > 0)
             {
                 syncedInstance = status.InstanceId;
@@ -240,6 +252,8 @@ namespace Reflux.Client
                 dpView.Reload(db);
                 spStats.Reload(db);
                 dpStats.Reload(db);
+                spCompare.Reload(db);
+                dpCompare.Reload(db);
             }
             catch (Exception e)
             {
