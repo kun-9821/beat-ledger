@@ -56,7 +56,7 @@ namespace Reflux.Client
                 Height = 52,
                 ForeColor = SystemColors.GrayText,
                 Padding = new Padding(4, 2, 4, 2),
-                Text = "割合の「以上」は上位のマークを含む累計。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。\n" +
+                Text = "割合の「以上」は上位のマークを含む累計。数値のセルをダブルクリックすると対象の譜面一覧。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。\n" +
                        "DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000。クリアランプ補正: EASY 5 / CLEAR 10 / HARD 20 / EXHARD 25 / FULLCOMBO・PERFECT 30、DJ LEVEL補正: A 10 / AA 15 / AAA 20\n" +
                        "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
             };
@@ -79,6 +79,13 @@ namespace Reflux.Client
             Controls.Add(chkIncludeLocked);
             Controls.Add(top);
             Controls.Add(note);
+        }
+
+        /// <summary>Tell the table whether it shows a rival (the chart list window then shows the gap to my score)</summary>
+        StatsTable Mark(StatsTable t)
+        {
+            t.Rival = SelectedRival != null;
+            return t;
         }
 
         static TabPage Page(string title, Control content)
@@ -120,15 +127,15 @@ namespace Reflux.Client
         {
             var all = allRows;
             bool locked = chkIncludeLocked.Checked;
-            overall.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all, locked));
+            overall.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all, locked)));
 
             var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
                 .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
-            byLevel.SetTable(StatsCalculator.Build(levels, all, locked));
+            byLevel.SetTable(Mark(StatsCalculator.Build(levels, all, locked)));
 
             var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
                 .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
-            bySeries.SetTable(StatsCalculator.Build(series, all, locked));
+            bySeries.SetTable(Mark(StatsCalculator.Build(series, all, locked)));
         }
 
         void ReloadTree()
@@ -187,7 +194,7 @@ namespace Reflux.Client
                 rows = db.GetCharts(playSide, null, SelectedRival);
                 folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
             }
-            byFolder.SetTable(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked));
+            byFolder.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked)));
         }
     }
 
@@ -195,13 +202,31 @@ namespace Reflux.Client
     public class StatsGrid : UserControl
     {
         static readonly Color SectionBack = Color.FromArgb(198, 217, 241);
-        readonly DataGridView grid;
+        readonly EnterGrid grid;
         readonly CheckBox chkTranspose;
+
+        /// <summary>DataGridView handles Enter itself (moves to the next row) before KeyDown, so catch it here</summary>
+        sealed class EnterGrid : DataGridView
+        {
+            public event Action EnterPressed;
+            protected override bool ProcessDialogKey(Keys keyData)
+            {
+                if (keyData == Keys.Enter && EnterPressed != null) { EnterPressed(); return true; }
+                return base.ProcessDialogKey(keyData);
+            }
+            protected override bool ProcessDataGridViewKey(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter && e.Modifiers == Keys.None && EnterPressed != null) { EnterPressed(); return true; }
+                return base.ProcessDataGridViewKey(e);
+            }
+        }
         StatsTable table;
+        /* Transposed view: metric of each grid column (index 0 is the category column) */
+        readonly List<StatsRow> metrics = new();
 
         public StatsGrid(bool transposed)
         {
-            grid = new DataGridView
+            grid = new EnterGrid
             {
                 Dock = DockStyle.Fill,
                 ReadOnly = true,
@@ -224,6 +249,9 @@ namespace Reflux.Client
 
             chkTranspose = new CheckBox { Text = "縦横を入れ替える", AutoSize = true, Checked = transposed, Dock = DockStyle.Top, Padding = new Padding(4, 2, 0, 2) };
             chkTranspose.CheckedChanged += (_, _) => Render();
+            grid.CellDoubleClick += (_, e) => ShowCharts(e.RowIndex, e.ColumnIndex);
+            grid.EnterPressed += () => { if (grid.CurrentCell != null) { ShowCharts(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex); } };
+            grid.ShowCellToolTips = true;
 
             Controls.Add(grid);
             Controls.Add(chkTranspose);
@@ -233,6 +261,29 @@ namespace Reflux.Client
         {
             table = t;
             Render();
+        }
+
+        /// <summary>Open a window with the charts behind the double-clicked cell</summary>
+        void ShowCharts(int rowIndex, int columnIndex)
+        {
+            if (table == null || rowIndex < 0 || columnIndex < 1) { return; }
+            StatsRow row;
+            int column;
+            if (chkTranspose.Checked)
+            {
+                row = columnIndex - 1 < metrics.Count ? metrics[columnIndex - 1] : null;
+                column = rowIndex;
+            }
+            else
+            {
+                row = rowIndex < table.Rows.Count ? table.Rows[rowIndex] : null;
+                column = columnIndex - 1;
+            }
+            var charts = table.ChartsOf(row, column);
+            if (charts == null) { return; }
+            var title = $"{table.Columns[column]} / {(string.IsNullOrEmpty(row.Section) ? "" : row.Section + ": ")}{row.Label}";
+            using var dialog = new ChartListDialog(title, charts, table.Rival);
+            dialog.ShowDialog(FindForm());
         }
 
         void Render()
@@ -270,7 +321,7 @@ namespace Reflux.Client
         void RenderTransposed()
         {
             AddColumn("分類", 170, false);
-            var metrics = new List<StatsRow>();
+            metrics.Clear();
             var seen = new HashSet<string>();
             string section = "";
             foreach (var r in table.Rows)
