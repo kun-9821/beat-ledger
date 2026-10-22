@@ -34,6 +34,9 @@ namespace Reflux.Client
         public bool IsSongBest { get; set; }
         /// <summary>Clear rate among every player in percent, null when the game has none</summary>
         public double? ClearRate { get; set; }
+        /// <summary>My clear / play counts kept by the game (null for rivals or before the core read them)</summary>
+        public int? ClearCount { get; set; }
+        public int? PlayCount { get; set; }
         /// <summary>Rival views only: my own EX score and clear mark of the chart</summary>
         public int? MyExScore { get; set; }
         public string MyClearMark { get; set; }
@@ -79,7 +82,7 @@ namespace Reflux.Client
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4;
-        const int SchemaVersion = 3;
+        const int SchemaVersion = 4;
 
         readonly SqliteConnection conn;
 
@@ -128,6 +131,11 @@ CREATE TABLE IF NOT EXISTS rival_score (
     lamp         TEXT NOT NULL,
     PRIMARY KEY (side, idx, song_id, difficulty)
 );", tx);
+            if (version >= 1 && version < 4)
+            {
+                /* v4: clear / play counts per chart */
+                Exec("ALTER TABLE score ADD COLUMN clear_count INTEGER; ALTER TABLE score ADD COLUMN play_count INTEGER;", tx);
+            }
             if (version >= 1)
             {
                 Exec($"PRAGMA user_version = {SchemaVersion}", tx);
@@ -171,6 +179,8 @@ CREATE TABLE IF NOT EXISTS score (
     bad         INTEGER,
     poor        INTEGER,
     updated_at  TEXT NOT NULL,
+    clear_count INTEGER,
+    play_count  INTEGER,
     PRIMARY KEY (song_id, difficulty),
     FOREIGN KEY (song_id, difficulty) REFERENCES chart(song_id, difficulty)
 );
@@ -245,6 +255,7 @@ SELECT
     COALESCE(se.name, 'Ver.' || s.series_no) AS series_name,
     s.unlock_type, s.label,
     sc.unlocked, sc.lamp, sc.grade, sc.ex_score, sc.miss_count, sc.pgreat, sc.great, sc.bad, sc.poor,
+    sc.clear_count, sc.play_count,
     CASE
         WHEN sc.unlocked = 0 THEN 'LOCKED'
         WHEN sc.lamp IS NULL THEN 'NO PLAY'
@@ -291,6 +302,7 @@ SELECT
     s.unlock_type, s.label,
     1 AS unlocked, rs.lamp, g.grade, rs.ex_score,
     NULL AS miss_count, NULL AS pgreat, NULL AS great, NULL AS bad, NULL AS poor,
+    NULL AS clear_count, NULL AS play_count,
     CASE
         WHEN rs.lamp IS NULL THEN 'NO PLAY'
         {rivalLampCase}
@@ -400,18 +412,18 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
         {
             var now = DateTime.UtcNow.ToString("o");
             using var tx = conn.BeginTransaction();
-            using var cmd = Command(@"INSERT INTO score (song_id, difficulty, unlocked, lamp, grade, ex_score, miss_count, pgreat, great, bad, poor, updated_at)
-                SELECT $id, $d, $u, $lamp, $grade, $ex, $miss, $pg, $gr, $bad, $poor, $now
+            using var cmd = Command(@"INSERT INTO score (song_id, difficulty, unlocked, lamp, grade, ex_score, miss_count, pgreat, great, bad, poor, updated_at, clear_count, play_count)
+                SELECT $id, $d, $u, $lamp, $grade, $ex, $miss, $pg, $gr, $bad, $poor, $now, $cc, $pc
                 WHERE EXISTS (SELECT 1 FROM chart WHERE song_id = $id AND difficulty = $d)
                 ON CONFLICT (song_id, difficulty) DO UPDATE SET unlocked = excluded.unlocked, lamp = excluded.lamp,
                     grade = excluded.grade, ex_score = excluded.ex_score, miss_count = excluded.miss_count,
                     pgreat = excluded.pgreat, great = excluded.great, bad = excluded.bad, poor = excluded.poor,
-                    updated_at = excluded.updated_at", tx);
+                    updated_at = excluded.updated_at, clear_count = excluded.clear_count, play_count = excluded.play_count", tx);
             foreach (var s in scores)
             {
                 Bind(cmd, ("$id", s.SongId), ("$d", s.Difficulty), ("$u", s.Unlocked ? 1 : 0), ("$lamp", s.Lamp),
                     ("$grade", s.Grade), ("$ex", s.ExScore), ("$miss", s.MissCount), ("$pg", s.PGreat), ("$gr", s.Great),
-                    ("$bad", s.Bad), ("$poor", s.Poor), ("$now", now));
+                    ("$bad", s.Bad), ("$poor", s.Poor), ("$now", now), ("$cc", s.ClearCount), ("$pc", s.PlayCount));
                 cmd.ExecuteNonQuery();
             }
             tx.Commit();
@@ -552,7 +564,7 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
-                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}
+                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count
                 FROM {from} WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -590,6 +602,8 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
                     ClearRate = r.IsDBNull(24) ? null : r.GetDouble(24),
                     MyExScore = NullableInt(r, 25),
                     MyClearMark = r.IsDBNull(26) ? null : r.GetString(26),
+                    ClearCount = NullableInt(r, 27),
+                    PlayCount = NullableInt(r, 28),
                 });
             }
             return rows;

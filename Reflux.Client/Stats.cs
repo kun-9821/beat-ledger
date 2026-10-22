@@ -48,6 +48,7 @@ namespace Reflux.Client
             Row("1譜面の最大 DJ POINT", rs => Fmt(rs.Max(r => r.DjPoint)));
             Row("DJ POINT 合計（全譜面）", rs => Fmt(rs.Sum(r => r.DjPoint ?? 0)));
             Row("DJ POINT 合計（曲ごとの最高譜面のみ）", rs => Fmt(rs.Where(r => r.IsSongBest).Sum(r => r.DjPoint ?? 0)));
+            Row("プレー回数の合計", rs => rs.Any(r => r.PlayCount.HasValue) ? rs.Sum(r => r.PlayCount ?? 0).ToString("N0") : "-");
             Row("全国クリアレートの平均（値のある譜面）", rs => rs.Any(r => r.ClearRate.HasValue) ? rs.Where(r => r.ClearRate.HasValue).Average(r => r.ClearRate.Value).ToString("F2") + "%" : "-");
 
             Section("クリアマーク");

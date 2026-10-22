@@ -111,6 +111,8 @@ namespace Reflux.Client
         public int? Great { get; set; }
         public int? Bad { get; set; }
         public int? Poor { get; set; }
+        public int? ClearCount { get; set; }
+        public int? PlayCount { get; set; }
     }
 
     /// <summary>

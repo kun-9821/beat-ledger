@@ -29,7 +29,7 @@ namespace Reflux.Client
         static readonly Column[] ChartColumns =
         {
             C("曲名", 220, HorizontalAlignment.Left, r => r.Title, r => r.Title),
-            C("アーティスト", 140, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
+            C("アーティスト", 120, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
             C("BPM", 70, HorizontalAlignment.Right, r => r.Bpm, r => r.BpmMax),
             C("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
             C("譜面", 100, HorizontalAlignment.Left, r => r.ChartType, r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
@@ -42,6 +42,7 @@ namespace Reflux.Client
             C("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
             C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
+            C("クリア/プレー", 85, HorizontalAlignment.Right, r => r.PlayCount > 0 ? $"{r.ClearCount}/{r.PlayCount}" : "", r => r.PlayCount ?? -1),
             C("PG", 50, HorizontalAlignment.Right, r => Dash(r, r.PGreat), r => r.PGreat ?? -1),
             C("GR", 50, HorizontalAlignment.Right, r => Dash(r, r.Great), r => r.Great ?? -1),
             C("ミスカウント", 80, HorizontalAlignment.Right, r => Played(r) ? (r.MissCount?.ToString() ?? "-") : "", r => r.MissCount ?? int.MaxValue),
