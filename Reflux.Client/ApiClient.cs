@@ -35,6 +35,7 @@ namespace Reflux.Client
         /// <param name="since">Only plays after this time (UTC), all when null</param>
         public Task<List<PlayDto>> GetPlaysAsync(DateTime? since, CancellationToken ct = default) =>
             Get<List<PlayDto>>("api/plays?limit=100000" + (since.HasValue ? "&since=" + Uri.EscapeDataString(since.Value.ToString("o")) : ""), ct);
+        public Task<MastersResponse> GetMastersAsync(CancellationToken ct = default) => Get<MastersResponse>("api/masters", ct);
         public Task<List<ClearRateDto>> GetClearRatesAsync(CancellationToken ct = default) => Get<List<ClearRateDto>>("api/clearrates", ct);
 
         public Task<CoreSettingsResponse> GetSettingsAsync(CancellationToken ct = default) => Get<CoreSettingsResponse>("api/settings", ct);

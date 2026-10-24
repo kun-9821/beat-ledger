@@ -104,6 +104,11 @@ namespace Reflux.Client
             var historyPage = new TabPage("プレー履歴");
             historyPage.Controls.Add(history);
             mainTabs.TabPages.Add(historyPage);
+            var mastersView = new MastersView(() => api);
+            mastersView.SetDatabase(db);
+            var mastersPage = new TabPage("マスター");
+            mastersPage.Controls.Add(mastersView);
+            mainTabs.TabPages.Add(mastersPage);
             var settingsView = new CoreSettingsView(() => api);
             var settingsPage = new TabPage("コア設定");
             settingsPage.Controls.Add(settingsView);
@@ -111,6 +116,7 @@ namespace Reflux.Client
             mainTabs.SelectedIndexChanged += async (_, _) =>
             {
                 if (mainTabs.SelectedTab == settingsPage && api != null) { await settingsView.LoadFromCore(); }
+                if (mainTabs.SelectedTab == mastersPage) { await mastersView.LoadFromCore(); }
             };
 
             var strip = new StatusStrip();

@@ -744,6 +744,57 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
             return added;
         }
 
+        /// <summary>Masters kept in the local DB (fetched from the core): songs, charts and series</summary>
+        public List<MasterDto> GetLocalMasters()
+        {
+            static MasterColumnDto C(string key, string header, bool numeric = false) => new() { Key = key, Header = header, Numeric = numeric };
+            List<object[]> Rows(string sql)
+            {
+                using var cmd = Command(sql);
+                using var r = cmd.ExecuteReader();
+                var rows = new List<object[]>();
+                while (r.Read())
+                {
+                    var row = new object[r.FieldCount];
+                    for (int i = 0; i < r.FieldCount; i++) { row[i] = r.IsDBNull(i) ? null : r.GetValue(i); }
+                    rows.Add(row);
+                }
+                return rows;
+            }
+            var diffs = new[] { "SPB", "SPN", "SPH", "SPA", "SPL", "DPB", "DPN", "DPH", "DPA", "DPL" };
+            var levels = string.Join(", ", diffs.Select(d => $"MAX(CASE WHEN c.difficulty = '{d}' THEN c.level END)"));
+            var songs = new MasterDto
+            {
+                Key = "song", Name = "曲", Source = "client",
+                Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など。選曲画面の並び順用と推定）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル",
+                Columns = new[] { C("id", "ID", true), C("title", "曲名"), C("title2", "曲名（英字）"), C("artist", "アーティスト"), C("genre", "ジャンル"),
+                    C("seriesNo", "シリーズ番号", true), C("series", "登場作品"), C("unlock", "解禁種別"), C("label", "ラベル"), C("listed", "表示") }
+                    .Concat(diffs.Select(d => C(d, d, true))).ToList(),
+                LocalRows = Rows($@"SELECT s.song_id, s.title, s.title2, s.artist, s.genre, s.series_no, COALESCE(se.name, 'Ver.' || s.series_no), s.unlock_type,
+                        s.label, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels}
+                    FROM song s LEFT JOIN series se ON se.series_no = s.series_no LEFT JOIN chart c ON c.song_id = s.song_id
+                    GROUP BY s.song_id ORDER BY s.song_id"),
+            };
+            var charts = new MasterDto
+            {
+                Key = "chart", Name = "譜面", Source = "client",
+                Note = "譜面専用の ID は無く、ゲームはどこでも「曲ID ＋ 難易度」で譜面を表す。BPM は譜面ごと（曲全体の BPM はゲームに無い）",
+                Columns = new List<MasterColumnDto> { C("songId", "曲ID", true), C("title", "曲名"), C("difficulty", "難易度"), C("chartType", "譜面の種類"),
+                    C("level", "レベル", true), C("notes", "ノーツ数", true), C("bpm", "BPM"), C("clearRate", "全国クリアレート（%）", true) },
+                LocalRows = Rows(@"SELECT c.song_id, s.title, c.difficulty, c.chart_type, c.level, c.notes, c.bpm, cr.rate
+                    FROM chart c JOIN song s ON s.song_id = c.song_id LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty
+                    ORDER BY c.song_id, c.difficulty"),
+            };
+            var series = new MasterDto
+            {
+                Key = "series", Name = "シリーズ（登場作品）", Source = "client",
+                Note = "曲リストのバージョンフォルダ番号（0 = 1st style、1 = substream、2 以降 = バージョン、80 = INFINITAS）。名前はこの DB の series 表（編集できる）",
+                Columns = new List<MasterColumnDto> { C("id", "ID", true), C("name", "シリーズ名"), C("songs", "曲数", true) },
+                LocalRows = Rows(@"SELECT se.series_no, se.name, (SELECT COUNT(*) FROM song s WHERE s.series_no = se.series_no) FROM series se ORDER BY se.series_no"),
+            };
+            return new List<MasterDto> { songs, charts, series };
+        }
+
         public List<string> GetPlayers()
         {
             using var cmd = Command("SELECT DISTINCT infinitas_id FROM play WHERE infinitas_id <> '' ORDER BY infinitas_id");
