@@ -18,8 +18,8 @@ namespace Reflux.Client
         readonly TextBox txtHost = new() { Width = 160 };
         readonly NumericUpDown numPort = new() { Minimum = 1, Maximum = 65535, Width = 70 };
         readonly TextBox txtKey = new() { Width = 120, UseSystemPasswordChar = true };
-        readonly Button btnConnect = new() { Text = "接続", AutoSize = true };
-        readonly Button btnRetry = new() { Text = "再アタッチ", AutoSize = true, Enabled = false };
+        readonly Button btnConnect = new() { Text = "Reflux接続", AutoSize = true };
+        readonly Button btnRetry = new() { Text = "INF再アタッチ", AutoSize = true, Enabled = false };
         readonly Button btnResync = new() { Text = "全データ再取得", AutoSize = true, Enabled = false };
 
         readonly Label lblApi = ValueLabel();
@@ -28,6 +28,7 @@ namespace Reflux.Client
         readonly Label lblVersion = ValueLabel();
         readonly Label lblCurrent = ValueLabel();
         readonly Label lblMessage = ValueLabel();
+        readonly Label lblSynced = ValueLabel();
         readonly ToolStripStatusLabel stLabel = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
 
         readonly ScoreListView spView = new("SP") { Dock = DockStyle.Fill };
@@ -36,6 +37,8 @@ namespace Reflux.Client
         readonly StatsView dpStats = new("DP") { Dock = DockStyle.Fill };
         readonly ScoreListView spCompare = new("SP", compare: true) { Dock = DockStyle.Fill };
         readonly ScoreListView dpCompare = new("DP", compare: true) { Dock = DockStyle.Fill };
+        readonly PlayHistoryView history = new();
+        int syncedSessionPlays = -1;
 
         public MainForm()
         {
@@ -52,6 +55,7 @@ namespace Reflux.Client
             txtKey.Text = settings.ApiKey;
 
             BuildLayout();
+            UpdateSyncedLabel();
 
             btnConnect.Click += (_, _) => { if (api == null) Connect(); else Disconnect(); };
             btnRetry.Click += async (_, _) => await RequestRetry();
@@ -83,11 +87,12 @@ namespace Reflux.Client
             var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 4, 6, 4), WrapContents = true };
             statusPanel.Controls.AddRange(new Control[]
             {
-                NameLabel("API"), lblApi,
-                NameLabel("アタッチ"), lblAttach,
+                NameLabel("Reflux接続"), lblApi,
+                NameLabel("INFアタッチ"), lblAttach,
                 NameLabel("ゲーム"), lblGame,
                 NameLabel("プレー中"), lblCurrent,
                 NameLabel("バージョン"), lblVersion,
+                NameLabel("最終取得"), lblSynced,
                 lblMessage,
             });
             lblMessage.ForeColor = Color.Firebrick;
@@ -96,6 +101,9 @@ namespace Reflux.Client
             mainTabs.TabPages.Add(SidePage("曲スコア一覧", spView, dpView));
             mainTabs.TabPages.Add(SidePage("統計", spStats, dpStats));
             mainTabs.TabPages.Add(SidePage("ライバル比較", spCompare, dpCompare));
+            var historyPage = new TabPage("プレー履歴");
+            historyPage.Controls.Add(history);
+            mainTabs.TabPages.Add(historyPage);
             var settingsView = new CoreSettingsView(() => api);
             var settingsPage = new TabPage("コア設定");
             settingsPage.Controls.Add(settingsView);
@@ -155,7 +163,7 @@ namespace Reflux.Client
             api?.Dispose();
             api = null;
             txtHost.Enabled = numPort.Enabled = txtKey.Enabled = true;
-            btnConnect.Text = "接続";
+            btnConnect.Text = "Reflux接続";
             btnRetry.Enabled = btnResync.Enabled = false;
             UpdateStatusLabels(null, null);
             SetStatus("切断しました");
@@ -167,11 +175,11 @@ namespace Reflux.Client
             try
             {
                 await api.RequestRetryAsync();
-                SetStatus("再アタッチを要求しました");
+                SetStatus("INFINITAS への再アタッチを要求しました");
             }
             catch (Exception e)
             {
-                SetStatus($"再アタッチ要求に失敗: {e.Message}");
+                SetStatus($"INFINITAS への再アタッチ要求に失敗: {e.Message}");
             }
         }
         #endregion
@@ -211,6 +219,7 @@ namespace Reflux.Client
                 var charts = await client.GetChartsAsync();
                 await Task.Run(() => db.SaveSongsAndCharts(songs, charts));
                 syncedSongsRevision = status.SongsRevision;
+                db.SetSynced("songs", DateTime.UtcNow);
                 changed = true;
                 SetStatus($"曲 {songs.Count} / 譜面 {charts.Count} 件を同期しました");
             }
@@ -219,6 +228,7 @@ namespace Reflux.Client
                 var scores = await client.GetScoresAsync();
                 await Task.Run(() => db.SaveScores(scores));
                 syncedScoresRevision = status.ScoresRevision;
+                db.SetSynced("scores", DateTime.UtcNow);
                 changed = true;
                 SetStatus($"スコア {scores.Count} 件を同期しました（{DateTime.Now:HH:mm:ss}）");
             }
@@ -227,6 +237,7 @@ namespace Reflux.Client
                 var rates = await client.GetClearRatesAsync();
                 await Task.Run(() => db.SaveClearRates(rates));
                 syncedClearRatesRevision = status.ClearRatesRevision;
+                db.SetSynced("clearRates", DateTime.UtcNow);
                 changed = true;
             }
             if (status.RivalsRevision > 0 && (newInstance || changed || status.RivalsRevision != syncedRivalsRevision))
@@ -235,12 +246,30 @@ namespace Reflux.Client
                 var rivalScores = await client.GetRivalScoresAsync();
                 await Task.Run(() => db.SaveRivals(rivals, rivalScores));
                 syncedRivalsRevision = status.RivalsRevision;
+                db.SetSynced("rivals", DateTime.UtcNow);
                 changed = true;
+            }
+            if (status.InfinitasId != CurrentPlayer.InfinitasId)
+            {
+                CurrentPlayer.InfinitasId = status.InfinitasId;
+                changed = true;
+            }
+            if (status.AttachState == "ready" && (newInstance || status.SessionPlays != syncedSessionPlays))
+            {
+                /* Plays are only added; fetch what is newer than the newest stored one */
+                var plays = await client.GetPlaysAsync(db.LastPlayTime());
+                var added = await Task.Run(() => db.SavePlays(plays));
+                syncedSessionPlays = status.SessionPlays;
+                db.SetSynced("plays", DateTime.UtcNow);
+                if (added > 0) { changed = true; }
             }
             if (status.SongsRevision > 0 && status.ScoresRevision > 0)
             {
+                /* Everything was fetched again (new core instance, or 全データ再取得) */
+                if (newInstance) { db.SetSynced("all", DateTime.UtcNow); }
                 syncedInstance = status.InstanceId;
             }
+            UpdateSyncedLabel();
             if (changed) { ReloadViews(); }
         }
 
@@ -254,6 +283,7 @@ namespace Reflux.Client
                 dpStats.Reload(db);
                 spCompare.Reload(db);
                 dpCompare.Reload(db);
+                history.Reload(db);
             }
             catch (Exception e)
             {
@@ -286,6 +316,15 @@ namespace Reflux.Client
             lblCurrent.Text = s.GameState == "playing" && s.CurrentChart != null ? $"{s.CurrentChart.Title} [{s.CurrentChart.Difficulty}]" : "-";
             lblVersion.Text = s.GameVersion == null ? $"オフセット {s.OffsetsVersion ?? "-"}" : $"ゲーム {s.GameVersion} / オフセット {s.OffsetsVersion}";
             lblMessage.Text = s.Message ?? "";
+        }
+
+        /// <summary>Last full fetch and the newest fetch of any kind, from sync_info (kept across client restarts)</summary>
+        void UpdateSyncedLabel()
+        {
+            var all = db.GetSynced("all");
+            var latest = new[] { "songs", "scores", "clearRates", "rivals", "plays" }.Select(db.GetSynced).Where(t => t.HasValue).DefaultIfEmpty().Max();
+            static string F(DateTime? t) => t?.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss") ?? "なし";
+            lblSynced.Text = $"全データ {F(all)}" + (latest.HasValue && latest > all ? $"（差分 {F(latest)}）" : "");
         }
 
         void SetStatus(string text) => stLabel.Text = text;

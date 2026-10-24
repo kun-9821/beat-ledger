@@ -13,6 +13,7 @@ namespace Reflux.Client
         public int? ProcessId { get; set; }
         public string GameVersion { get; set; }
         public string OffsetsVersion { get; set; }
+        public string InfinitasId { get; set; }
         public bool PlayStateDetection { get; set; }
         public string GameState { get; set; }
         public CurrentChartDto CurrentChart { get; set; }
@@ -69,6 +70,7 @@ namespace Reflux.Client
         public int UnlockCheckSeconds { get; set; }
         public string TrackerTsv { get; set; }
         public string ProcessPriority { get; set; }
+        public string SessionFile { get; set; }
     }
 
     public class CoreSettingsResponse
@@ -98,6 +100,39 @@ namespace Reflux.Client
         public string Difficulty { get; set; }
         public int ExScore { get; set; }
         public string Lamp { get; set; }
+    }
+
+    /// <summary>One recorded play (GET /api/plays). Values are strings as in /api/latest</summary>
+    public class PlayDto
+    {
+        public string InfinitasId { get; set; }
+        public string Source { get; set; }
+        public string Timestamp { get; set; }
+        public string Songid { get; set; }
+        public string Title { get; set; }
+        public string Diff { get; set; }
+        public string Level { get; set; }
+        public string Notecount { get; set; }
+        public string Lamp { get; set; }
+        public string Grade { get; set; }
+        public string Exscore { get; set; }
+        public string Misscount { get; set; }
+        public string Pgreat { get; set; }
+        public string Great { get; set; }
+        public string Good { get; set; }
+        public string Bad { get; set; }
+        public string Poor { get; set; }
+        public string Combobreak { get; set; }
+        public string Fast { get; set; }
+        public string Slow { get; set; }
+        public string Gaugepercent { get; set; }
+        public string Prematureend { get; set; }
+        public string Playtype { get; set; }
+        public string Style { get; set; }
+        public string Style2 { get; set; }
+        public string Gauge { get; set; }
+        public string Assist { get; set; }
+        public string Range { get; set; }
     }
 
     public class ScoreDto
@@ -174,6 +209,10 @@ namespace Reflux.Client
             (28, "28 BISTROVER"), (29, "29 CastHour"), (30, "30 RESIDENT"), (31, "31 EPOLIS"),
             (32, "32 Pinky Crush"), (33, "33 Sparkle Shower"), (80, "INFINITAS"),
         };
+
+        /// <summary>"C123456789012" → "C-1234-5678-9012" (as shown on the e-amusement site)</summary>
+        public static string FormatInfinitasId(string id) =>
+            id != null && id.Length == 13 && id[0] == 'C' ? $"C-{id.Substring(1, 4)}-{id.Substring(5, 4)}-{id.Substring(9, 4)}" : id ?? "";
 
         public static string AttachStateJa(string state) => state switch
         {

@@ -129,6 +129,14 @@ namespace Reflux.Client
                 HideSelection = false,
             };
             list.ColumnClick += OnColumnClick;
+            list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenHistory(); e.Handled = true; } };
+            list.DoubleClick += (_, _) => OpenHistory();
+            void OpenHistory()
+            {
+                if (db == null || list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is ChartRow r)) { return; }
+                using var dialog = new PlayHistoryDialog(db, r.SongId, r.Difficulty, r.Title);
+                dialog.ShowDialog(FindForm());
+            }
             EnableDoubleBuffer(list);
             SetColumns(compare ? CompareColumns() : SelfColumns);
 

@@ -1,0 +1,184 @@
+namespace Reflux.Client
+{
+    /// <summary>
+    /// Play history from the local play table (synced from the core's /api/plays). Newest first, filtered by player
+    /// (INFINITAS ID), period, play side and title. With a fixed chart it shows that chart's history only (score list double-click).
+    /// </summary>
+    public sealed class PlayHistoryView : UserControl
+    {
+        record Column(string Header, int Width, HorizontalAlignment Align, Func<PlayRow, string> Text, Func<PlayRow, IComparable> Key);
+
+        static string N(int? v) => v?.ToString() ?? "";
+
+        static readonly Column[] Columns =
+        {
+            new("日時", 140, HorizontalAlignment.Left, r => r.Time.ToLocalTime().ToString("yyyy/MM/dd HH:mm"), r => r.Time),
+            new("曲名", 230, HorizontalAlignment.Left, r => r.Title, r => r.Title),
+            new("譜面", 50, HorizontalAlignment.Left, r => r.Difficulty, r => r.Difficulty),
+            new("Lv", 35, HorizontalAlignment.Right, r => N(r.Level), r => r.Level ?? -1),
+            new("クリアランプ", 120, HorizontalAlignment.Left, r => r.LampName, r => Array.IndexOf(Names.ClearMarks, r.LampName)),
+            new("DJ LEVEL", 70, HorizontalAlignment.Left, r => r.Grade, r => Array.IndexOf(Names.DjLevels, r.Grade)),
+            new("EXスコア", 70, HorizontalAlignment.Right, r => N(r.ExScore), r => r.ExScore ?? -1),
+            new("ミス", 45, HorizontalAlignment.Right, r => r.MissCount?.ToString() ?? "-", r => r.MissCount ?? int.MaxValue),
+            new("PG", 45, HorizontalAlignment.Right, r => N(r.PGreat), r => r.PGreat ?? -1),
+            new("GR", 45, HorizontalAlignment.Right, r => N(r.Great), r => r.Great ?? -1),
+            new("GD", 40, HorizontalAlignment.Right, r => N(r.Good), r => r.Good ?? -1),
+            new("BD", 40, HorizontalAlignment.Right, r => N(r.Bad), r => r.Bad ?? -1),
+            new("PR", 40, HorizontalAlignment.Right, r => N(r.Poor), r => r.Poor ?? -1),
+            new("CB", 40, HorizontalAlignment.Right, r => N(r.ComboBreak), r => r.ComboBreak ?? -1),
+            new("FAST", 45, HorizontalAlignment.Right, r => N(r.Fast), r => r.Fast ?? -1),
+            new("SLOW", 45, HorizontalAlignment.Right, r => N(r.Slow), r => r.Slow ?? -1),
+            new("ゲージ", 50, HorizontalAlignment.Right, r => r.GaugePercent.HasValue ? r.GaugePercent + "%" : "", r => r.GaugePercent ?? -1),
+            new("途中終了", 60, HorizontalAlignment.Left, r => r.PrematureEnd ? "途中" : "", r => r.PrematureEnd),
+            new("オプション", 230, HorizontalAlignment.Left, r => r.Options, r => r.Options),
+            new("プレイヤー", 130, HorizontalAlignment.Left, r => Names.FormatInfinitasId(r.InfinitasId), r => r.InfinitasId ?? ""),
+        };
+
+        readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true };
+        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        readonly ComboBox period = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+        readonly ComboBox side = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
+        readonly TextBox search = new() { Width = 200, PlaceholderText = "曲名で絞り込み" };
+        readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
+        readonly string fixedSong, fixedDifficulty;
+        ScoreDatabase db;
+        int sortColumn = 0;
+        bool sortDescending = true;
+
+        /// <param name="songId">With a chart: show only that chart's plays (all periods)</param>
+        public PlayHistoryView(string songId = null, string difficulty = null)
+        {
+            fixedSong = songId;
+            fixedDifficulty = difficulty;
+            Dock = DockStyle.Fill;
+            foreach (var c in Columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
+            list.ColumnClick += (_, e) =>
+            {
+                sortDescending = sortColumn == e.Column ? !sortDescending : e.Column == 0;
+                sortColumn = e.Column;
+                list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+            };
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?.SetValue(list, true);
+
+            period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間" });
+            period.SelectedIndex = fixedSong == null ? 1 : 3;
+            side.Items.AddRange(new object[] { "SP+DP", "SP", "DP" });
+            side.SelectedIndex = 0;
+
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            void Add(string label, Control c)
+            {
+                top.Controls.Add(new Label { Text = label, AutoSize = true, Padding = new Padding(6, 6, 0, 0) });
+                top.Controls.Add(c);
+            }
+            Add("プレイヤー:", player);
+            if (fixedSong == null)
+            {
+                Add("期間:", period);
+                Add("種別:", side);
+                Add("", search);
+            }
+            player.SelectedIndexChanged += (_, _) => Reload();
+            period.SelectedIndexChanged += (_, _) => Reload();
+            side.SelectedIndexChanged += (_, _) => Reload();
+            search.TextChanged += (_, _) => Reload();
+
+            Controls.Add(list);
+            Controls.Add(summary);
+            Controls.Add(top);
+        }
+
+        record PlayerItem(string Id)
+        {
+            public override string ToString() => Id == null ? "全員" : Names.FormatInfinitasId(Id) + (Id == CurrentPlayer.InfinitasId ? "（今のプレイヤー）" : "");
+        }
+
+        /// <summary>Refresh the player list and the rows (called after a sync, and by the filters)</summary>
+        public void Reload(ScoreDatabase database)
+        {
+            db = database;
+            var ids = db.GetPlayers();
+            if (CurrentPlayer.InfinitasId != null && !ids.Contains(CurrentPlayer.InfinitasId)) { ids.Insert(0, CurrentPlayer.InfinitasId); }
+            var keep = (player.SelectedItem as PlayerItem)?.Id ?? CurrentPlayer.InfinitasId;
+            var items = new List<PlayerItem> { new PlayerItem(null) };
+            items.AddRange(ids.Select(i => new PlayerItem(i)));
+            if (!items.Select(i => i.Id).SequenceEqual(player.Items.Cast<PlayerItem>().Select(i => i.Id)))
+            {
+                player.BeginUpdate();
+                player.Items.Clear();
+                player.Items.AddRange(items.ToArray());
+                player.EndUpdate();
+                player.SelectedItem = items.FirstOrDefault(i => i.Id == keep) ?? items[0];
+            }
+            Reload();
+        }
+
+        void Reload()
+        {
+            if (db == null || player.SelectedItem == null) { return; }
+            DateTime? from = fixedSong != null ? null : period.SelectedIndex switch
+            {
+                0 => DateTime.Today.ToUniversalTime(),
+                1 => DateTime.Today.AddDays(-6).ToUniversalTime(),
+                2 => DateTime.Today.AddDays(-29).ToUniversalTime(),
+                _ => (DateTime?)null,
+            };
+            var rows = db.GetPlays(((PlayerItem)player.SelectedItem).Id, from,
+                fixedSong != null || side.SelectedIndex == 0 ? null : (string)side.SelectedItem,
+                fixedSong == null ? search.Text : null, fixedSong, fixedDifficulty);
+            list.BeginUpdate();
+            list.Items.Clear();
+            list.Items.AddRange(rows.Select(r =>
+            {
+                var item = new ListViewItem(Columns[0].Text(r)) { Tag = r };
+                foreach (var c in Columns.Skip(1)) { item.SubItems.Add(c.Text(r) ?? ""); }
+                return item;
+            }).ToArray());
+            list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+            list.EndUpdate();
+            var days = rows.Select(r => r.Time.ToLocalTime().Date).Distinct().Count();
+            summary.Text = $"{rows.Count} プレー（{days} 日）" +
+                (fixedSong == null ? "" : rows.Count > 0 ? $"　最高 EX {rows.Max(r => r.ExScore ?? 0)}" : "");
+        }
+
+        sealed class Comparer : System.Collections.IComparer
+        {
+            readonly Column column;
+            readonly bool descending;
+            public Comparer(Column column, bool descending) { this.column = column; this.descending = descending; }
+            public int Compare(object x, object y)
+            {
+                var a = (PlayRow)((ListViewItem)x).Tag;
+                var b = (PlayRow)((ListViewItem)y).Tag;
+                int c = Comparer<IComparable>.Default.Compare(column.Key(a), column.Key(b));
+                if (c == 0) { c = a.Time.CompareTo(b.Time); }
+                return descending ? -c : c;
+            }
+        }
+    }
+
+    /// <summary>History of one chart in its own window (score list double-click)</summary>
+    public sealed class PlayHistoryDialog : Form
+    {
+        public PlayHistoryDialog(ScoreDatabase db, string songId, string difficulty, string title)
+        {
+            Text = $"プレー履歴: {title} [{difficulty}]";
+            Width = 1500;
+            Height = 600;
+            StartPosition = FormStartPosition.CenterParent;
+            ShowInTaskbar = false;
+            var view = new PlayHistoryView(songId, difficulty);
+            Controls.Add(view);
+            view.Reload(db);
+            KeyPreview = true;
+            KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { Close(); } };
+        }
+    }
+
+    /// <summary>INFINITAS ID of the player currently logged in to the game the client is connected to</summary>
+    public static class CurrentPlayer
+    {
+        public static string InfinitasId { get; set; }
+    }
+}

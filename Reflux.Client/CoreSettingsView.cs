@@ -11,6 +11,7 @@ namespace Reflux.Client
         readonly ComboBox cbUnlock = Combo();
         readonly ComboBox cbTracker = Combo();
         readonly ComboBox cbPriority = Combo();
+        readonly ComboBox cbSession = Combo();
         readonly Button btnLoad = new() { Text = "コアから読み込む", AutoSize = true };
         readonly Button btnSave = new() { Text = "保存してコアに反映", AutoSize = true };
         readonly Button btnDefaults = new() { Text = "初期値（本家と同じ動き）に戻す", AutoSize = true };
@@ -49,6 +50,11 @@ namespace Reflux.Client
             {
                 new Choice("normal", "通常（本家と同じ）"), new Choice("belowNormal", "通常以下"), new Choice("idle", "低"),
             });
+            cbSession.Items.AddRange(new object[]
+            {
+                new Choice("perStart", "Reflux の起動ごと（本家と同じ）"), new Choice("daily", "日ごと"),
+                new Choice("monthly", "月ごと"), new Choice("single", "1つのファイル"),
+            });
 
             var grid = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Top };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -64,6 +70,7 @@ namespace Reflux.Client
             Row("解禁データの確認", cbUnlock, "選曲画面で解禁状態（約 60KB）を読み直す頻度。新しく解禁された譜面の反映がこの間隔だけ遅れる");
             Row("tracker.tsv の書き出し", cbTracker, "選曲画面で tracker.tsv（約 480KB）を書き直す頻度。「変化があったとき」はプレー後・解禁時・アタッチ時だけ書く");
             Row("Reflux の優先度", cbPriority, "CPU を INFINITAS と取り合ったときに、ゲームを優先させる");
+            Row("セッションTSVの単位", cbSession, "sessions フォルダのプレー記録（Session_*.tsv）の分け方。プレー履歴タブは plays.jsonl から取るので、これには左右されない");
 
             var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 12, 0, 0) };
             buttons.Controls.AddRange(new Control[] { btnLoad, btnSave, btnDefaults });
@@ -115,6 +122,7 @@ namespace Reflux.Client
             Select(cbUnlock, v.UnlockCheckSeconds, x => $"{x}秒ごと");
             Select(cbTracker, v.TrackerTsv, x => x.ToString());
             Select(cbPriority, v.ProcessPriority, x => x.ToString());
+            Select(cbSession, v.SessionFile ?? "perStart", x => x.ToString()); /* Older cores don't have it */
         }
 
         /// <summary>Load the current settings when the tab is shown and the core is connected</summary>
@@ -146,6 +154,7 @@ namespace Reflux.Client
                 UnlockCheckSeconds = (int)((Choice)cbUnlock.SelectedItem).Value,
                 TrackerTsv = (string)((Choice)cbTracker.SelectedItem).Value,
                 ProcessPriority = (string)((Choice)cbPriority.SelectedItem).Value,
+                SessionFile = (string)((Choice)cbSession.SelectedItem).Value,
             };
             try
             {

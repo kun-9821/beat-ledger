@@ -44,6 +44,34 @@ namespace Reflux.Client
         public Dictionary<int, (int ex, string lamp)> Rivals { get; set; }
     }
 
+    /// <summary>One play of the play table</summary>
+    public class PlayRow
+    {
+        public string InfinitasId { get; set; }
+        public DateTime Time { get; set; }
+        public string SongId { get; set; }
+        public string Difficulty { get; set; }
+        public string Title { get; set; }
+        public int? Level { get; set; }
+        public string Lamp { get; set; }
+        public string LampName => Lamp != null && Names.LampToClearMark.TryGetValue(Lamp, out var n) ? n : Lamp;
+        public string Grade { get; set; }
+        public int? ExScore { get; set; }
+        public int? MissCount { get; set; }
+        public int? PGreat { get; set; }
+        public int? Great { get; set; }
+        public int? Good { get; set; }
+        public int? Bad { get; set; }
+        public int? Poor { get; set; }
+        public int? ComboBreak { get; set; }
+        public int? Fast { get; set; }
+        public int? Slow { get; set; }
+        public int? GaugePercent { get; set; }
+        public bool PrematureEnd { get; set; }
+        /// <summary>style / style2 (DP) / gauge / assist / range, without the ones that are OFF</summary>
+        public string Options { get; set; }
+    }
+
     public class RivalInfo
     {
         public int Index { get; set; }
@@ -82,7 +110,7 @@ namespace Reflux.Client
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4;
-        const int SchemaVersion = 5;
+        const int SchemaVersion = 6;
 
         readonly SqliteConnection conn;
 
@@ -130,6 +158,42 @@ CREATE TABLE IF NOT EXISTS rival_score (
     ex_score     INTEGER NOT NULL,
     lamp         TEXT NOT NULL,
     PRIMARY KEY (side, idx, song_id, difficulty)
+);
+CREATE TABLE IF NOT EXISTS play (
+    infinitas_id  TEXT NOT NULL,       -- player (one KONAMI ID can switch between several INFINITAS IDs)
+    played_at     TEXT NOT NULL,       -- UTC, ISO 8601
+    song_id       TEXT NOT NULL,
+    difficulty    TEXT NOT NULL,
+    title         TEXT,
+    level         INTEGER,
+    notes         INTEGER,
+    lamp          TEXT,
+    grade         TEXT,
+    ex_score      INTEGER,
+    miss_count    INTEGER,
+    pgreat        INTEGER,
+    great         INTEGER,
+    good          INTEGER,
+    bad           INTEGER,
+    poor          INTEGER,
+    combo_break   INTEGER,
+    fast          INTEGER,
+    slow          INTEGER,
+    gauge_percent INTEGER,
+    premature_end INTEGER,
+    play_type     TEXT,
+    style         TEXT,
+    style2        TEXT,
+    gauge         TEXT,
+    assist        TEXT,
+    range         TEXT,
+    source        TEXT,
+    PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
+);
+CREATE INDEX IF NOT EXISTS play_chart ON play (song_id, difficulty);
+CREATE TABLE IF NOT EXISTS sync_info (
+    name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, plays
+    synced_at  TEXT NOT NULL       -- UTC, ISO 8601
 );", tx);
             if (version >= 1 && version < 4)
             {
@@ -629,6 +693,112 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
         }
 
         public int CountCharts() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM chart"));
+
+        /// <summary>Remember when a kind of data was last fetched from the core</summary>
+        public void SetSynced(string name, DateTime utc)
+        {
+            using var cmd = Command("INSERT OR REPLACE INTO sync_info (name, synced_at) VALUES ($n, $t)");
+            Bind(cmd, ("$n", name), ("$t", utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")));
+            cmd.ExecuteNonQuery();
+        }
+
+        public DateTime? GetSynced(string name)
+        {
+            using var cmd = Command("SELECT synced_at FROM sync_info WHERE name = $n");
+            Bind(cmd, ("$n", name));
+            return cmd.ExecuteScalar() is string s && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
+        }
+
+        /// <summary>Time of the newest stored play (UTC), null when there is none</summary>
+        public DateTime? LastPlayTime()
+        {
+            var v = Scalar("SELECT MAX(played_at) FROM play");
+            return v is string s && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
+        }
+
+        /// <summary>Store plays from the core, already stored ones are skipped</summary>
+        public int SavePlays(IReadOnlyCollection<PlayDto> plays)
+        {
+            static int? I(string s) => int.TryParse(s, out var v) ? v : null;
+            int added = 0;
+            using var tx = conn.BeginTransaction();
+            using var cmd = Command(@"INSERT OR IGNORE INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
+                    ex_score, miss_count, pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, play_type,
+                    style, style2, gauge, assist, range, source)
+                VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, $pg, $gr, $gd, $bd, $pr, $cb, $fast, $slow,
+                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src)", tx);
+            foreach (var p in plays)
+            {
+                if (p.Timestamp == null || p.Songid == null || p.Diff == null) { continue; }
+                var at = DateTime.TryParse(p.Timestamp, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t)
+                    ? t.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") : p.Timestamp;
+                Bind(cmd, ("$id", p.InfinitasId ?? ""), ("$at", at), ("$song", p.Songid), ("$diff", p.Diff), ("$title", p.Title),
+                    ("$lv", I(p.Level)), ("$notes", I(p.Notecount)), ("$lamp", p.Lamp), ("$grade", p.Grade), ("$ex", I(p.Exscore)),
+                    ("$miss", I(p.Misscount)), ("$pg", I(p.Pgreat)), ("$gr", I(p.Great)), ("$gd", I(p.Good)), ("$bd", I(p.Bad)),
+                    ("$pr", I(p.Poor)), ("$cb", I(p.Combobreak)), ("$fast", I(p.Fast)), ("$slow", I(p.Slow)), ("$gauge_p", I(p.Gaugepercent)),
+                    ("$pe", p.Prematureend == "true" ? 1 : 0), ("$pt", p.Playtype), ("$style", p.Style), ("$style2", p.Style2),
+                    ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source));
+                added += cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+            return added;
+        }
+
+        public List<string> GetPlayers()
+        {
+            using var cmd = Command("SELECT DISTINCT infinitas_id FROM play WHERE infinitas_id <> '' ORDER BY infinitas_id");
+            using var r = cmd.ExecuteReader();
+            var list = new List<string>();
+            while (r.Read()) { list.Add(r.GetString(0)); }
+            return list;
+        }
+
+        /// <summary>Plays, newest first. Every filter is optional</summary>
+        public List<PlayRow> GetPlays(string infinitasId, DateTime? fromUtc, string playSide, string titleLike, string songId, string difficulty)
+        {
+            var where = new List<string>();
+            if (infinitasId != null) { where.Add("infinitas_id = $id"); }
+            if (fromUtc.HasValue) { where.Add("played_at >= $from"); }
+            if (playSide != null) { where.Add("substr(difficulty, 1, 2) = $side"); }
+            if (!string.IsNullOrWhiteSpace(titleLike)) { where.Add("title LIKE $title"); }
+            if (songId != null) { where.Add("song_id = $song AND difficulty = $diff"); }
+            using var cmd = Command($@"SELECT infinitas_id, played_at, song_id, difficulty, title, level, lamp, grade, ex_score, miss_count,
+                    pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range
+                FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
+            Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
+                ("$title", $"%{titleLike}%"), ("$song", songId), ("$diff", difficulty));
+            using var r = cmd.ExecuteReader();
+            var rows = new List<PlayRow>();
+            while (r.Read())
+            {
+                rows.Add(new PlayRow
+                {
+                    InfinitasId = r.GetString(0),
+                    Time = DateTime.Parse(r.GetString(1), null, System.Globalization.DateTimeStyles.AdjustToUniversal),
+                    SongId = r.GetString(2),
+                    Difficulty = r.GetString(3),
+                    Title = r.IsDBNull(4) ? "" : r.GetString(4),
+                    Level = NullableInt(r, 5),
+                    Lamp = r.IsDBNull(6) ? null : r.GetString(6),
+                    Grade = r.IsDBNull(7) ? null : r.GetString(7),
+                    ExScore = NullableInt(r, 8),
+                    MissCount = NullableInt(r, 9),
+                    PGreat = NullableInt(r, 10),
+                    Great = NullableInt(r, 11),
+                    Good = NullableInt(r, 12),
+                    Bad = NullableInt(r, 13),
+                    Poor = NullableInt(r, 14),
+                    ComboBreak = NullableInt(r, 15),
+                    Fast = NullableInt(r, 16),
+                    Slow = NullableInt(r, 17),
+                    GaugePercent = NullableInt(r, 18),
+                    PrematureEnd = !r.IsDBNull(19) && r.GetInt32(19) == 1,
+                    Options = string.Join(" / ", new[] { 20, 21, 22, 23, 24 }.Select(i => r.IsDBNull(i) ? null : r.GetString(i))
+                        .Where(v => !string.IsNullOrEmpty(v) && v != "OFF")) is var o && o.Length > 0 ? o : "なし",
+                });
+            }
+            return rows;
+        }
 
         public List<RivalInfo> GetRivals(string playSide)
         {
