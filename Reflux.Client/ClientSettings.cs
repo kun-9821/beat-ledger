@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Reflux.Client
 {
     /// <summary>
-    /// Connection settings, stored as client.json next to the executable
+    /// Connection settings, stored as client.json in AppPaths.DataDirectory (normally next to the executable)
     /// </summary>
     public class ClientSettings
     {
@@ -12,7 +12,7 @@ namespace Reflux.Client
         public string ApiKey { get; set; } = "";
         public int PollIntervalMs { get; set; } = 2000;
 
-        static string FilePath => Path.Combine(AppContext.BaseDirectory, "client.json");
+        static string FilePath => AppPaths.Data("client.json");
         static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
         public static ClientSettings Load()

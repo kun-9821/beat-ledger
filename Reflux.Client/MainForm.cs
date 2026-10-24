@@ -42,13 +42,13 @@ namespace Reflux.Client
 
         public MainForm()
         {
-            Text = $"Reflux Client {Application.ProductVersion.Split('+')[0]}";
+            Text = $"Reflux INFINITAS Score Manager {Application.ProductVersion.Split('+')[0]}";
             Width = 1700;
             Height = 850;
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            db = new ScoreDatabase(Path.Combine(AppContext.BaseDirectory, "reflux-client.db"));
+            db = new ScoreDatabase(AppPaths.Data("reflux-client.db"));
 
             txtHost.Text = settings.Host;
             numPort.Value = settings.Port;
@@ -56,6 +56,7 @@ namespace Reflux.Client
 
             BuildLayout();
             UpdateSyncedLabel();
+            SetStatus($"データの保存先: {AppPaths.DataDirectory}");
 
             btnConnect.Click += (_, _) => { if (api == null) Connect(); else Disconnect(); };
             btnRetry.Click += async (_, _) => await RequestRetry();

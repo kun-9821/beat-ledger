@@ -133,7 +133,7 @@ namespace Reflux.Client
             if (select != null) { masters.SelectedItem = select; }
         }
 
-        static string Text(JsonElement e) => e.ValueKind switch
+        static string CellText(JsonElement e) => e.ValueKind switch
         {
             JsonValueKind.Null or JsonValueKind.Undefined => "",
             JsonValueKind.String => e.GetString(),
@@ -157,7 +157,7 @@ namespace Reflux.Client
             warning.Text = m.Warning ?? "";
             warning.Visible = m.Warning != null;
 
-            var rows = m.LocalRows ?? m.Rows.Select(r => m.Columns.Select(c => (object)(r.TryGetValue(c.Key, out var v) ? Text(v) : "")).ToArray()).ToList();
+            var rows = m.LocalRows ?? m.Rows.Select(r => m.Columns.Select(c => (object)(r.TryGetValue(c.Key, out var v) ? CellText(v) : "")).ToArray()).ToList();
             var filter = search.Text.Trim();
             if (filter.Length > 0)
             {

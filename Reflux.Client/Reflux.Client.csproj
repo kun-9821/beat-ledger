@@ -7,8 +7,10 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Reflux.Client</RootNamespace>
-    <AssemblyName>Reflux.Client</AssemblyName>
-    <Version>0.1.14</Version>
+    <AssemblyName>RefluxScoreManager</AssemblyName>
+    <Product>Reflux INFINITAS Score Manager</Product>
+    <AssemblyTitle>Reflux INFINITAS Score Manager</AssemblyTitle>
+    <Version>0.1.15</Version>
     <ApplicationIcon>..\Reflux\Resources\icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>

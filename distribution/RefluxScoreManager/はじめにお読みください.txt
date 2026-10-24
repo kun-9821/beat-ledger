@@ -1,0 +1,23 @@
+Reflux INFINITAS Score Manager
+==============================
+
+INFINITAS を遊んでいるPCで動く Reflux（カスタム版）につないで、
+自己ベスト・統計・ライバル・プレー履歴・クリアレートなどを別のPCで見るためのツールです。
+
+■ 動かし方
+1. このフォルダを好きな場所に置きます（例: C:\RefluxScoreManager）。
+2. RefluxScoreManager.exe を起動します。.NET のインストールは要りません。
+3. 接続先（ゲームPCの名前か IP アドレス）、ポート（8790）、APIキー（ゲームPCの config.ini の [Api] apikey）を入れて
+   「Reflux接続」を押します。ゲームPC側の準備は Reflux の「はじめにお読みください.txt」を見てください。
+
+■ データの保存場所
+接続設定（client.json）と取得したデータ（reflux-client.db）は、このフォルダに作られます。
+このフォルダに書き込めないとき（C:\Program Files の下など）は、
+%LOCALAPPDATA%\RefluxScoreManager に作られます。どちらを使っているかは、起動直後に画面の一番下に出ます。
+
+reflux-client.db にはプレー履歴がたまっていきます。消さないでください
+（消しても次の接続で取り直しますが、ゲームPC側の記録が残っている分だけになります）。
+
+■ 更新するとき
+新しい版の中身をこのフォルダに上書きしてください。client.json と reflux-client.db は配布物に入っていないので、
+上書きしても消えません。
