@@ -7,7 +7,7 @@ namespace Reflux.Client
     {
         record Column(string Header, int Width, HorizontalAlignment Align, Func<ChartRow, string> Text, Func<ChartRow, IComparable> Key);
 
-        static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED";
+        static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED";
 
         static readonly Column[] BaseColumns =
         {

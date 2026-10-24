@@ -41,6 +41,8 @@ namespace Reflux.Client
         public int Folder { get; set; }
         public string UnlockType { get; set; }
         public string Label { get; set; }
+        /// <summary>False: not in the game's unlock data, not shown on song select. Null from older cores</summary>
+        public bool? Listed { get; set; }
     }
 
     public class ChartDto
@@ -122,13 +124,13 @@ namespace Reflux.Client
     {
         public static readonly string[] ClearMarks =
         {
-            "LOCKED", "NO PLAY", "FAILED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR",
+            "NOT DISPLAYED", "LOCKED", "NO PLAY", "FAILED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR",
             "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR",
         };
 
         public static readonly string[] DjLevels =
         {
-            "LOCKED", "NO PLAY", "F", "E", "D", "C", "B", "A", "AA", "AAA", "MAX",
+            "NOT DISPLAYED", "LOCKED", "NO PLAY", "F", "E", "D", "C", "B", "A", "AA", "AAA", "MAX",
         };
 
         /// <summary>Lamp code from the core API → clear mark display name</summary>

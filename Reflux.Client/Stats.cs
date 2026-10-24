@@ -33,9 +33,9 @@ namespace Reflux.Client
         static readonly string[] ClearOrder =
         {
             "PERFECT CLEAR", "FULLCOMBO CLEAR", "EXHARD CLEAR", "HARD CLEAR", "CLEAR", "EASY CLEAR",
-            "ASSIST CLEAR", "FAILED", "NO PLAY", "LOCKED",
+            "ASSIST CLEAR", "FAILED", "NO PLAY", "LOCKED", "NOT DISPLAYED",
         };
-        static readonly string[] DjLevelOrder = { "MAX", "AAA", "AA", "A", "B", "C", "D", "E", "F", "NO PLAY", "LOCKED" };
+        static readonly string[] DjLevelOrder = { "MAX", "AAA", "AA", "A", "B", "C", "D", "E", "F", "NO PLAY", "LOCKED", "NOT DISPLAYED" };
         /* Rate rows are cumulative: "HARD CLEAR以上" etc. */
         const int ClearRateRows = 7;   /* PERFECT .. ASSIST CLEAR */
         const int DjLevelRateRows = 9; /* MAX .. F */
@@ -45,6 +45,7 @@ namespace Reflux.Client
         /// <param name="includeLocked">Rate denominator: true = all charts, false = unlocked charts only</param>
         public static StatsTable Build(IReadOnlyList<(string name, List<ChartRow> rows)> categories, List<ChartRow> all, bool includeLocked)
         {
+            /* includeLocked counts every chart, also NOT DISPLAYED (not shown in the game); otherwise only unlocked, shown charts */
             int Denominator(List<ChartRow> rs) => includeLocked ? rs.Count : Unlocked(rs);
             var denomName = includeLocked ? "分母: 全譜面" : "分母: 解禁済み譜面";
             var cols = categories.Select(c => c.rows).Append(all).ToList();
@@ -61,7 +62,7 @@ namespace Reflux.Client
 
             Section("譜面数・DJ POINT");
             Row("譜面数", rs => rs.Count.ToString("N0"), r => true);
-            Row("解禁済み譜面数", rs => Unlocked(rs).ToString("N0"), r => r.ClearMark != "LOCKED");
+            Row("解禁済み譜面数", rs => Unlocked(rs).ToString("N0"), r => r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED");
             Row("1譜面の最大 DJ POINT", rs => Fmt(rs.Max(r => r.DjPoint)), r => r.DjPoint.HasValue);
             Row("DJ POINT 合計（全譜面）", rs => Fmt(rs.Sum(r => r.DjPoint ?? 0)), r => r.DjPoint.HasValue);
             Row("DJ POINT 合計（曲ごとの最高譜面のみ）", rs => Fmt(rs.Where(r => r.IsSongBest).Sum(r => r.DjPoint ?? 0)), r => r.IsSongBest);
@@ -95,7 +96,7 @@ namespace Reflux.Client
             return table;
         }
 
-        static int Unlocked(List<ChartRow> rs) => rs.Count(r => r.ClearMark != "LOCKED");
+        static int Unlocked(List<ChartRow> rs) => rs.Count(r => r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED");
         static string Fmt(double? v) => v.HasValue ? v.Value.ToString("N2") : "-";
         static string Rate(int n, int total) => total == 0 ? "-" : ((double)n / total).ToString("0.00%");
 

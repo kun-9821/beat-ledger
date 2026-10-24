@@ -71,7 +71,7 @@ namespace Reflux.Client
         /// <summary>2 decimals, "*" marks the chart that counts as the song's DJ POINT</summary>
         static string Djp(double? v, bool songBest) => v.HasValue ? v.Value.ToString("F2") + (songBest ? "*" : "") : "";
 
-        static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED";
+        static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED";
         static string Dash(ChartRow r, int? v) => Played(r) ? (v?.ToString() ?? "-") : "";
 
         static readonly Dictionary<string, string> ShortLamp = new()
@@ -80,7 +80,7 @@ namespace Reflux.Client
         };
         static readonly Dictionary<string, string> ShortMark = new()
         {
-            ["NO PLAY"] = "", ["LOCKED"] = "未解禁", ["FAILED"] = "F", ["ASSIST CLEAR"] = "AC", ["EASY CLEAR"] = "EC", ["CLEAR"] = "CL",
+            ["NO PLAY"] = "", ["LOCKED"] = "未解禁", ["NOT DISPLAYED"] = "非表示", ["FAILED"] = "F", ["ASSIST CLEAR"] = "AC", ["EASY CLEAR"] = "EC", ["CLEAR"] = "CL",
             ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EX", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
         };
 

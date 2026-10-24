@@ -82,7 +82,7 @@ namespace Reflux.Client
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4;
-        const int SchemaVersion = 4;
+        const int SchemaVersion = 5;
 
         readonly SqliteConnection conn;
 
@@ -136,6 +136,12 @@ CREATE TABLE IF NOT EXISTS rival_score (
                 /* v4: clear / play counts per chart */
                 Exec("ALTER TABLE score ADD COLUMN clear_count INTEGER; ALTER TABLE score ADD COLUMN play_count INTEGER;", tx);
             }
+            if (version >= 1 && version < 5)
+            {
+                /* v5: songs missing from the game's unlock data (NOT DISPLAYED), and the folders for it */
+                Exec("ALTER TABLE song ADD COLUMN listed INTEGER;", tx);
+                AddMarkFolders(tx);
+            }
             if (version >= 1)
             {
                 Exec($"PRAGMA user_version = {SchemaVersion}", tx);
@@ -152,7 +158,8 @@ CREATE TABLE IF NOT EXISTS song (
     series_no   INTEGER NOT NULL,
     unlock_type TEXT,
     label       TEXT,
-    updated_at  TEXT NOT NULL
+    updated_at  TEXT NOT NULL,
+    listed      INTEGER                -- 0 = not in the game's unlock data (not shown on song select)
 );
 CREATE TABLE IF NOT EXISTS chart (
     song_id     TEXT NOT NULL REFERENCES song(song_id),
@@ -209,6 +216,18 @@ CREATE TABLE IF NOT EXISTS folder (
             {
                 AddFolder(tx, GroupLevel, $"Lv{lv}", lv, $"level = {lv}");
             }
+            AddMarkFolders(tx);
+            foreach (var (no, name) in Names.DefaultSeries)
+            {
+                Exec("INSERT OR IGNORE INTO series (series_no, name) VALUES ($no, $name)", tx, ("$no", no), ("$name", name));
+            }
+            Exec($"PRAGMA user_version = {SchemaVersion}", tx);
+            tx.Commit();
+        }
+
+        /// <summary>Clear mark and DJ LEVEL folders (sort order follows Names, existing folders are updated)</summary>
+        void AddMarkFolders(SqliteTransaction tx)
+        {
             for (int i = 0; i < Names.ClearMarks.Length; i++)
             {
                 AddFolder(tx, GroupClearMark, Names.ClearMarks[i], i, $"clear_mark = '{Names.ClearMarks[i]}'");
@@ -217,12 +236,6 @@ CREATE TABLE IF NOT EXISTS folder (
             {
                 AddFolder(tx, GroupDjLevel, Names.DjLevels[i], i, $"dj_level = '{Names.DjLevels[i]}'");
             }
-            foreach (var (no, name) in Names.DefaultSeries)
-            {
-                Exec("INSERT OR IGNORE INTO series (series_no, name) VALUES ($no, $name)", tx, ("$no", no), ("$name", name));
-            }
-            Exec($"PRAGMA user_version = {SchemaVersion}", tx);
-            tx.Commit();
         }
 
         void AddFolder(SqliteTransaction tx, int group, string name, int order, string condition)
@@ -257,12 +270,14 @@ SELECT
     sc.unlocked, sc.lamp, sc.grade, sc.ex_score, sc.miss_count, sc.pgreat, sc.great, sc.bad, sc.poor,
     sc.clear_count, sc.play_count,
     CASE
+        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN sc.unlocked = 0 THEN 'LOCKED'
         WHEN sc.lamp IS NULL THEN 'NO PLAY'
         {lampCase}
         ELSE 'NO PLAY'
     END AS clear_mark,
     CASE
+        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN sc.unlocked = 0 THEN 'LOCKED'
         WHEN sc.grade IS NULL OR sc.grade = 'NP' THEN 'NO PLAY'
         WHEN c.notes > 0 AND sc.ex_score >= c.notes * 2 THEN 'MAX'
@@ -304,11 +319,13 @@ SELECT
     NULL AS miss_count, NULL AS pgreat, NULL AS great, NULL AS bad, NULL AS poor,
     NULL AS clear_count, NULL AS play_count,
     CASE
+        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN rs.lamp IS NULL THEN 'NO PLAY'
         {rivalLampCase}
         ELSE 'NO PLAY'
     END AS clear_mark,
     CASE
+        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN g.grade IS NULL OR g.grade = 'NP' THEN 'NO PLAY'
         WHEN c.notes > 0 AND rs.ex_score >= c.notes * 2 THEN 'MAX'
         ELSE g.grade
@@ -322,6 +339,7 @@ SELECT
     cr.rate AS clear_rate,
     sc.ex_score AS my_ex_score,
     CASE
+        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN sc.unlocked = 0 THEN 'LOCKED'
         WHEN sc.lamp IS NULL THEN 'NO PLAY'
         {lampCase}
@@ -366,16 +384,17 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
         {
             var now = DateTime.UtcNow.ToString("o");
             using var tx = conn.BeginTransaction();
-            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at)
-                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now)
+            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at, listed)
+                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now, $listed)
                 ON CONFLICT (song_id) DO UPDATE SET title = excluded.title, title2 = excluded.title2, artist = excluded.artist,
                     genre = excluded.genre, series_no = excluded.series_no, unlock_type = excluded.unlock_type,
-                    label = excluded.label, updated_at = excluded.updated_at", tx))
+                    label = excluded.label, updated_at = excluded.updated_at, listed = excluded.listed", tx))
             {
                 foreach (var s in songs)
                 {
                     Bind(cmd, ("$id", s.Id), ("$t", s.Title ?? ""), ("$t2", s.Title2), ("$a", s.Artist), ("$g", s.Genre),
-                        ("$s", s.Folder), ("$u", s.UnlockType), ("$l", s.Label), ("$now", now));
+                        ("$s", s.Folder), ("$u", s.UnlockType), ("$l", s.Label), ("$now", now),
+                        ("$listed", s.Listed.HasValue ? (s.Listed.Value ? 1 : 0) : (object)null));
                     cmd.ExecuteNonQuery();
                 }
             }
