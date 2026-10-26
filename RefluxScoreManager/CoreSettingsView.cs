@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Editor for the core's runtime settings (GET|PUT /api/settings, coresettings.json on the game PC).

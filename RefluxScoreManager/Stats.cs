@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>One row of a statistics table. Section rows only have a label.</summary>
     public class StatsRow

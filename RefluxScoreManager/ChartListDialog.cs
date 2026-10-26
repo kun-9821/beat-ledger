@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Window listing the charts behind a statistics cell (opened by double-clicking the cell).

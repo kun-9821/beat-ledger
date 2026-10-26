@@ -1,7 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// HTTP client for the Reflux core API

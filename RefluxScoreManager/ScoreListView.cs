@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Folder tree (2 levels: folder group → folder) on the left, chart list of the selected folder on the right.

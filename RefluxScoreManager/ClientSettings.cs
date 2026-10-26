@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Connection settings, stored as client.json in AppPaths.DataDirectory (normally next to the executable)

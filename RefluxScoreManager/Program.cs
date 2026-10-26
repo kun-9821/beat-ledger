@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     static class Program
     {

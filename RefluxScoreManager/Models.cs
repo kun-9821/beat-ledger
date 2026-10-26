@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /* DTOs matching the Reflux core API (Reflux/Api/*.cs). JSON is camelCase. */
 

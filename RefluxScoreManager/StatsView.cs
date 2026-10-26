@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Statistics of one play side (SP / DP): sub tabs for overall (by chart type), by level, by series,

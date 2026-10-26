@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Where client.json and reflux-client.db live. Normally next to the exe (the folder can be copied or zipped as a whole);

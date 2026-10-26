@@ -1,4 +1,4 @@
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Play history from the local play table (synced from the core's /api/plays). Newest first, filtered by player

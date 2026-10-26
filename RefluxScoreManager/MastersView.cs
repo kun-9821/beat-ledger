@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>One master table, from the core (GET /api/masters) or from the local DB (songs, charts, series)</summary>
     public class MasterDto

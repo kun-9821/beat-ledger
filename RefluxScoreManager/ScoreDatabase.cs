@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 
-namespace Reflux.Client
+namespace Reflux.ScoreManager
 {
     /// <summary>One chart row of the v_chart view</summary>
     public class ChartRow
