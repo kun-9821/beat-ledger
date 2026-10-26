@@ -1,0 +1,7 @@
+この版の RefluxScoreManager.exe は、.NET 9 デスクトップ ランタイムを使います（そのぶん exe が小さくなっています）。
+
+入っていない PC では、起動したときにダウンロードの案内が出ます。次のどちらかで入れてください。
+  ・案内に出るリンクから「.NET Desktop Runtime 9」をダウンロードしてインストール
+  ・コマンドプロンプトで: winget install Microsoft.DotNet.DesktopRuntime.9
+
+ランタイムを入れたくない場合は、ランタイム同梱の版（ファイル名に needs-dotnet9 が付いていない zip）を使ってください。

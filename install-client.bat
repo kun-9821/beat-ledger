@@ -1,13 +1,20 @@
 @echo off
-rem Copy the client from dist\RefluxScoreManager (run build-dist.bat first) to the folder it is used from.
+rem Copy the client from dist\<mode>\RefluxScoreManager (run build-dist-<mode>.bat first) to the folder it is used from.
 rem client.json and reflux-client.db there are left as they are (they aren't in dist).
-rem Usage: install-client.bat [folder]   (default C:\RefluxScoreManager)
+rem Usage: install-client.bat [folder] [self-contained|framework-dependent]
+rem   folder: default C:\RefluxScoreManager. mode: default self-contained (framework-dependent when only that one is built)
 setlocal
 cd /d "%~dp0"
 set TARGET=%~1
 if "%TARGET%"=="" set TARGET=C:\RefluxScoreManager
-if not exist "dist\RefluxScoreManager\RefluxScoreManager.exe" (
-  echo dist\RefluxScoreManager not found. Run build-dist.bat first.
+set MODE=%~2
+if "%MODE%"=="" (
+  set MODE=self-contained
+  if not exist "dist\self-contained\RefluxScoreManager\RefluxScoreManager.exe" set MODE=framework-dependent
+)
+set SRC=dist\%MODE%\RefluxScoreManager
+if not exist "%SRC%\RefluxScoreManager.exe" (
+  echo %SRC% not found. Run build-dist-%MODE%.bat first.
   exit /b 1
 )
 tasklist /fi "imagename eq RefluxScoreManager.exe" | find /i "RefluxScoreManager.exe" >nul
@@ -16,10 +23,10 @@ if not errorlevel 1 (
   exit /b 1
 )
 if not exist "%TARGET%" mkdir "%TARGET%"
-robocopy "dist\RefluxScoreManager" "%TARGET%" /e /njh /njs /ndl /nc /ns /np
+robocopy "%SRC%" "%TARGET%" /e /njh /njs /ndl /nc /ns /np
 if errorlevel 8 (
   echo Copy failed.
   exit /b 1
 )
-echo Installed to %TARGET%
+echo Installed %MODE% build to %TARGET%
 exit /b 0
