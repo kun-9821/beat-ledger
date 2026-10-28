@@ -14,7 +14,7 @@ namespace Reflux.ScoreManager
         readonly ComboBox cbSession = Combo();
         readonly Button btnLoad = new() { Text = "コアから読み込む", AutoSize = true };
         readonly Button btnSave = new() { Text = "保存してコアに反映", AutoSize = true };
-        readonly Button btnDefaults = new() { Text = "初期値（本家と同じ動き）に戻す", AutoSize = true };
+        readonly Button btnDefaults = new() { Text = "初期値に戻す", AutoSize = true };
         readonly Label lblResult = new() { AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
         CoreSettingsValues defaults;
 
@@ -33,27 +33,27 @@ namespace Reflux.ScoreManager
 
             cbPoll.Items.AddRange(new object[]
             {
-                new Choice(500, "0.5秒"), new Choice(1000, "1秒"), new Choice(2000, "2秒（本家と同じ）"),
+                new Choice(500, "0.5秒"), new Choice(1000, "1秒"), new Choice(2000, "2秒（初期値・本家と同じ）"),
                 new Choice(3000, "3秒"), new Choice(5000, "5秒"),
             });
             cbUnlock.Items.AddRange(new object[]
             {
-                new Choice(0, "毎回（本家と同じ）"), new Choice(10, "10秒ごと"), new Choice(30, "30秒ごと"),
+                new Choice(0, "毎回（初期値・本家と同じ）"), new Choice(10, "10秒ごと"), new Choice(30, "30秒ごと"),
                 new Choice(60, "60秒ごと"), new Choice(-1, "選曲画面に戻ったときだけ"),
             });
             cbTracker.Items.AddRange(new object[]
             {
                 new Choice("always", "毎回書き直す（本家と同じ）"), new Choice("onChange", "変化があったときだけ"),
-                new Choice("never", "書き出さない"),
+                new Choice("never", "書き出さない（初期値）"),
             });
             cbPriority.Items.AddRange(new object[]
             {
-                new Choice("normal", "通常（本家と同じ）"), new Choice("belowNormal", "通常以下"), new Choice("idle", "低"),
+                new Choice("normal", "通常（初期値・本家と同じ）"), new Choice("belowNormal", "通常以下"), new Choice("idle", "低"),
             });
             cbSession.Items.AddRange(new object[]
             {
                 new Choice("perStart", "Reflux の起動ごと（本家と同じ）"), new Choice("daily", "日ごと"),
-                new Choice("monthly", "月ごと"), new Choice("single", "1つのファイル"),
+                new Choice("monthly", "月ごと（初期値）"), new Choice("single", "1つのファイル"), new Choice("none", "出力しない"),
             });
 
             var grid = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Top };
