@@ -20,6 +20,17 @@ namespace Reflux.ScoreManager
         List<RivalInfo> rivals = new();
         readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
         int? SelectedRival => player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
+        public string PlayerLabel => player.SelectedItem?.ToString() ?? "";
+        public bool IncludeLocked => chkIncludeLocked.Checked;
+
+        /// <summary>The four tables of this side as shown, for Excel (sheet names start with prefix)</summary>
+        public IEnumerable<ExcelSheet> ExportSheets(string prefix)
+        {
+            yield return overall.ExportSheet(prefix + "全体", null);
+            yield return byLevel.ExportSheet(prefix + "Lv別", null);
+            yield return bySeries.ExportSheet(prefix + "シリーズ別", null);
+            yield return byFolder.ExportSheet(prefix + "フォルダ×譜面種別", folderTitle.Text);
+        }
         readonly CheckBox chkIncludeLocked = new()
         {
             Text = "割合の分母に未解禁の譜面を含める（OFF: 解禁済み譜面のみ）",
@@ -56,7 +67,7 @@ namespace Reflux.ScoreManager
                 Height = 52,
                 ForeColor = SystemColors.GrayText,
                 Padding = new Padding(4, 2, 4, 2),
-                Text = "割合の「以上」は上位のマークを含む累計。数値のセルをダブルクリックすると対象の譜面一覧。表はドラッグで選択して Ctrl+C で Excel に貼り付け可。\n" +
+                Text = "割合の「以上」は上位のマークを含む累計。数値のセルをダブルクリックすると対象の譜面一覧。表はドラッグで選択して Ctrl+C（見出し付きは Ctrl+Shift+C）で Excel に貼り付け可。\n" +
                        "DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000。クリアランプ補正: EASY 5 / CLEAR 10 / HARD 20 / EXHARD 25 / FULLCOMBO・PERFECT 30、DJ LEVEL補正: A 10 / AA 15 / AAA 20\n" +
                        "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
             };
@@ -259,6 +270,15 @@ namespace Reflux.ScoreManager
 
             Controls.Add(grid);
             Controls.Add(chkTranspose);
+        }
+
+        /// <summary>The table as shown (transposed or not), for Excel</summary>
+        public ExcelSheet ExportSheet(string name, string caption)
+        {
+            var cols = grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).OrderBy(c => c.DisplayIndex).ToList();
+            var rows = grid.Rows.Cast<DataGridViewRow>().Select(r => cols.Select(c => r.Cells[c.Index].FormattedValue?.ToString() ?? "").ToArray());
+            return new ExcelSheet(name, cols.Select(c => c.HeaderText.Replace("\n", " ")),
+                cols.Select(c => c.DefaultCellStyle.Alignment == DataGridViewContentAlignment.MiddleRight), rows) { Caption = caption };
         }
 
         public void SetTable(StatsTable t)

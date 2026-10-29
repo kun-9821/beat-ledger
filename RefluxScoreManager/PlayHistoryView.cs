@@ -143,6 +143,14 @@ namespace Reflux.ScoreManager
                 (fixedSong == null ? "" : rows.Count > 0 ? $"　最高 EX {rows.Max(r => r.ExScore ?? 0)}" : "");
         }
 
+        /// <summary>Every play of every player, newest first, for Excel</summary>
+        public ExcelSheet ExportSheet(string name)
+        {
+            var rows = db?.GetPlays(null, null, null, null, null, null) ?? new List<PlayRow>();
+            return new ExcelSheet(name, Columns.Select(c => c.Header), Columns.Select(c => c.Align == HorizontalAlignment.Right),
+                rows.Select(r => Columns.Select(c => c.Text(r) ?? "").ToArray()));
+        }
+
         sealed class Comparer : System.Collections.IComparer
         {
             readonly Column column;

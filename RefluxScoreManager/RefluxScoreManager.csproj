@@ -10,12 +10,13 @@
     <AssemblyName>RefluxScoreManager</AssemblyName>
     <Product>Reflux INFINITAS Score Manager</Product>
     <AssemblyTitle>Reflux INFINITAS Score Manager</AssemblyTitle>
-    <Version>0.1.21</Version>
+    <Version>0.1.22</Version>
     <ApplicationIcon>..\Reflux\Resources\icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
   </ItemGroup>
 

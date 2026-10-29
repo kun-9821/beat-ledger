@@ -290,6 +290,23 @@ namespace Reflux.ScoreManager
             summary.Text = $"{who}{title}: {rows.Count} 譜面";
         }
 
+        /// <summary>Who is shown (self or the selected rival), for the export information</summary>
+        public string PlayerLabel => player.SelectedItem?.ToString() ?? "";
+
+        /// <summary>Every chart of this side (whatever folder is selected) with the columns shown, for Excel</summary>
+        public ExcelSheet ExportSheet(string name)
+        {
+            if (db == null) { return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>()); }
+            var rows = db.GetCharts(playSide, null, SelectedRival);
+            if (compare)
+            {
+                var scores = db.GetRivalScores(playSide);
+                foreach (var r in rows) { r.Rivals = scores.GetValueOrDefault((r.SongId, r.Difficulty)); }
+            }
+            return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right),
+                rows.Select(r => columns.Select(c => c.Text(r) ?? "").ToArray()));
+        }
+
         ListViewItem ToItem(ChartRow r)
         {
             var item = new ListViewItem(columns[0].Text(r)) { Tag = r };

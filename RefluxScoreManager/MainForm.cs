@@ -21,6 +21,7 @@ namespace Reflux.ScoreManager
         readonly Button btnConnect = new() { Text = "Reflux接続", AutoSize = true };
         readonly Button btnRetry = new() { Text = "INF再アタッチ", AutoSize = true, Enabled = false };
         readonly Button btnResync = new() { Text = "全データ再取得", AutoSize = true, Enabled = false };
+        readonly Button btnExportAll = new() { Text = "全タブをExcelに書き出し...", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
 
         readonly Label lblApi = ValueLabel();
         readonly Label lblAttach = ValueLabel();
@@ -38,6 +39,9 @@ namespace Reflux.ScoreManager
         readonly ScoreListView spCompare = new("SP", compare: true) { Dock = DockStyle.Fill };
         readonly ScoreListView dpCompare = new("DP", compare: true) { Dock = DockStyle.Fill };
         readonly PlayHistoryView history = new();
+        MastersView mastersView;
+        StatusDto lastStatus;
+        bool exporting;
         int syncedSessionPlays = -1;
 
         public MainForm()
@@ -82,7 +86,7 @@ namespace Reflux.ScoreManager
             connBar.Controls.AddRange(new Control[]
             {
                 NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey,
-                btnConnect, btnRetry, btnResync,
+                btnConnect, btnRetry, btnResync, btnExportAll,
             });
 
             var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 4, 6, 4), WrapContents = true };
@@ -99,17 +103,18 @@ namespace Reflux.ScoreManager
             lblMessage.ForeColor = Color.Firebrick;
 
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
-            mainTabs.TabPages.Add(SidePage("曲スコア一覧", spView, dpView));
-            mainTabs.TabPages.Add(SidePage("統計", spStats, dpStats));
-            mainTabs.TabPages.Add(SidePage("ライバル比較", spCompare, dpCompare));
+            mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView)));
+            mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats)));
+            mainTabs.TabPages.Add(WithExport(SidePage("ライバル比較", spCompare, dpCompare)));
             var historyPage = new TabPage("プレー履歴");
             historyPage.Controls.Add(history);
-            mainTabs.TabPages.Add(historyPage);
-            var mastersView = new MastersView(() => api);
+            mainTabs.TabPages.Add(WithExport(historyPage));
+            mastersView = new MastersView(() => api);
             mastersView.SetDatabase(db);
             var mastersPage = new TabPage("マスター");
             mastersPage.Controls.Add(mastersView);
-            mainTabs.TabPages.Add(mastersPage);
+            mainTabs.TabPages.Add(WithExport(mastersPage));
+            btnExportAll.Click += async (_, _) => await ExportAll();
             var settingsView = new CoreSettingsView(() => api);
             var settingsPage = new TabPage("コア設定");
             settingsPage.Controls.Add(settingsView);
@@ -129,6 +134,130 @@ namespace Reflux.ScoreManager
             Controls.Add(strip);
             UpdateStatusLabels(null, null);
         }
+
+        #region Excel export
+        static readonly string[] ExportTabs = { "曲スコア一覧", "統計", "ライバル比較", "プレー履歴", "マスター" };
+
+        /// <summary>Adds the "export this tab" bar at the top of a main tab page</summary>
+        TabPage WithExport(TabPage page)
+        {
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 2, 2, 0) };
+            var button = new Button { Text = "このタブをExcelに書き出し...", AutoSize = true };
+            button.Click += async (_, _) => await ExportOne(page.Text);
+            bar.Controls.Add(button);
+            bar.Controls.Add(new Label
+            {
+                AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(4, 7, 0, 0),
+                Text = page.Text switch
+                {
+                    "曲スコア一覧" or "ライバル比較" => "SP・DP を1シートずつ、全譜面（フォルダの選択に関係なく）。表の一部だけなら、選択して Ctrl+C / Ctrl+Shift+C",
+                    "統計" => "SP・DP の4つの表を、今の表示（プレイヤー・分母・縦横・選択中のフォルダ）のまま",
+                    "プレー履歴" => "全プレイヤー・全期間のプレー（絞り込みに関係なく）",
+                    _ => "すべての表を1シートずつ",
+                },
+            });
+            page.Controls.Add(bar);
+            return page;
+        }
+
+        /// <summary>Collects one tab's tables (on the UI thread: the views and the database are not thread safe)</summary>
+        async Task<ExcelBook> BuildBook(string tab)
+        {
+            var book = new ExcelBook { Name = tab };
+            book.Info.Add(("書き出した日時", DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
+            book.Info.Add(("アプリ", Text));
+            if (lastStatus != null) { book.Info.Add(("Reflux（ゲームPC）", $"{lastStatus.RefluxVersion} / ゲーム {lastStatus.GameVersion ?? "-"}")); }
+            if (CurrentPlayer.InfinitasId != null) { book.Info.Add(("INFINITAS ID", Names.FormatInfinitasId(CurrentPlayer.InfinitasId))); }
+            var synced = db.GetSynced("all");
+            if (synced.HasValue) { book.Info.Add(("データの最終取得", synced.Value.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss"))); }
+            switch (tab)
+            {
+                case "曲スコア一覧":
+                    book.Info.Add(("対象", "全譜面（フォルダの選択に関係なく）"));
+                    book.Info.Add(("SP の表示", spView.PlayerLabel));
+                    book.Info.Add(("DP の表示", dpView.PlayerLabel));
+                    book.Sheets.Add(spView.ExportSheet("SP"));
+                    book.Sheets.Add(dpView.ExportSheet("DP"));
+                    break;
+                case "統計":
+                    book.Info.Add(("SP の表示", spStats.PlayerLabel + (spStats.IncludeLocked ? "（分母に未解禁を含む）" : "（分母は解禁済みのみ）")));
+                    book.Info.Add(("DP の表示", dpStats.PlayerLabel + (dpStats.IncludeLocked ? "（分母に未解禁を含む）" : "（分母は解禁済みのみ）")));
+                    book.Sheets.AddRange(spStats.ExportSheets("SP_"));
+                    book.Sheets.AddRange(dpStats.ExportSheets("DP_"));
+                    break;
+                case "ライバル比較":
+                    book.Info.Add(("対象", "全譜面（フォルダの選択に関係なく）"));
+                    book.Sheets.Add(spCompare.ExportSheet("SP"));
+                    book.Sheets.Add(dpCompare.ExportSheet("DP"));
+                    break;
+                case "プレー履歴":
+                    book.Info.Add(("対象", "全プレイヤー・全期間"));
+                    book.Sheets.Add(history.ExportSheet("全プレー"));
+                    break;
+                case "マスター":
+                    book.Sheets.AddRange(await mastersView.ExportSheets());
+                    break;
+            }
+            return book;
+        }
+
+        async Task ExportOne(string tab)
+        {
+            if (exporting) { return; }
+            using var dialog = new SaveFileDialog
+            {
+                Filter = "Excel ブック (*.xlsx)|*.xlsx",
+                FileName = $"{ExcelExport.FileName(tab).Replace(".xlsx", "")}_{DateTime.Now:yyyyMMdd_HHmm}.xlsx",
+                InitialDirectory = ExportRoot(),
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) { return; }
+            await Export(new[] { tab }, _ => dialog.FileName, dialog.FileName);
+        }
+
+        async Task ExportAll()
+        {
+            if (exporting) { return; }
+            var folder = Path.Combine(ExportRoot(), DateTime.Now.ToString("yyyyMMdd_HHmm"));
+            await Export(ExportTabs, tab => Path.Combine(folder, ExcelExport.FileName(tab)), folder);
+        }
+
+        static string ExportRoot()
+        {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RefluxScoreManager", "export");
+            Directory.CreateDirectory(root);
+            return root;
+        }
+
+        async Task Export(IEnumerable<string> tabs, Func<string, string> pathOf, string show)
+        {
+            exporting = true;
+            btnExportAll.Enabled = false;
+            try
+            {
+                foreach (var tab in tabs)
+                {
+                    SetStatus($"Excel に書き出し中: {tab}...");
+                    var book = await BuildBook(tab);
+                    var path = pathOf(tab);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    await Task.Run(() => ExcelExport.Write(book, path));
+                }
+                SetStatus($"Excel に書き出しました: {show}");
+                /* Show the result: the folder, or the file selected in its folder */
+                System.Diagnostics.Process.Start("explorer.exe", Directory.Exists(show) ? $"\"{show}\"" : $"/select,\"{show}\"");
+            }
+            catch (Exception e)
+            {
+                SetStatus($"Excel に書き出せませんでした: {e.Message}");
+                MessageBox.Show(this, e.Message, "Excel に書き出せませんでした", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                exporting = false;
+                btnExportAll.Enabled = true;
+            }
+        }
+        #endregion
 
         /// <summary>Main tab page holding SP / DP sub tabs</summary>
         static TabPage SidePage(string title, Control sp, Control dp)
@@ -301,6 +430,7 @@ namespace Reflux.ScoreManager
 
         void UpdateStatusLabels(StatusDto s, string error)
         {
+            if (s != null) { lastStatus = s; }
             if (s == null)
             {
                 lblApi.Text = api == null ? "未接続" : $"接続できません（{error}）";

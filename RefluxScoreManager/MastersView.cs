@@ -134,6 +134,21 @@ namespace Reflux.ScoreManager
             if (select != null) { masters.SelectedItem = select; }
         }
 
+        /// <summary>Every master table, one sheet each, for Excel. Reads the core's masters first when they aren't loaded yet</summary>
+        public async Task<List<ExcelSheet>> ExportSheets()
+        {
+            if (coreMasters.Count == 0) { await LoadFromCore(); }
+            var all = new List<MasterDto>();
+            if (db != null) { all.AddRange(db.GetLocalMasters()); }
+            all.AddRange(coreMasters);
+            return all.Select(m => new ExcelSheet(m.Name, m.Columns.Select(c => c.Header), m.Columns.Select(c => c.Numeric),
+                (m.LocalRows ?? m.Rows.Select(r => m.Columns.Select(c => (object)(r.TryGetValue(c.Key, out var v) ? CellText(v) : "")).ToArray()).ToList())
+                    .Select(r => r.Select(v => v?.ToString() ?? "").ToArray()))
+            {
+                Caption = string.Join("　", new[] { m.Note, m.Warning != null ? "警告: " + m.Warning : null }.Where(t => !string.IsNullOrEmpty(t))),
+            }).ToList();
+        }
+
         static string CellText(JsonElement e) => e.ValueKind switch
         {
             JsonValueKind.Null or JsonValueKind.Undefined => "",
