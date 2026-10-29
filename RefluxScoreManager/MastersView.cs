@@ -68,6 +68,7 @@ namespace Reflux.ScoreManager
             Dock = DockStyle.Fill;
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(table, true);
+            TableCopy.Attach(table);
 
             var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
             /* SplitterDistance only sticks once the control has its real size */

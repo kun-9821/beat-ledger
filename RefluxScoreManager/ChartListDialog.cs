@@ -69,6 +69,7 @@ namespace Reflux.ScoreManager
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
+            TableCopy.Attach(list);
 
             var note = new Label
             {

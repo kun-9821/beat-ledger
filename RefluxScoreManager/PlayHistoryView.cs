@@ -60,6 +60,7 @@ namespace Reflux.ScoreManager
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
+            TableCopy.Attach(list);
 
             period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間" });
             period.SelectedIndex = fixedSong == null ? 1 : 3;

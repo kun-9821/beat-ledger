@@ -138,6 +138,7 @@ namespace Reflux.ScoreManager
                 dialog.ShowDialog(FindForm());
             }
             EnableDoubleBuffer(list);
+            TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             SetColumns(compare ? CompareColumns() : SelfColumns);
 
             summary = new Label { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };

@@ -252,6 +252,10 @@ namespace Reflux.ScoreManager
             grid.CellDoubleClick += (_, e) => ShowCharts(e.RowIndex, e.ColumnIndex);
             grid.EnterPressed += () => { if (grid.CurrentCell != null) { ShowCharts(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex); } };
             grid.ShowCellToolTips = true;
+            TableCopy.Attach(grid, new ToolStripMenuItem("このセルの譜面一覧", null, (_, _) =>
+            {
+                if (grid.CurrentCell != null) { ShowCharts(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex); }
+            }) { ShortcutKeyDisplayString = "Enter" });
 
             Controls.Add(grid);
             Controls.Add(chkTranspose);
