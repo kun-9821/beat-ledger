@@ -9,6 +9,7 @@ namespace Reflux.ScoreManager
         readonly Func<ApiClient> getClient;
         readonly ComboBox cbPoll = Combo();
         readonly ComboBox cbPlayPoll = Combo();
+        readonly ComboBox cbResultPoll = Combo();
         readonly ComboBox cbUnlock = Combo();
         readonly ComboBox cbTracker = Combo();
         readonly ComboBox cbPriority = Combo();
@@ -42,6 +43,11 @@ namespace Reflux.ScoreManager
                 new Choice(250, "0.25秒"), new Choice(500, "0.5秒"), new Choice(1000, "1秒"),
                 new Choice(2000, "2秒（初期値・本家と同じ）"), new Choice(3000, "3秒"), new Choice(5000, "5秒"),
             });
+            cbResultPoll.Items.AddRange(new object[]
+            {
+                new Choice(100, "0.1秒"), new Choice(250, "0.25秒"), new Choice(500, "0.5秒（初期値）"), new Choice(1000, "1秒"),
+                new Choice(2000, "2秒（本家と同じ）"), new Choice(3000, "3秒"), new Choice(5000, "5秒"),
+            });
             cbUnlock.Items.AddRange(new object[]
             {
                 new Choice(0, "毎回（初期値・本家と同じ）"), new Choice(10, "10秒ごと"), new Choice(30, "30秒ごと"),
@@ -73,7 +79,8 @@ namespace Reflux.ScoreManager
                 grid.Controls.Add(new Label { Text = note, AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText, Padding = new Padding(12, 6, 0, 6) });
             }
             Row("監視間隔（選曲画面）", cbPoll, "選曲画面などでゲームの状態を見る間隔。解禁データの確認もこの間隔で動く");
-            Row("監視間隔（プレー中・リザルト）", cbPlayPoll, "プレー中とリザルト画面での間隔。読むのは状態の目印の数バイトだけ。短くするとリザルトの検出（記録・スクリーンショット）が早くなる");
+            Row("監視間隔（プレー中）", cbPlayPoll, "プレー中の間隔。リザルト画面になったことに気づくまでの遅れ（リザルトの前に2〜3秒の読み込み画面があるので、2秒でも撮り逃さない）");
+            Row("監視間隔（リザルト画面）", cbResultPoll, "リザルト画面での間隔。読むのは状態の目印の数バイトだけ。短くすると、画面を抜けたことに早く気づく（スクリーンショットの連写を早く止める）");
             Row("解禁データの確認", cbUnlock, "選曲画面で解禁状態（約 60KB）を読み直す頻度。新しく解禁された譜面の反映がこの間隔だけ遅れる");
             Row("tracker.tsv の書き出し", cbTracker, "選曲画面で tracker.tsv（約 480KB）を書き直す頻度。「変化があったとき」はプレー後・解禁時・アタッチ時だけ書く");
             Row("Reflux の優先度", cbPriority, "CPU を INFINITAS と取り合ったときに、ゲームを優先させる");
@@ -129,6 +136,9 @@ namespace Reflux.ScoreManager
             cbPlayPoll.Enabled = v.PlayPollIntervalMs.HasValue; /* Older cores don't have it */
             if (v.PlayPollIntervalMs.HasValue) { Select(cbPlayPoll, v.PlayPollIntervalMs.Value, x => $"{(int)x / 1000.0}秒"); }
             else { cbPlayPoll.SelectedItem = null; }
+            cbResultPoll.Enabled = v.ResultPollIntervalMs.HasValue;
+            if (v.ResultPollIntervalMs.HasValue) { Select(cbResultPoll, v.ResultPollIntervalMs.Value, x => $"{(int)x / 1000.0}秒"); }
+            else { cbResultPoll.SelectedItem = null; }
             Select(cbUnlock, v.UnlockCheckSeconds, x => $"{x}秒ごと");
             Select(cbTracker, v.TrackerTsv, x => x.ToString());
             Select(cbPriority, v.ProcessPriority, x => x.ToString());
@@ -162,6 +172,7 @@ namespace Reflux.ScoreManager
             {
                 PollIntervalMs = (int)((Choice)cbPoll.SelectedItem).Value,
                 PlayPollIntervalMs = cbPlayPoll.Enabled && cbPlayPoll.SelectedItem != null ? (int)((Choice)cbPlayPoll.SelectedItem).Value : null,
+                ResultPollIntervalMs = cbResultPoll.Enabled && cbResultPoll.SelectedItem != null ? (int)((Choice)cbResultPoll.SelectedItem).Value : null,
                 UnlockCheckSeconds = (int)((Choice)cbUnlock.SelectedItem).Value,
                 TrackerTsv = (string)((Choice)cbTracker.SelectedItem).Value,
                 ProcessPriority = (string)((Choice)cbPriority.SelectedItem).Value,
