@@ -67,6 +67,9 @@ namespace Reflux.ScoreManager
     public class CoreSettingsValues
     {
         public int PollIntervalMs { get; set; }
+        /// <summary>Null from cores without the setting (and then not sent back)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int? PlayPollIntervalMs { get; set; }
         public int UnlockCheckSeconds { get; set; }
         public string TrackerTsv { get; set; }
         public string ProcessPriority { get; set; }
