@@ -44,6 +44,7 @@ namespace Reflux.ScoreManager
         bool exporting;
         DateTime screenshotsCheckedAt = DateTime.MinValue;
         int syncedSessionPlays = -1;
+        string syncedPlaysInstance;
 
         public MainForm()
         {
@@ -65,7 +66,7 @@ namespace Reflux.ScoreManager
 
             btnConnect.Click += (_, _) => { if (api == null) Connect(); else Disconnect(); };
             btnRetry.Click += async (_, _) => await RequestRetry();
-            btnResync.Click += (_, _) => { syncedInstance = null; SetStatus("全データを再取得します"); };
+            btnResync.Click += (_, _) => { syncedInstance = null; syncedPlaysInstance = null; SetStatus("全データを再取得します"); };
 
             pollTimer.Interval = Math.Max(500, settings.PollIntervalMs);
             pollTimer.Tick += async (_, _) => await Poll();
@@ -287,6 +288,7 @@ namespace Reflux.ScoreManager
             api = new ApiClient(settings.Host, settings.Port, settings.ApiKey);
             ScreenshotStore.Client = () => api;
             syncedInstance = null;
+            syncedPlaysInstance = null;
             txtHost.Enabled = numPort.Enabled = txtKey.Enabled = false;
             btnConnect.Text = "切断";
             btnRetry.Enabled = btnResync.Enabled = true;
@@ -392,12 +394,14 @@ namespace Reflux.ScoreManager
                 CurrentPlayer.InfinitasId = status.InfinitasId;
                 changed = true;
             }
-            if (status.AttachState == "ready" && (newInstance || status.SessionPlays != syncedSessionPlays))
+            if (status.AttachState != null && (status.InstanceId != syncedPlaysInstance || status.SessionPlays != syncedSessionPlays))
             {
-                /* Plays are only added; fetch what is newer than the newest stored one */
+                /* Plays are only added; fetch what is newer than the newest stored one. The core serves them from plays.jsonl,
+                   so this also works while INFINITAS isn't running (look at the evening's plays after closing the game) */
                 var plays = await client.GetPlaysAsync(db.LastPlayTime());
                 var added = await Task.Run(() => db.SavePlays(plays));
                 syncedSessionPlays = status.SessionPlays;
+                syncedPlaysInstance = status.InstanceId;
                 db.SetSynced("plays", DateTime.UtcNow);
                 if (added > 0) { changed = true; }
             }
