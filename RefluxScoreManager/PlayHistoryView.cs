@@ -13,6 +13,7 @@ namespace Reflux.ScoreManager
         static readonly Column[] Columns =
         {
             new("日時", 140, HorizontalAlignment.Left, r => r.Time.ToLocalTime().ToString("yyyy/MM/dd HH:mm"), r => r.Time),
+            new("画像", 40, HorizontalAlignment.Center, r => ScreenshotStore.Has(r) ? "○" : "", r => ScreenshotStore.Has(r)),
             new("曲名", 230, HorizontalAlignment.Left, r => r.Title, r => r.Title),
             new("譜面", 50, HorizontalAlignment.Left, r => r.Difficulty, r => r.Difficulty),
             new("Lv", 35, HorizontalAlignment.Right, r => N(r.Level), r => r.Level ?? -1),
@@ -60,7 +61,9 @@ namespace Reflux.ScoreManager
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
-            TableCopy.Attach(list);
+            TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" });
+            list.DoubleClick += (_, _) => OpenScreenshot();
+            list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; } };
 
             period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間" });
             period.SelectedIndex = fixedSong == null ? 1 : 3;
@@ -149,6 +152,20 @@ namespace Reflux.ScoreManager
             var rows = db?.GetPlays(null, null, null, null, null, null) ?? new List<PlayRow>();
             return new ExcelSheet(name, Columns.Select(c => c.Header), Columns.Select(c => c.Align == HorizontalAlignment.Right),
                 rows.Select(r => Columns.Select(c => c.Text(r) ?? "").ToArray()));
+        }
+
+        void OpenScreenshot()
+        {
+            if (list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is PlayRow r)) { return; }
+            using var dialog = new ScreenshotDialog(r);
+            dialog.ShowDialog(FindForm());
+            list.Refresh(); /* The image column may change once it is kept locally */
+        }
+
+        /// <summary>Redraw the image column after the list of screenshots changed</summary>
+        public void RefreshScreenshots()
+        {
+            if (db != null) { Reload(); }
         }
 
         sealed class Comparer : System.Collections.IComparer

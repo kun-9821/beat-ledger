@@ -42,6 +42,7 @@ namespace Reflux.ScoreManager
         MastersView mastersView;
         StatusDto lastStatus;
         bool exporting;
+        DateTime screenshotsCheckedAt = DateTime.MinValue;
         int syncedSessionPlays = -1;
 
         public MainForm()
@@ -284,6 +285,7 @@ namespace Reflux.ScoreManager
 
             api?.Dispose();
             api = new ApiClient(settings.Host, settings.Port, settings.ApiKey);
+            ScreenshotStore.Client = () => api;
             syncedInstance = null;
             txtHost.Enabled = numPort.Enabled = txtKey.Enabled = false;
             btnConnect.Text = "切断";
@@ -398,6 +400,16 @@ namespace Reflux.ScoreManager
                 syncedSessionPlays = status.SessionPlays;
                 db.SetSynced("plays", DateTime.UtcNow);
                 if (added > 0) { changed = true; }
+            }
+            /* Screenshots are saved a few seconds after the play is recorded: refresh the list every 10 seconds */
+            if (status.AttachState != null && DateTime.UtcNow - screenshotsCheckedAt > TimeSpan.FromSeconds(10))
+            {
+                screenshotsCheckedAt = DateTime.UtcNow;
+                try
+                {
+                    if (ScreenshotStore.SetAvailable(await client.GetScreenshotsAsync()) && !changed) { history.RefreshScreenshots(); }
+                }
+                catch (HttpRequestException) { /* Core without screenshot support */ }
             }
             if (status.SongsRevision > 0 && status.ScoresRevision > 0)
             {

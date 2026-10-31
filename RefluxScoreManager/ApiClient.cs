@@ -57,6 +57,17 @@ namespace Reflux.ScoreManager
             res.EnsureSuccessStatusCode();
         }
 
+        public Task<List<ScreenshotDto>> GetScreenshotsAsync(CancellationToken ct = default) => Get<List<ScreenshotDto>>("api/screenshots", ct);
+
+        /// <summary>The image of a play, (null, null) when the core has none</summary>
+        public async Task<(byte[] bytes, string contentType)> GetScreenshotAsync(string key, CancellationToken ct = default)
+        {
+            using var res = await http.GetAsync("api/screenshot?key=" + Uri.EscapeDataString(key), ct);
+            if (res.StatusCode == System.Net.HttpStatusCode.NotFound) { return (null, null); }
+            res.EnsureSuccessStatusCode();
+            return (await res.Content.ReadAsByteArrayAsync(ct), res.Content.Headers.ContentType?.MediaType);
+        }
+
         async Task<T> Get<T>(string path, CancellationToken ct)
         {
             using var res = await http.GetAsync(path, ct);
