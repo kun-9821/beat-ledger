@@ -22,6 +22,8 @@ namespace Reflux.ScoreManager
         public int ClearRatesRevision { get; set; }
         public int RivalsRevision { get; set; }
         public int SessionPlays { get; set; }
+        /// <summary>rivals / clearRates / playCounts the core can't read (null from older cores)</summary>
+        public List<string> DataWarnings { get; set; }
         public DateTime ServerTime { get; set; }
     }
 
@@ -223,13 +225,27 @@ namespace Reflux.ScoreManager
         {
             "waitingForProcess" => "INFINITAS 待機中",
             "checkingVersion" => "バージョン確認中",
-            "offsetMismatch" => "オフセット不一致（API で設定するか、ゲームPCのコンソールで Enter）",
+            "offsetMismatch" => "オフセット不一致（INFINITAS の更新の可能性。API で設定するか、ゲームPCのコンソールで Enter）",
+            "layoutMismatch" => "曲データの形が合わない（INFINITAS の更新の可能性。API で構造体の配置を直す）",
             "offsetSearch" => "対話式オフセット探索中（ゲームPCのコンソールで操作が必要）",
             "loading" => "曲データ読込中",
             "ready" => "監視中",
             null => "-",
             _ => state,
         };
+
+        /// <summary>"読めないデータ: ライバル、全国クリアレート" from status.dataWarnings, null when there are none</summary>
+        public static string DataWarningsJa(IEnumerable<string> warnings)
+        {
+            var names = (warnings ?? Enumerable.Empty<string>()).Select(w => w switch
+            {
+                "rivals" => "ライバル",
+                "clearRates" => "全国クリアレート",
+                "playCounts" => "クリア・プレー回数",
+                _ => w,
+            }).ToList();
+            return names.Count == 0 ? null : "読めないデータ: " + string.Join("、", names) + "（INFINITAS の更新の可能性）";
+        }
 
         public static string GameStateJa(string state) => state switch
         {

@@ -462,13 +462,13 @@ namespace Reflux.ScoreManager
             lblAttach.ForeColor = s.AttachState switch
             {
                 "ready" => Color.ForestGreen,
-                "offsetSearch" or "offsetMismatch" => Color.Firebrick,
+                "offsetSearch" or "offsetMismatch" or "layoutMismatch" => Color.Firebrick,
                 _ => Color.DarkOrange,
             };
             lblGame.Text = Names.GameStateJa(s.GameState);
             lblCurrent.Text = s.GameState == "playing" && s.CurrentChart != null ? $"{s.CurrentChart.Title} [{s.CurrentChart.Difficulty}]" : "-";
             lblVersion.Text = s.GameVersion == null ? $"オフセット {s.OffsetsVersion ?? "-"}" : $"ゲーム {s.GameVersion} / オフセット {s.OffsetsVersion}";
-            lblMessage.Text = s.Message ?? "";
+            lblMessage.Text = string.Join("　", new[] { Names.DataWarningsJa(s.DataWarnings), s.Message }.Where(t => !string.IsNullOrEmpty(t)));
         }
 
         /// <summary>Last full fetch and the newest fetch of any kind, from sync_info (kept across client restarts)</summary>
