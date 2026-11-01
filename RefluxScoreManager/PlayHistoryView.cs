@@ -93,28 +93,11 @@ namespace Reflux.ScoreManager
             Controls.Add(top);
         }
 
-        record PlayerItem(string Id)
-        {
-            public override string ToString() => Id == null ? "全員" : Names.FormatInfinitasId(Id) + (Id == CurrentPlayer.InfinitasId ? "（今のプレイヤー）" : "");
-        }
-
         /// <summary>Refresh the player list and the rows (called after a sync, and by the filters)</summary>
         public void Reload(ScoreDatabase database)
         {
             db = database;
-            var ids = db.GetPlayers();
-            if (CurrentPlayer.InfinitasId != null && !ids.Contains(CurrentPlayer.InfinitasId)) { ids.Insert(0, CurrentPlayer.InfinitasId); }
-            var keep = (player.SelectedItem as PlayerItem)?.Id ?? CurrentPlayer.InfinitasId;
-            var items = new List<PlayerItem> { new PlayerItem(null) };
-            items.AddRange(ids.Select(i => new PlayerItem(i)));
-            if (!items.Select(i => i.Id).SequenceEqual(player.Items.Cast<PlayerItem>().Select(i => i.Id)))
-            {
-                player.BeginUpdate();
-                player.Items.Clear();
-                player.Items.AddRange(items.ToArray());
-                player.EndUpdate();
-                player.SelectedItem = items.FirstOrDefault(i => i.Id == keep) ?? items[0];
-            }
+            PlayerItem.Fill(player, db);
             Reload();
         }
 
@@ -199,6 +182,30 @@ namespace Reflux.ScoreManager
             view.Reload(db);
             KeyPreview = true;
             KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { Close(); } };
+        }
+    }
+
+    /// <summary>Item of the player combo boxes of the play history tabs (null = every player)</summary>
+    internal sealed record PlayerItem(string Id)
+    {
+        public override string ToString() => Id == null ? "全員" : Names.FormatInfinitasId(Id) + (Id == CurrentPlayer.InfinitasId ? "（今のプレイヤー）" : "");
+
+        /// <summary>Refresh the players of the combo box, keeping the selection (the current player at first)</summary>
+        public static void Fill(ComboBox player, ScoreDatabase db)
+        {
+            var ids = db.GetPlayers();
+            if (CurrentPlayer.InfinitasId != null && !ids.Contains(CurrentPlayer.InfinitasId)) { ids.Insert(0, CurrentPlayer.InfinitasId); }
+            var keep = (player.SelectedItem as PlayerItem)?.Id ?? CurrentPlayer.InfinitasId;
+            var items = new List<PlayerItem> { new PlayerItem((string)null) };
+            items.AddRange(ids.Select(i => new PlayerItem(i)));
+            if (!items.Select(i => i.Id).SequenceEqual(player.Items.Cast<PlayerItem>().Select(i => i.Id)))
+            {
+                player.BeginUpdate();
+                player.Items.Clear();
+                player.Items.AddRange(items.ToArray());
+                player.EndUpdate();
+                player.SelectedItem = items.FirstOrDefault(i => i.Id == keep) ?? items[0];
+            }
         }
     }
 

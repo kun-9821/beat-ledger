@@ -39,6 +39,7 @@ namespace Reflux.ScoreManager
         readonly ScoreListView spCompare = new("SP", compare: true) { Dock = DockStyle.Fill };
         readonly ScoreListView dpCompare = new("DP", compare: true) { Dock = DockStyle.Fill };
         readonly PlayHistoryView history = new();
+        readonly PbHistoryView pbHistory = new();
         MastersView mastersView;
         StatusDto lastStatus;
         bool exporting;
@@ -108,8 +109,15 @@ namespace Reflux.ScoreManager
             mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView)));
             mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats)));
             mainTabs.TabPages.Add(WithExport(SidePage("ライバル比較", spCompare, dpCompare)));
+            var historyTabs = new TabControl { Dock = DockStyle.Fill };
+            var allPlaysPage = new TabPage("全履歴");
+            allPlaysPage.Controls.Add(history);
+            var pbPage = new TabPage("自己ベスト更新");
+            pbPage.Controls.Add(pbHistory);
+            historyTabs.TabPages.Add(allPlaysPage);
+            historyTabs.TabPages.Add(pbPage);
             var historyPage = new TabPage("プレー履歴");
-            historyPage.Controls.Add(history);
+            historyPage.Controls.Add(historyTabs);
             mainTabs.TabPages.Add(WithExport(historyPage));
             mastersView = new MastersView(() => api);
             mastersView.SetDatabase(db);
@@ -154,7 +162,7 @@ namespace Reflux.ScoreManager
                 {
                     "曲スコア一覧" or "ライバル比較" => "SP・DP を1シートずつ、全譜面（フォルダの選択に関係なく）。表の一部だけなら、選択して Ctrl+C / Ctrl+Shift+C",
                     "統計" => "SP・DP の4つの表を、今の表示（プレイヤー・分母・縦横・選択中のフォルダ）のまま",
-                    "プレー履歴" => "全プレイヤー・全期間のプレー（絞り込みに関係なく）",
+                    "プレー履歴" => "全プレイヤー・全期間のプレーと自己ベスト更新（絞り込みに関係なく）",
                     _ => "すべての表を1シートずつ",
                 },
             });
@@ -195,6 +203,7 @@ namespace Reflux.ScoreManager
                 case "プレー履歴":
                     book.Info.Add(("対象", "全プレイヤー・全期間"));
                     book.Sheets.Add(history.ExportSheet("全プレー"));
+                    book.Sheets.Add(pbHistory.ExportSheet("自己ベスト更新"));
                     break;
                 case "マスター":
                     book.Sheets.AddRange(await mastersView.ExportSheets());
@@ -411,7 +420,7 @@ namespace Reflux.ScoreManager
                 screenshotsCheckedAt = DateTime.UtcNow;
                 try
                 {
-                    if (ScreenshotStore.SetAvailable(await client.GetScreenshotsAsync()) && !changed) { history.RefreshScreenshots(); }
+                    if (ScreenshotStore.SetAvailable(await client.GetScreenshotsAsync()) && !changed) { history.RefreshScreenshots(); pbHistory.RefreshScreenshots(); }
                 }
                 catch (HttpRequestException) { /* Core without screenshot support */ }
             }
@@ -436,6 +445,7 @@ namespace Reflux.ScoreManager
                 spCompare.Reload(db);
                 dpCompare.Reload(db);
                 history.Reload(db);
+                pbHistory.Reload(db);
             }
             catch (Exception e)
             {
