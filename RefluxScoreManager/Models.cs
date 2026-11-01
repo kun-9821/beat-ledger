@@ -233,7 +233,8 @@ namespace Reflux.ScoreManager
 
         public static string GameStateJa(string state) => state switch
         {
-            "songSelect" => "選曲中",
+            "starting" => "起動中（データ受信中）",
+            "songSelect" => "メニュー画面",
             "playing" => "プレー中",
             "resultScreen" => "リザルト",
             null => "-",
