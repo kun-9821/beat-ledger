@@ -14,7 +14,7 @@ namespace Reflux.ScoreManager
         {
             public PlayRow Play;
             public DateTime Local;
-            /// <summary>The first recorded play of the chart (no earlier play to compare with)</summary>
+            /// <summary>The chart's first play: no earlier play to compare with, or compared with NO PLAY (never played)</summary>
             public bool First;
             public bool Lamp, Ex, Miss;
             public string PrevLamp;
@@ -231,6 +231,8 @@ namespace Reflux.ScoreManager
                         Lamp = LampRank(p.Lamp) > LampRank(b.lamp),
                         Ex = p.ExScore.HasValue && p.ExScore > (b.ex ?? 0),
                         Miss = p.MissCount.HasValue && (!b.miss.HasValue || p.MissCount < b.miss),
+                        /* Compared with NO PLAY (never played before, per the game or the baseline): the chart's first play */
+                        First = LampRank(b.lamp) == 0 && (b.ex ?? 0) == 0,
                     };
                 }
                 if (u.Lamp || u.Ex || u.Miss)
