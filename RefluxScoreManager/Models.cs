@@ -134,6 +134,10 @@ namespace Reflux.ScoreManager
         public string Slow { get; set; }
         public string Gaugepercent { get; set; }
         public string Prematureend { get; set; }
+        /// <summary>The game's best just before the play (core 2026-10-31 and later)</summary>
+        public string PrevLamp { get; set; }
+        public string PrevExScore { get; set; }
+        public string PrevMissCount { get; set; }
         public string Playtype { get; set; }
         public string Style { get; set; }
         public string Style2 { get; set; }

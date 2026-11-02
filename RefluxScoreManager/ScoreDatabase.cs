@@ -70,6 +70,10 @@ namespace Reflux.ScoreManager
         public bool PrematureEnd { get; set; }
         /// <summary>style / style2 (DP) / gauge / assist / range, without the ones that are OFF</summary>
         public string Options { get; set; }
+        /// <summary>The game's best just before the play, recorded by the core (null for older plays and imported session TSVs)</summary>
+        public string PrevLamp { get; set; }
+        public int? PrevExScore { get; set; }
+        public int? PrevMissCount { get; set; }
     }
 
     public class RivalInfo
@@ -110,7 +114,7 @@ namespace Reflux.ScoreManager
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4;
-        const int SchemaVersion = 6;
+        const int SchemaVersion = 7;
 
         readonly SqliteConnection conn;
 
@@ -188,7 +192,20 @@ CREATE TABLE IF NOT EXISTS play (
     assist        TEXT,
     range         TEXT,
     source        TEXT,
+    prev_lamp       TEXT,              -- the game's best just before the play (core 2026-10-31 and later), null when unknown
+    prev_ex_score   INTEGER,
+    prev_miss_count INTEGER,
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
+);
+CREATE TABLE IF NOT EXISTS score_baseline (
+    infinitas_id TEXT NOT NULL,       -- every score of one player at one time, to compare the plays after it with
+    song_id      TEXT NOT NULL,
+    difficulty   TEXT NOT NULL,
+    lamp         TEXT NOT NULL,
+    ex_score     INTEGER NOT NULL,
+    miss_count   INTEGER,
+    taken_at     TEXT NOT NULL,       -- UTC, ISO 8601, same for every row of the player
+    PRIMARY KEY (infinitas_id, song_id, difficulty)
 );
 CREATE INDEX IF NOT EXISTS play_chart ON play (song_id, difficulty);
 CREATE TABLE IF NOT EXISTS sync_info (
@@ -205,6 +222,16 @@ CREATE TABLE IF NOT EXISTS sync_info (
                 /* v5: songs missing from the game's unlock data (NOT DISPLAYED), and the folders for it */
                 Exec("ALTER TABLE song ADD COLUMN listed INTEGER;", tx);
                 AddMarkFolders(tx);
+            }
+            bool HasColumn(string table, string column)
+            {
+                using var cmd = Command($"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'", tx);
+                return Convert.ToInt64(cmd.ExecuteScalar()) > 0;
+            }
+            if (version >= 1 && version < 7 && !HasColumn("play", "prev_lamp"))
+            {
+                /* v7: the game's best just before each play (the play table may have just been created above with the columns) */
+                Exec("ALTER TABLE play ADD COLUMN prev_lamp TEXT; ALTER TABLE play ADD COLUMN prev_ex_score INTEGER; ALTER TABLE play ADD COLUMN prev_miss_count INTEGER;", tx);
             }
             if (version >= 1)
             {
@@ -724,9 +751,9 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
             using var tx = conn.BeginTransaction();
             using var cmd = Command(@"INSERT OR IGNORE INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
                     ex_score, miss_count, pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, play_type,
-                    style, style2, gauge, assist, range, source)
+                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count)
                 VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, $pg, $gr, $gd, $bd, $pr, $cb, $fast, $slow,
-                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src)", tx);
+                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss)", tx);
             foreach (var p in plays)
             {
                 if (p.Timestamp == null || p.Songid == null || p.Diff == null) { continue; }
@@ -737,7 +764,8 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
                     ("$miss", I(p.Misscount)), ("$pg", I(p.Pgreat)), ("$gr", I(p.Great)), ("$gd", I(p.Good)), ("$bd", I(p.Bad)),
                     ("$pr", I(p.Poor)), ("$cb", I(p.Combobreak)), ("$fast", I(p.Fast)), ("$slow", I(p.Slow)), ("$gauge_p", I(p.Gaugepercent)),
                     ("$pe", p.Prematureend == "true" ? 1 : 0), ("$pt", p.Playtype), ("$style", p.Style), ("$style2", p.Style2),
-                    ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source));
+                    ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source),
+                    ("$plamp", p.PrevLamp), ("$pex", I(p.PrevExScore)), ("$pmiss", I(p.PrevMissCount)));
                 added += cmd.ExecuteNonQuery();
             }
             tx.Commit();
@@ -814,7 +842,8 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
             if (!string.IsNullOrWhiteSpace(titleLike)) { where.Add("title LIKE $title"); }
             if (songId != null) { where.Add("song_id = $song AND difficulty = $diff"); }
             using var cmd = Command($@"SELECT infinitas_id, played_at, song_id, difficulty, title, level, lamp, grade, ex_score, miss_count,
-                    pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range
+                    pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range,
+                    prev_lamp, prev_ex_score, prev_miss_count
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
                 ("$title", $"%{titleLike}%"), ("$song", songId), ("$diff", difficulty));
@@ -846,10 +875,70 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
                     PrematureEnd = !r.IsDBNull(19) && r.GetInt32(19) == 1,
                     Options = string.Join(" / ", new[] { 20, 21, 22, 23, 24 }.Select(i => r.IsDBNull(i) ? null : r.GetString(i))
                         .Where(v => !string.IsNullOrEmpty(v) && v != "OFF")) is var o && o.Length > 0 ? o : "なし",
+                    PrevLamp = r.IsDBNull(25) ? null : r.GetString(25),
+                    PrevExScore = NullableInt(r, 26),
+                    PrevMissCount = NullableInt(r, 27),
                 });
             }
             return rows;
         }
+
+        /// <summary>The baseline of every player: scores by (player, song, difficulty) and the time each player's baseline was taken</summary>
+        public (Dictionary<(string id, string song, string diff), (string lamp, int ex, int? miss)> scores, Dictionary<string, DateTime> takenAt) GetBaselines()
+        {
+            var scores = new Dictionary<(string, string, string), (string, int, int?)>();
+            var takenAt = new Dictionary<string, DateTime>();
+            using var cmd = Command("SELECT infinitas_id, song_id, difficulty, lamp, ex_score, miss_count, taken_at FROM score_baseline");
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                scores[(r.GetString(0), r.GetString(1), r.GetString(2))] = (r.GetString(3), r.GetInt32(4), NullableInt(r, 5));
+                takenAt[r.GetString(0)] = DateTime.Parse(r.GetString(6), null, System.Globalization.DateTimeStyles.AdjustToUniversal);
+            }
+            return (scores, takenAt);
+        }
+
+        /// <summary>
+        /// Read the score table of another client database (an older copy of reflux-client.db) without storing anything.
+        /// The time is the newest updated_at (scores are written all together on every sync). Null when it has no scores
+        /// </summary>
+        public static (List<(string song, string diff, string lamp, int ex, int? miss)> rows, DateTime takenAt)? ReadBaselineFile(string path)
+        {
+            using var other = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            other.Open();
+            using var cmd = other.CreateCommand();
+            cmd.CommandText = "SELECT song_id, difficulty, lamp, ex_score, miss_count, updated_at FROM score";
+            using var r = cmd.ExecuteReader();
+            var rows = new List<(string, string, string, int, int?)>();
+            DateTime newest = DateTime.MinValue;
+            while (r.Read())
+            {
+                rows.Add((r.GetString(0), r.GetString(1), r.IsDBNull(2) ? "NP" : r.GetString(2), r.IsDBNull(3) ? 0 : r.GetInt32(3), NullableInt(r, 4)));
+                if (!r.IsDBNull(5) && DateTime.TryParse(r.GetString(5), null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) && t > newest)
+                {
+                    newest = t;
+                }
+            }
+            return rows.Count == 0 || newest == DateTime.MinValue ? null : (rows, newest);
+        }
+
+        /// <summary>Replace the player's baseline</summary>
+        public void SaveBaseline(string infinitasId, IEnumerable<(string song, string diff, string lamp, int ex, int? miss)> rows, DateTime takenAtUtc)
+        {
+            using var tx = conn.BeginTransaction();
+            Exec("DELETE FROM score_baseline WHERE infinitas_id = $id", tx, ("$id", infinitasId));
+            using var cmd = Command(@"INSERT OR REPLACE INTO score_baseline (infinitas_id, song_id, difficulty, lamp, ex_score, miss_count, taken_at)
+                VALUES ($id, $song, $diff, $lamp, $ex, $miss, $at)", tx);
+            var at = takenAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+            foreach (var (song, diff, lamp, ex, miss) in rows)
+            {
+                Bind(cmd, ("$id", infinitasId), ("$song", song), ("$diff", diff), ("$lamp", lamp), ("$ex", ex), ("$miss", miss), ("$at", at));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+
+        public void DeleteBaseline(string infinitasId) => Exec("DELETE FROM score_baseline WHERE infinitas_id = $id", null, ("$id", infinitasId));
 
         public List<RivalInfo> GetRivals(string playSide)
         {

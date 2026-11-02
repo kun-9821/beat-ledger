@@ -1,9 +1,11 @@
 namespace Reflux.ScoreManager
 {
     /// <summary>
-    /// Personal best updates picked from the play table: plays that raised the clear lamp, raised the EX score or lowered the miss count,
-    /// against the best of the earlier plays of the same chart (same player). A year / month tree on the left, the updates of the
-    /// selected period on the right grouped by day, with the changed values colored.
+    /// Personal best updates picked from the play table: plays that raised the clear lamp, raised the EX score or lowered the miss count.
+    /// Each play is compared with, in this order: the game's best just before the play recorded by the core (prev_*), the player's
+    /// baseline (score_baseline, an older copy of the scores) for plays after it, the earlier plays of the same chart. A play with none
+    /// of them is the chart's first record. A year / month tree on the left, the updates of the selected period on the right grouped
+    /// by day, with the changed values colored.
     /// </summary>
     public sealed class PbHistoryView : UserControl
     {
@@ -17,14 +19,17 @@ namespace Reflux.ScoreManager
             public bool Lamp, Ex, Miss;
             public string PrevLamp;
             public int? PrevEx, PrevMiss;
+            /// <summary>What the play was compared with: ゲーム / 基準 / 履歴 (empty for a first record)</summary>
+            public string Basis = "";
         }
 
         record Column(string Header, int Width, HorizontalAlignment Align, Func<PbUpdate, string> Text, Func<PbUpdate, IComparable> Key,
             Func<PbUpdate, Color?> Back = null);
 
-        /// <summary>Lamp codes from worst to best (INFINITAS keeps PFC as FC, kept here for safety)</summary>
+        /// <summary>Lamp codes from worst to best</summary>
         static readonly string[] LampOrder = { "NP", "F", "AC", "EC", "NC", "HC", "EX", "FC", "PFC" };
-        static int LampRank(string lamp) => Math.Max(0, Array.IndexOf(LampOrder, lamp));
+        /// <summary>PFC ranks as FC: INFINITAS keeps a PERFECT as FULLCOMBO, so the game's best stays FC after one</summary>
+        static int LampRank(string lamp) => Math.Min(Math.Max(0, Array.IndexOf(LampOrder, lamp)), 7);
         static string LampName(string lamp) => lamp != null && Names.LampToClearMark.TryGetValue(lamp, out var n) ? n : lamp ?? "";
 
         /// <summary>Background of a raised lamp, by the new lamp</summary>
@@ -76,6 +81,7 @@ namespace Reflux.ScoreManager
             new("EXスコア", 140, HorizontalAlignment.Right, ExText, u => u.Play.ExScore ?? -1, u => u.Ex ? ExColor : null),
             new("ミス", 110, HorizontalAlignment.Right, MissText, u => u.Play.MissCount ?? int.MaxValue, u => u.Miss ? MissColor : null),
             new("更新内容", 150, HorizontalAlignment.Left, Kinds, Kinds),
+            new("比較元", 55, HorizontalAlignment.Left, u => u.Basis, u => u.Basis),
             new("オプション", 230, HorizontalAlignment.Left, u => u.Play.Options, u => u.Play.Options),
             new("プレイヤー", 130, HorizontalAlignment.Left, u => Names.FormatInfinitasId(u.Play.InfinitasId), u => u.Play.InfinitasId ?? ""),
         };
@@ -90,6 +96,8 @@ namespace Reflux.ScoreManager
         readonly CheckBox chkMiss = new() { Text = "ミスカウント", AutoSize = true, Checked = true, BackColor = MissColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkFirst = new() { Text = "初記録も含める", AutoSize = true, Checked = false, Padding = new Padding(12, 4, 0, 0) };
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
+        readonly Button btnBaseline = new() { Text = "基準を取り込む...", AutoSize = true, Margin = new Padding(16, 2, 3, 2) };
+        readonly Label baselineInfo = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(2, 7, 0, 0) };
         readonly Font boldFont;
         ScoreDatabase db;
         /// <summary>Every update of the selected player, before the side / title / kind filters</summary>
@@ -132,6 +140,9 @@ namespace Reflux.ScoreManager
             top.Controls.Add(chkEx);
             top.Controls.Add(chkMiss);
             top.Controls.Add(chkFirst);
+            top.Controls.Add(btnBaseline);
+            top.Controls.Add(baselineInfo);
+            btnBaseline.Click += (_, _) => ImportBaseline();
             player.SelectedIndexChanged += (_, _) => Reload();
             side.SelectedIndexChanged += (_, _) => Refill();
             search.TextChanged += (_, _) => Refill();
@@ -158,27 +169,60 @@ namespace Reflux.ScoreManager
         void Reload()
         {
             if (db == null || player.SelectedItem == null) { return; }
-            updates = Compute(db.GetPlays(((PlayerItem)player.SelectedItem).Id, null, null, null, null, null));
+            var baselines = db.GetBaselines();
+            updates = Compute(db.GetPlays(((PlayerItem)player.SelectedItem).Id, null, null, null, null, null), baselines);
+            var id = BaselinePlayer();
+            baselineInfo.Text = id != null && baselines.takenAt.TryGetValue(id, out var at)
+                ? $"基準: {at.ToLocalTime():yyyy/MM/dd HH:mm} 時点のスコア"
+                : "基準なし（記録より前の自己ベストは不明）";
             Refill();
         }
+
+        static (string lamp, int? ex, int? miss) Better((string lamp, int? ex, int? miss) a, (string lamp, int? ex, int? miss) b) => (
+            LampRank(b.lamp) > LampRank(a.lamp) ? b.lamp : a.lamp,
+            (b.ex ?? -1) > (a.ex ?? -1) ? b.ex : a.ex,
+            b.miss.HasValue && (!a.miss.HasValue || b.miss < a.miss) ? b.miss : a.miss);
 
         /// <summary>
         /// Walks the plays oldest first and keeps the best lamp / EX score / miss count by player and chart.
         /// Plays ended prematurely are skipped (the game does not keep them as the best either).
         /// </summary>
-        static List<PbUpdate> Compute(List<PlayRow> plays)
+        static List<PbUpdate> Compute(List<PlayRow> plays,
+            (Dictionary<(string id, string song, string diff), (string lamp, int ex, int? miss)> scores, Dictionary<string, DateTime> takenAt) baselines)
         {
             var best = new Dictionary<(string, string, string), (string lamp, int? ex, int? miss)>();
+            var baselined = new HashSet<(string, string, string)>();
             var result = new List<PbUpdate>();
             foreach (var p in plays.OrderBy(p => p.Time))
             {
                 if (p.PrematureEnd) { continue; }
                 var key = (p.InfinitasId, p.SongId, p.Difficulty);
+                bool known = best.TryGetValue(key, out var b);
+                string basis = "履歴";
+                if (p.PrevLamp != null)
+                {
+                    /* The game's own best just before the play: includes plays before the history and plays Reflux missed */
+                    b = (p.PrevLamp, p.PrevExScore, p.PrevMissCount);
+                    known = true;
+                    basis = "ゲーム";
+                    baselined.Add(key);
+                }
+                else if (!baselined.Contains(key) && baselines.takenAt.TryGetValue(p.InfinitasId, out var at) && p.Time >= at)
+                {
+                    /* First play of the chart after the baseline: the baseline holds every play before it (charts missing from it were unplayed) */
+                    baselined.Add(key);
+                    var s = baselines.scores.TryGetValue(key, out var v) ? (v.lamp, (int?)v.ex, v.miss) : ("NP", (int?)0, (int?)null);
+                    if (s.Item1 == "NP" && s.Item2 == 0) { s.Item3 = null; }
+                    b = known ? Better(b, s) : s;
+                    known = true;
+                    basis = "基準";
+                }
                 PbUpdate u;
-                if (!best.TryGetValue(key, out var b))
+                if (!known)
                 {
                     u = new PbUpdate { First = true, Lamp = LampRank(p.Lamp) > 0, Ex = (p.ExScore ?? 0) > 0, Miss = p.MissCount.HasValue };
                     b = ("NP", null, null);
+                    basis = "";
                 }
                 else
                 {
@@ -196,6 +240,7 @@ namespace Reflux.ScoreManager
                     u.PrevLamp = b.lamp;
                     u.PrevEx = b.ex;
                     u.PrevMiss = b.miss;
+                    u.Basis = basis;
                     result.Add(u);
                 }
                 best[key] = (u.Lamp ? p.Lamp : b.lamp, u.Ex ? p.ExScore : b.ex, u.Miss ? p.MissCount : b.miss);
@@ -280,15 +325,63 @@ namespace Reflux.ScoreManager
             list.EndUpdate();
             summary.Text = $"{rows.Count} 件（{rows.Select(u => (u.Play.SongId, u.Play.Difficulty)).Distinct().Count()} 譜面・{groups.Count} 日）"
                 + $"　ランプ {rows.Count(u => u.Lamp)}・スコア {rows.Count(u => u.Ex)}・ミス {rows.Count(u => u.Miss)}"
-                + "　※ プレー履歴に残っているプレーどうしで比べた結果（記録を取り始める前の自己ベストは知らない）";
+                + "　比較元: ゲーム＝プレー直前のゲームの自己ベスト／基準＝取り込んだ基準のスコア／履歴＝それまでのプレー";
         }
 
         /// <summary>Every update of every player, newest first, for Excel</summary>
         public ExcelSheet ExportSheet(string name)
         {
-            var rows = db == null ? new List<PbUpdate>() : Compute(db.GetPlays(null, null, null, null, null, null)).OrderByDescending(u => u.Play.Time).ToList();
+            var rows = db == null ? new List<PbUpdate>()
+                : Compute(db.GetPlays(null, null, null, null, null, null), db.GetBaselines()).OrderByDescending(u => u.Play.Time).ToList();
             return new ExcelSheet(name, Columns.Select(c => c.Header), Columns.Select(c => c.Align == HorizontalAlignment.Right),
                 rows.Select(u => Columns.Select(c => c.Text(u) ?? "").ToArray()));
+        }
+
+        /// <summary>The player a baseline is for: the selected one, else the current player, else the only player of the history</summary>
+        string BaselinePlayer()
+        {
+            if ((player.SelectedItem as PlayerItem)?.Id is string id) { return id; }
+            if (CurrentPlayer.InfinitasId != null) { return CurrentPlayer.InfinitasId; }
+            var ids = db?.GetPlayers() ?? new List<string>();
+            return ids.Count == 1 ? ids[0] : null;
+        }
+
+        /// <summary>Take the scores of an older copy of reflux-client.db as the player's baseline</summary>
+        void ImportBaseline()
+        {
+            if (db == null) { return; }
+            var id = BaselinePlayer();
+            if (id == null)
+            {
+                MessageBox.Show(FindForm(), "基準を持たせるプレイヤーを「プレイヤー」で選んでください。", "基準の取り込み", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using var dialog = new OpenFileDialog
+            {
+                Title = "基準にする reflux-client.db（以前のコピー）を選ぶ",
+                Filter = "Score Manager の DB (*.db)|*.db|すべてのファイル (*.*)|*.*",
+            };
+            if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return; }
+            try
+            {
+                if (ScoreDatabase.ReadBaselineFile(dialog.FileName) is not var (rows, takenAt))
+                {
+                    MessageBox.Show(FindForm(), "この DB にはスコアがありません。", "基準の取り込み", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                var played = rows.Count(r => !(r.lamp == "NP" && r.ex == 0));
+                var msg = $"{takenAt.ToLocalTime():yyyy/MM/dd HH:mm} 時点のスコア（{rows.Count} 譜面、うちプレー済み {played}）を、" +
+                    $"{Names.FormatInfinitasId(id)} の基準にします。\n\n" +
+                    "この時刻より後のプレーは、コアが記録した直前の自己ベストが無ければ、この基準と比べます。" +
+                    "DB のスコアがこのプレイヤーのものか確かめてから進めてください（今ある基準は置き換わります）。";
+                if (MessageBox.Show(FindForm(), msg, "基準の取り込み", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
+                db.SaveBaseline(id, rows, takenAt);
+                Reload();
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show(FindForm(), $"読み込めませんでした: {e.Message}", "基準の取り込み", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         PbUpdate Selected => list.SelectedItems.Count == 0 ? null : list.SelectedItems[0].Tag as PbUpdate;
