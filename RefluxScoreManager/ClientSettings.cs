@@ -16,6 +16,8 @@ namespace Reflux.ScoreManager
         /// Off by default: titles are matched exactly by the INFINITAS title or music-alias.tsv only
         /// </summary>
         public bool AcNormalizeTitles { get; set; }
+        /// <summary>Arcade version (series number) shown on the AC比較 tab, null for the newest imported</summary>
+        public int? AcVersion { get; set; }
 
         static string FilePath => AppPaths.Data("client.json");
         static readonly JsonSerializerOptions Options = new() { WriteIndented = true };

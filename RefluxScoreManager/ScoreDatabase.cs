@@ -86,6 +86,8 @@ namespace Reflux.ScoreManager
     /// <summary>Latest imported arcade score CSV of a play side</summary>
     public class AcImportInfo
     {
+        /// <summary>Arcade version (series number) the file was downloaded from</summary>
+        public int VersionNo { get; set; }
         public string Side { get; set; }
         public string Version { get; set; }
         public string FileName { get; set; }
@@ -173,12 +175,53 @@ namespace Reflux.ScoreManager
     ///   folder       – folders; condition is an SQL expression evaluated against the v_chart view
     ///   clear_rate   – clear rate per chart among every player (server statistics read from game memory)
     ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart
-    ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per play side), songs matched to INFINITAS by title / alias
+    ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
     /// </summary>
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4;
-        const int SchemaVersion = 8;
+        const int SchemaVersion = 9;
+
+        /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
+        const string AcTablesSql = @"
+CREATE TABLE IF NOT EXISTS ac_import (
+    ac_ver       INTEGER NOT NULL,     -- arcade version (series number: 23 copula .. 33 Sparkle Shower) the file was downloaded from
+    side         TEXT NOT NULL,        -- SP / DP: the latest imported score CSV of each version and side is kept
+    version      TEXT,                 -- arcade version of the newest songs in the file (e.g. Sparkle Shower)
+    file_name    TEXT NOT NULL,
+    newest_play  TEXT,                 -- newest last play time in the file (as written by the site, yyyy-MM-dd HH:mm)
+    imported_at  TEXT NOT NULL,        -- UTC, ISO 8601
+    PRIMARY KEY (ac_ver, side)
+);
+CREATE TABLE IF NOT EXISTS ac_song (
+    ac_ver       INTEGER NOT NULL,
+    side         TEXT NOT NULL,
+    ac_title     TEXT NOT NULL,        -- title as written in the CSV (unique within a file; LEGGENDARIA rows of older versions are folded into the song)
+    version      TEXT,                 -- version the song first appeared in
+    genre        TEXT,
+    artist       TEXT,
+    play_count   INTEGER,
+    last_played  TEXT,
+    series_no    INTEGER,              -- series number from the version name (for songs INFINITAS doesn't have)
+    song_id      TEXT,                 -- matched INFINITAS song, null when none (matched again whenever the aliases or songs change)
+    match        TEXT,                 -- title / alias / user / normalized, or duplicate (another title of the file got the song)
+    PRIMARY KEY (ac_ver, side, ac_title)
+);
+CREATE INDEX IF NOT EXISTS ac_song_song ON ac_song (song_id);
+CREATE TABLE IF NOT EXISTS ac_score (
+    ac_ver       INTEGER NOT NULL,
+    side         TEXT NOT NULL,
+    ac_title     TEXT NOT NULL,
+    difficulty   TEXT NOT NULL,        -- SPB .. DPL
+    level        INTEGER NOT NULL,
+    ex_score     INTEGER,              -- null when 0: the lamp was carried over from an older version without a score
+    pgreat       INTEGER,
+    great        INTEGER,
+    miss_count   INTEGER,
+    lamp         TEXT NOT NULL,        -- NP F AC EC NC HC EX FC (same codes as the core)
+    dj_level     TEXT,
+    PRIMARY KEY (ac_ver, side, ac_title, difficulty)
+);";
 
         readonly SqliteConnection conn;
 
@@ -276,40 +319,7 @@ CREATE TABLE IF NOT EXISTS sync_info (
     name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, plays
     synced_at  TEXT NOT NULL       -- UTC, ISO 8601
 );
-CREATE TABLE IF NOT EXISTS ac_import (
-    side         TEXT PRIMARY KEY,     -- SP / DP: only the latest imported score CSV of each side is kept
-    version      TEXT,                 -- arcade version of the newest songs in the file (e.g. Sparkle Shower)
-    file_name    TEXT NOT NULL,
-    newest_play  TEXT,                 -- newest last play time in the file (as written by the site, yyyy-MM-dd HH:mm)
-    imported_at  TEXT NOT NULL         -- UTC, ISO 8601
-);
-CREATE TABLE IF NOT EXISTS ac_song (
-    side         TEXT NOT NULL,
-    ac_title     TEXT NOT NULL,        -- title as written in the CSV (unique within a file)
-    version      TEXT,
-    genre        TEXT,
-    artist       TEXT,
-    play_count   INTEGER,
-    last_played  TEXT,
-    series_no    INTEGER,              -- series number from the version name (for songs INFINITAS doesn't have)
-    song_id      TEXT,                 -- matched INFINITAS song, null when none (matched again whenever the aliases or songs change)
-    match        TEXT,                 -- title / alias / user / normalized
-    PRIMARY KEY (side, ac_title)
-);
-CREATE INDEX IF NOT EXISTS ac_song_song ON ac_song (song_id);
-CREATE TABLE IF NOT EXISTS ac_score (
-    side         TEXT NOT NULL,
-    ac_title     TEXT NOT NULL,
-    difficulty   TEXT NOT NULL,        -- SPB .. DPL
-    level        INTEGER NOT NULL,
-    ex_score     INTEGER,              -- null when 0: the lamp was carried over from an older version without a score
-    pgreat       INTEGER,
-    great        INTEGER,
-    miss_count   INTEGER,
-    lamp         TEXT NOT NULL,        -- NP F AC EC NC HC EX FC (same codes as the core)
-    dj_level     TEXT,
-    PRIMARY KEY (side, ac_title, difficulty)
-);", tx);
+" + AcTablesSql, tx);
             if (version >= 1 && version < 4)
             {
                 /* v4: clear / play counts per chart */
@@ -330,6 +340,28 @@ CREATE TABLE IF NOT EXISTS ac_score (
             {
                 /* v7: the game's best just before each play (the play table may have just been created above with the columns) */
                 Exec("ALTER TABLE play ADD COLUMN prev_lamp TEXT; ALTER TABLE play ADD COLUMN prev_ex_score INTEGER; ALTER TABLE play ADD COLUMN prev_miss_count INTEGER;", tx);
+            }
+            if (version == 8 && !HasColumn("ac_import", "ac_ver"))
+            {
+                /* v9: arcade scores per arcade version (v8 kept one file per play side). The primary keys change, so the tables are made again */
+                var old = new List<(string side, string name)>();
+                using (var cmd = Command("SELECT side, version FROM ac_import", tx))
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read()) { old.Add((r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1))); }
+                }
+                var ver = "CASE side " + string.Concat(old.Select(o => $"WHEN '{o.side}' THEN {AcScoreCsv.SeriesNoOf(o.name) ?? 0} ")) + "ELSE 0 END";
+                Exec("DROP VIEW IF EXISTS v_ac_chart; DROP INDEX IF EXISTS ac_song_song;" +
+                     "ALTER TABLE ac_import RENAME TO ac_import_v8; ALTER TABLE ac_song RENAME TO ac_song_v8; ALTER TABLE ac_score RENAME TO ac_score_v8;", tx);
+                Exec(AcTablesSql, tx);
+                Exec($@"
+INSERT INTO ac_import (ac_ver, side, version, file_name, newest_play, imported_at)
+    SELECT {ver}, side, version, file_name, newest_play, imported_at FROM ac_import_v8;
+INSERT INTO ac_song (ac_ver, side, ac_title, version, genre, artist, play_count, last_played, series_no, song_id, match)
+    SELECT {ver}, side, ac_title, version, genre, artist, play_count, last_played, series_no, song_id, match FROM ac_song_v8;
+INSERT INTO ac_score (ac_ver, side, ac_title, difficulty, level, ex_score, pgreat, great, miss_count, lamp, dj_level)
+    SELECT {ver}, side, ac_title, difficulty, level, ex_score, pgreat, great, miss_count, lamp, dj_level FROM ac_score_v8;
+DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
             }
             if (version >= 1)
             {
@@ -578,6 +610,7 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
         ///   in_inf / in_ac       the chart exists on that side;  inf_hidden  INFINITAS chart is LOCKED or NOT DISPLAYED
         ///   song_in_inf / song_in_ac  the song exists on that side (a chart may exist on one side only, e.g. LEGGENDARIA)
         ///   inf_rank / ac_rank   lamp rank 0 (NO PLAY, LOCKED ...) .. 7 (FULL COMBO, PERFECT)
+        ///   ac_ver               arcade version: every INFINITAS chart is repeated for each imported version, so always filter by it
         /// </summary>
         void CreateAcView()
         {
@@ -598,10 +631,12 @@ SELECT c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.b
     CASE WHEN x.ac_title IS NULL THEN NULL ELSE {LampRank("x.lamp")} END AS ac_rank,
     a.ac_title, a.version AS ac_version, a.match AS ac_match,
     x.level AS ac_level, x.ex_score AS ac_ex_score, x.pgreat AS ac_pgreat, x.great AS ac_great,
-    x.miss_count AS ac_miss_count, x.lamp AS ac_lamp, x.dj_level AS ac_dj_level
+    x.miss_count AS ac_miss_count, x.lamp AS ac_lamp, x.dj_level AS ac_dj_level,
+    i.ac_ver
 FROM v_chart_base c
-LEFT JOIN ac_song a ON a.side = c.play_side AND a.song_id = c.song_id
-LEFT JOIN ac_score x ON x.side = a.side AND x.ac_title = a.ac_title AND x.difficulty = c.difficulty
+JOIN ac_import i ON i.side = c.play_side
+LEFT JOIN ac_song a ON a.ac_ver = i.ac_ver AND a.side = c.play_side AND a.song_id = c.song_id
+LEFT JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title AND x.difficulty = c.difficulty
 UNION ALL
 SELECT a.song_id, x.difficulty, a.side, CASE substr(x.difficulty, 3, 1) {types} END, x.level, NULL, NULL, NULL, NULL,
     COALESCE(s.title, a.ac_title), s.title2, COALESCE(s.artist, a.artist), COALESCE(s.genre, a.genre),
@@ -612,9 +647,10 @@ SELECT a.song_id, x.difficulty, a.side, CASE substr(x.difficulty, 3, 1) {types} 
     CASE WHEN s.song_id IS NULL THEN 0 ELSE 1 END, 1,
     NULL, {LampRank("x.lamp")},
     a.ac_title, a.version, a.match,
-    x.level, x.ex_score, x.pgreat, x.great, x.miss_count, x.lamp, x.dj_level
+    x.level, x.ex_score, x.pgreat, x.great, x.miss_count, x.lamp, x.dj_level,
+    a.ac_ver
 FROM ac_song a
-JOIN ac_score x ON x.side = a.side AND x.ac_title = a.ac_title
+JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title
 LEFT JOIN song s ON s.song_id = a.song_id
 LEFT JOIN series se ON se.series_no = COALESCE(s.series_no, a.series_no)
 WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.difficulty = x.difficulty);");
@@ -1135,54 +1171,89 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return list;
         }
 
-        /// <summary>Replace the play side's arcade scores with the file</summary>
+        /// <summary>Replace the arcade scores of the file's version and play side with the file</summary>
         public void SaveAcScores(AcScoreFile file, MusicAliasResolver resolver)
         {
-            using var tx = conn.BeginTransaction();
-            Exec("DELETE FROM ac_score WHERE side = $s", tx, ("$s", file.Side));
-            Exec("DELETE FROM ac_song WHERE side = $s", tx, ("$s", file.Side));
-            Exec(@"INSERT OR REPLACE INTO ac_import (side, version, file_name, newest_play, imported_at) VALUES ($s, $v, $f, $n, $at)", tx,
-                ("$s", file.Side), ("$v", file.Version), ("$f", Path.GetFileName(file.Path)),
-                ("$n", file.NewestPlay?.ToString("yyyy-MM-dd HH:mm")), ("$at", DateTime.UtcNow.ToString("o")));
-            using (var song = Command(@"INSERT INTO ac_song (side, ac_title, version, genre, artist, play_count, last_played, series_no, song_id, match)
-                VALUES ($s, $t, $v, $g, $a, $pc, $lp, $no, $id, $m)", tx))
-            using (var chart = Command(@"INSERT INTO ac_score (side, ac_title, difficulty, level, ex_score, pgreat, great, miss_count, lamp, dj_level)
-                VALUES ($s, $t, $d, $lv, $ex, $pg, $gr, $miss, $lamp, $dj)", tx))
+            if (file.VersionNo is not int ver) { throw new InvalidDataException($"AC のバージョンが分かりません（{file.Version}）"); }
+            using (var tx = conn.BeginTransaction())
             {
-                foreach (var s in file.Songs)
+                Exec("DELETE FROM ac_score WHERE ac_ver = $ver AND side = $s", tx, ("$ver", ver), ("$s", file.Side));
+                Exec("DELETE FROM ac_song WHERE ac_ver = $ver AND side = $s", tx, ("$ver", ver), ("$s", file.Side));
+                Exec(@"INSERT OR REPLACE INTO ac_import (ac_ver, side, version, file_name, newest_play, imported_at) VALUES ($ver, $s, $v, $f, $n, $at)", tx,
+                    ("$ver", ver), ("$s", file.Side), ("$v", file.Version), ("$f", Path.GetFileName(file.Path)),
+                    ("$n", file.NewestPlay?.ToString("yyyy-MM-dd HH:mm")), ("$at", DateTime.UtcNow.ToString("o")));
+                using (var song = Command(@"INSERT INTO ac_song (ac_ver, side, ac_title, version, genre, artist, play_count, last_played, series_no, song_id, match)
+                    VALUES ($ver, $s, $t, $v, $g, $a, $pc, $lp, $no, NULL, NULL)", tx))
+                using (var chart = Command(@"INSERT INTO ac_score (ac_ver, side, ac_title, difficulty, level, ex_score, pgreat, great, miss_count, lamp, dj_level)
+                    VALUES ($ver, $s, $t, $d, $lv, $ex, $pg, $gr, $miss, $lamp, $dj)", tx))
                 {
-                    var (id, how) = resolver.Resolve(s.Title);
-                    Bind(song, ("$s", file.Side), ("$t", s.Title), ("$v", s.Version), ("$g", s.Genre), ("$a", s.Artist), ("$pc", s.PlayCount),
-                        ("$lp", s.LastPlayed?.ToString("yyyy-MM-dd HH:mm")), ("$no", AcScoreCsv.SeriesNoOf(s.Version)), ("$id", id), ("$m", how));
-                    song.ExecuteNonQuery();
-                    foreach (var c in s.Charts)
+                    foreach (var s in file.Songs)
                     {
-                        Bind(chart, ("$s", file.Side), ("$t", s.Title), ("$d", c.Difficulty), ("$lv", c.Level), ("$ex", c.ExScore), ("$pg", c.PGreat),
-                            ("$gr", c.Great), ("$miss", c.MissCount), ("$lamp", c.Lamp), ("$dj", c.DjLevel));
-                        chart.ExecuteNonQuery();
+                        Bind(song, ("$ver", ver), ("$s", file.Side), ("$t", s.Title), ("$v", s.Version), ("$g", s.Genre), ("$a", s.Artist), ("$pc", s.PlayCount),
+                            ("$lp", s.LastPlayed?.ToString("yyyy-MM-dd HH:mm")), ("$no", AcScoreCsv.SeriesNoOf(s.Version)));
+                        song.ExecuteNonQuery();
+                        foreach (var c in s.Charts)
+                        {
+                            Bind(chart, ("$ver", ver), ("$s", file.Side), ("$t", s.Title), ("$d", c.Difficulty), ("$lv", c.Level), ("$ex", c.ExScore), ("$pg", c.PGreat),
+                                ("$gr", c.Great), ("$miss", c.MissCount), ("$lamp", c.Lamp), ("$dj", c.DjLevel));
+                            chart.ExecuteNonQuery();
+                        }
                     }
                 }
+                tx.Commit();
+            }
+            ResolveAcSongs(resolver);
+        }
+
+        /// <summary>Remove the arcade scores of one version (both play sides)</summary>
+        public void DeleteAcVersion(int ver)
+        {
+            using var tx = conn.BeginTransaction();
+            foreach (var table in new[] { "ac_score", "ac_song", "ac_import" })
+            {
+                Exec($"DELETE FROM {table} WHERE ac_ver = $ver", tx, ("$ver", ver));
             }
             tx.Commit();
         }
 
-        /// <summary>Match every stored arcade title again (after the aliases, the option or the INFINITAS songs changed). Returns the rows that changed</summary>
+        /// <summary>Which match wins when two titles of one file get the same INFINITAS song</summary>
+        static int MatchPriority(string how) => how switch
+        {
+            MusicAliasResolver.ByTitle => 0,
+            MusicAliasResolver.ByUserAlias => 1,
+            MusicAliasResolver.ByAlias => 2,
+            _ => 3,
+        };
+
+        /// <summary>
+        /// Match every stored arcade title again (after the aliases, the option or the INFINITAS songs changed). Returns the rows that changed.
+        /// When two titles of one file get the same song, the better match keeps it and the other becomes an arcade-only song (match = duplicate),
+        /// so the view never shows an INFINITAS chart twice.
+        /// </summary>
         public int ResolveAcSongs(MusicAliasResolver resolver)
         {
-            var rows = new List<(string side, string title, string id, string how)>();
-            using (var cmd = Command("SELECT side, ac_title, song_id, match FROM ac_song"))
+            var rows = new List<(int ver, string side, string title, string oldId, string oldHow, string id, string how)>();
+            using (var cmd = Command("SELECT ac_ver, side, ac_title, song_id, match FROM ac_song"))
             using (var r = cmd.ExecuteReader())
             {
-                while (r.Read()) { rows.Add((r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3))); }
+                while (r.Read())
+                {
+                    var title = r.GetString(2);
+                    var (id, how) = resolver.Resolve(title);
+                    rows.Add((r.GetInt32(0), r.GetString(1), title, r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), id, how));
+                }
             }
+            var winners = rows.Where(x => x.id != null).GroupBy(x => (x.ver, x.side, x.id))
+                .ToDictionary(g => g.Key, g => g.OrderBy(x => MatchPriority(x.how)).ThenBy(x => x.title, StringComparer.Ordinal).First().title);
             int changed = 0;
             using var tx = conn.BeginTransaction();
-            using var upd = Command("UPDATE ac_song SET song_id = $id, match = $m WHERE side = $s AND ac_title = $t", tx);
-            foreach (var (side, title, oldId, oldHow) in rows)
+            using var upd = Command("UPDATE ac_song SET song_id = $id, match = $m WHERE ac_ver = $ver AND side = $s AND ac_title = $t", tx);
+            foreach (var x in rows)
             {
-                var (id, how) = resolver.Resolve(title);
-                if (id == oldId && how == oldHow) { continue; }
-                Bind(upd, ("$id", id), ("$m", how), ("$s", side), ("$t", title));
+                var (id, how) = (x.id, x.how);
+                if (id != null && winners[(x.ver, x.side, id)] != x.title) { (id, how) = (null, AcDuplicate); }
+                if (id == x.oldId && how == x.oldHow) { continue; }
+                Bind(upd, ("$id", id), ("$m", how), ("$ver", x.ver), ("$s", x.side), ("$t", x.title));
                 upd.ExecuteNonQuery();
                 changed++;
             }
@@ -1190,31 +1261,38 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return changed;
         }
 
+        /// <summary>ac_song.match of a title whose song another title of the same file got</summary>
+        public const string AcDuplicate = "duplicate";
+
+        /// <summary>Imported files, newest version first</summary>
         public List<AcImportInfo> GetAcImports()
         {
-            using var cmd = Command(@"SELECT i.side, i.version, i.file_name, i.newest_play, i.imported_at,
-                    (SELECT COUNT(*) FROM ac_song s WHERE s.side = i.side), (SELECT COUNT(*) FROM ac_score x WHERE x.side = i.side)
-                FROM ac_import i ORDER BY i.side DESC");
+            using var cmd = Command(@"SELECT i.ac_ver, i.side, i.version, i.file_name, i.newest_play, i.imported_at,
+                    (SELECT COUNT(*) FROM ac_song s WHERE s.ac_ver = i.ac_ver AND s.side = i.side),
+                    (SELECT COUNT(*) FROM ac_score x WHERE x.ac_ver = i.ac_ver AND x.side = i.side)
+                FROM ac_import i ORDER BY i.ac_ver DESC, i.side DESC");
             using var r = cmd.ExecuteReader();
             var list = new List<AcImportInfo>();
             while (r.Read())
             {
                 list.Add(new AcImportInfo
                 {
-                    Side = r.GetString(0), Version = r.IsDBNull(1) ? null : r.GetString(1), FileName = r.GetString(2),
-                    NewestPlay = r.IsDBNull(3) ? null : r.GetString(3),
-                    ImportedAt = DateTime.Parse(r.GetString(4), null, System.Globalization.DateTimeStyles.AdjustToUniversal),
-                    Songs = r.GetInt32(5), Charts = r.GetInt32(6),
+                    VersionNo = r.GetInt32(0), Side = r.GetString(1), Version = r.IsDBNull(2) ? null : r.GetString(2), FileName = r.GetString(3),
+                    NewestPlay = r.IsDBNull(4) ? null : r.GetString(4),
+                    ImportedAt = DateTime.Parse(r.GetString(5), null, System.Globalization.DateTimeStyles.AdjustToUniversal),
+                    Songs = r.GetInt32(6), Charts = r.GetInt32(7),
                 });
             }
             return list;
         }
 
-        /// <summary>Every arcade song with its match (both play sides)</summary>
+        /// <summary>Every arcade song with its match (both play sides, every version: aliases don't depend on the version)</summary>
         public List<AcSongMatch> GetAcSongMatches()
         {
-            using var cmd = Command(@"SELECT a.side, a.ac_title, a.artist, a.version, a.song_id, a.match, s.title
-                FROM ac_song a LEFT JOIN song s ON s.song_id = a.song_id ORDER BY a.side DESC, a.ac_title COLLATE NOCASE");
+            using var cmd = Command(@"SELECT a.side, a.ac_title, MAX(a.artist), MAX(a.version), a.song_id, a.match, s.title
+                FROM ac_song a LEFT JOIN song s ON s.song_id = a.song_id
+                GROUP BY a.side, a.ac_title, a.song_id, a.match
+                ORDER BY a.side DESC, a.ac_title COLLATE NOCASE");
             using var r = cmd.ExecuteReader();
             var list = new List<AcSongMatch>();
             while (r.Read())
@@ -1241,19 +1319,21 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return list;
         }
 
-        /// <summary>Folder tree counted on v_ac_chart with a preset filter ("AND ..." or "")</summary>
-        public List<FolderGroupInfo> GetAcFolderTree(string playSide, string filter) => GetFolderTree(playSide, "v_ac_chart", filter, null);
+        /// <summary>Folder tree counted on v_ac_chart of one arcade version with a preset filter ("AND ..." or "")</summary>
+        public List<FolderGroupInfo> GetAcFolderTree(string playSide, int acVer, string filter) =>
+            GetFolderTree(playSide, "v_ac_chart", $"AND ac_ver = {acVer} {filter}", null);
 
+        /// <param name="acVer">Arcade version (series number)</param>
         /// <param name="condition">Folder condition (SQL expression on v_chart columns), null for all</param>
         /// <param name="filter">"AND ..." preset filter, or ""</param>
-        public List<AcChartRow> GetAcCharts(string playSide, string condition, string filter)
+        public List<AcChartRow> GetAcCharts(string playSide, int acVer, string condition, string filter)
         {
             using var cmd = Command($@"SELECT song_id, difficulty, chart_type, title, artist, series_no, series_name, in_inf, inf_hidden, in_ac,
                     song_in_inf, song_in_ac, level, clear_mark, dj_level, ex_score, miss_count, inf_rank,
                     ac_title, ac_version, ac_match, ac_level, ac_ex_score, ac_miss_count, ac_lamp, ac_dj_level, ac_rank
-                FROM v_ac_chart WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
+                FROM v_ac_chart WHERE play_side = $side AND ac_ver = $ver {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty");
-            Bind(cmd, ("$side", playSide));
+            Bind(cmd, ("$side", playSide), ("$ver", acVer));
             using var r = cmd.ExecuteReader();
             var rows = new List<AcChartRow>();
             string S(int i) => r.IsDBNull(i) ? null : r.GetString(i);

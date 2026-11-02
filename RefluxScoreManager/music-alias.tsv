@@ -5,7 +5,7 @@
 #   memo    : ignored by the program (the INFINITAS title, for people reading this file)
 # Titles are compared exactly (no normalization), unless the client option for mechanical matching is on.
 # Lines starting with # and empty lines are ignored. UTF-8, LF.
-# Generated 2026-10-31 from MusicMaster.xlsx and the KONAMI score CSV of Sparkle Shower.
+# Generated 2026-10-31 from MusicMaster.xlsx and the KONAMI score CSV of Sparkle Shower; copula .. Pinky Crush added 2026-11-02.
 song_id	alias	memo
 06029	19，November	19,November
 09042	LOVE SHINE	LOVE♡SHINE
@@ -18,20 +18,26 @@ song_id	alias	memo
 14014	Blind Justice ～Torn souls， Hurt Faiths ～	Blind Justice ～Torn souls, Hurt Faiths ～
 15061	Ubertreffen	Übertreffen
 17015	Raison d'etre～交差する宿命～	Raison d'être～交差する宿命～
+18065	Love km	Love♡km
 19064	fffff	ƒƒƒƒƒ
 20007	キャトられ恋はモ～モク	キャトられ♥恋はモ～モク
 20027	Praludium	Präludium
 20040	Light and Cyber…	Light and Cyber･･･
+20045	Breaking Dawn feat. NO+CHIN， AYANO	Breaking Dawn feat. NO+CHIN, AYANO
 21002	旋律のドグマ～Miserables～	旋律のドグマ～Misérables～
+21012	Close the World feat. a☆ru	Close the World feat.a☆ru
 21030	超!!遠距離らぶメ～ル	超!!遠距離らぶ♡メ～ル
 21060	ATHER	ÆTHER
+21080	野球の遊び方　そしてその歴史　～決定版～	野球の遊び方 そしてその歴史 ～決定版～
 22009	表裏一体！？怪盗いいんちょの悩み	表裏一体！？怪盗いいんちょの悩み♥
 23004	ギョギョっと人魚 爆婚ブライダル	ギョギョっと人魚♨爆婚ブライダル
 24008	!Viva!	¡Viva!
 24023	火影	焱影
 25033	Amor De Verao	Amor De Verão
+25046	共犯へヴンズコード	共犯ヘヴンズコード
 26017	BLOSSOM	BLO§OM
 26029	Macho Monky	Mächö Mönky
+26062	The Sealer ～ア・ミリアとミリアの民～	The Sealer 〜ア・ミリアとミリアの民〜
 26101	Geirskogul	Geirskögul
 27004	Dans la nuit de l'eternite	Dans la nuit de l'éternité
 28017	Parvati	Pārvatī
@@ -44,5 +50,6 @@ song_id	alias	memo
 31075	ACT0	ACTØ
 32014	最強頂戴girl	最強頂戴girl♡
 32039	FERMI PARADOX	FERMI♡PARADOX
+32049	オッド ラヴィ	オッド♡ラヴィ
 32049	オッドラヴィ	オッド♡ラヴィ
 32075	Raspberry Potion (feat.あれたん & ぎゃるのしん☆)	Raspberry Potion (feat.あれたん♡ & ぎゃるのしん☆)

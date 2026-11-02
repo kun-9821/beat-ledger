@@ -121,6 +121,7 @@ namespace Reflux.ScoreManager
             MusicAliasResolver.ByAlias => "別名（同梱）",
             MusicAliasResolver.ByUserAlias => "別名（ユーザー）",
             MusicAliasResolver.ByNormalized => "機械的な正規化",
+            ScoreDatabase.AcDuplicate => "重複（INF の同じ曲に別の AC の曲名）",
             _ => m,
         };
 
@@ -144,7 +145,7 @@ namespace Reflux.ScoreManager
 
             var acTitles = matches.Select(m => m.AcTitle).Distinct().Count();
             info.Text = $"同梱の別名 {resolver.BundledCount} 件（{MusicAliasResolver.BundledPath}）、ユーザーの別名 {resolver.UserCount} 件（{MusicAliasResolver.UserPath}）\n" +
-                        $"AC の曲 {acTitles:N0}（SP・DP のどちらかにある曲）: INF と照合できた {acTitles - acOnly.Items.Count:N0} 曲のうち曲名が違う {aliased.Items.Count} 曲、照合できなかった {acOnly.Items.Count} 曲。" +
+                        $"AC の曲 {acTitles:N0}（取り込んだどれかのバージョンの SP・DP のどちらかにある曲）: INF と照合できた {acTitles - acOnly.Items.Count:N0} 曲のうち曲名が違う {aliased.Items.Count} 曲、照合できなかった {acOnly.Items.Count} 曲。" +
                         $"INF だけの曲 {infOnly.Items.Count} 曲";
             tabs.TabPages[0].Text = $"AC だけの曲（照合できなかった曲） {acOnly.Items.Count}";
             tabs.TabPages[1].Text = $"別名・正規化で照合した曲 {aliased.Items.Count}";

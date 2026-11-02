@@ -11,17 +11,44 @@ namespace Reflux.ScoreManager
         readonly AcCompareView dp = new("DP") { Dock = DockStyle.Fill };
         readonly Label importInfo = new() { AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = SystemColors.GrayText };
         readonly CheckBox chkNormalize = new() { Text = "タイトルを機械的に正規化しても照合する", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
+        readonly ComboBox versionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        readonly Button btnDelete = new() { Text = "このバージョンを削除...", AutoSize = true };
         ScoreDatabase db;
+        List<AcImportInfo> imports = new();
+        bool filling;
         /// <summary>Status bar text of the main window</summary>
         public event Action<string> Status;
+
+        /// <summary>One arcade version in the version box</summary>
+        sealed record VersionItem(int No, string Text)
+        {
+            public override string ToString() => Text;
+        }
+
+        static string VersionName(int no) => Names.DefaultSeries.FirstOrDefault(s => s.no == no).name ?? $"Ver.{no}";
+
+        int? SelectedVersion => (versionBox.SelectedItem as VersionItem)?.No;
 
         public AcCompareTab(ClientSettings settings)
         {
             this.settings = settings;
             var btnImport = new Button { Text = "ACのスコアCSVを取り込む...", AutoSize = true };
+            var btnFolder = new Button { Text = "フォルダからまとめて取り込む...", AutoSize = true };
             var btnMatch = new Button { Text = "曲の照合を確認...", AutoSize = true };
             btnImport.Click += (_, _) => Import();
+            btnFolder.Click += (_, _) => ImportFolder();
             btnMatch.Click += (_, _) => ShowMatches();
+            btnDelete.Click += (_, _) => DeleteVersion();
+            versionBox.SelectedIndexChanged += (_, _) =>
+            {
+                if (filling) { return; }
+                settings.AcVersion = SelectedVersion;
+                try { settings.Save(); } catch (Exception e) { Status?.Invoke($"設定の保存に失敗: {e.Message}"); }
+                ShowVersion();
+            };
+            new ToolTip().SetToolTip(btnFolder,
+                "選んだフォルダの下（サブフォルダも）にある …_sp_score.csv・…_dp_score.csv をすべて取り込みます。\n" +
+                "AC のバージョンは CSV の中身（いちばん新しい曲のバージョン）で決まるので、フォルダ名は何でもかまいません。");
             chkNormalize.Checked = settings.AcNormalizeTitles;
             chkNormalize.CheckedChanged += (_, _) =>
             {
@@ -34,7 +61,12 @@ namespace Reflux.ScoreManager
                 "ON: 全角英数字・波ダッシュ・ダッシュ・三点リーダなどをそろえてからも比べます（照合の確認画面で「機械的な正規化」と表示）。");
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 2, 2, 0), WrapContents = false };
-            bar.Controls.AddRange(new Control[] { btnImport, btnMatch, chkNormalize, importInfo });
+            bar.Controls.AddRange(new Control[] { btnImport, btnFolder, btnMatch, chkNormalize });
+            var bar2 = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 0, 2, 0), WrapContents = false };
+            bar2.Controls.AddRange(new Control[]
+            {
+                new Label { Text = "比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, btnDelete, importInfo,
+            });
 
             var sideTabs = new TabControl { Dock = DockStyle.Fill };
             var spPage = new TabPage("SP");
@@ -45,6 +77,7 @@ namespace Reflux.ScoreManager
             sideTabs.TabPages.Add(dpPage);
 
             Controls.Add(sideTabs);
+            Controls.Add(bar2);
             Controls.Add(bar);
         }
 
@@ -56,24 +89,57 @@ namespace Reflux.ScoreManager
             db = database;
             var resolver = Resolver();
             db.ResolveAcSongs(resolver);
-            var imports = db.GetAcImports();
-            importInfo.Text = imports.Count == 0
+            aliasWarnings = resolver.Warnings.Count;
+            imports = db.GetAcImports();
+            FillVersions(settings.AcVersion);
+        }
+
+        int aliasWarnings;
+
+        /// <summary>Versions that have a file, newest first; selects <paramref name="select"/> when it's there, else the newest</summary>
+        void FillVersions(int? select)
+        {
+            filling = true;
+            versionBox.BeginUpdate();
+            versionBox.Items.Clear();
+            foreach (var g in imports.GroupBy(i => i.VersionNo).OrderByDescending(g => g.Key))
+            {
+                versionBox.Items.Add(new VersionItem(g.Key, $"{VersionName(g.Key)}（{string.Join("・", g.Select(i => i.Side).OrderByDescending(s => s))}）"));
+            }
+            versionBox.EndUpdate();
+            var items = versionBox.Items.Cast<VersionItem>().ToList();
+            versionBox.SelectedItem = items.FirstOrDefault(i => i.No == select) ?? items.FirstOrDefault();
+            filling = false;
+            ShowVersion();
+        }
+
+        void ShowVersion()
+        {
+            var ver = SelectedVersion;
+            btnDelete.Enabled = ver != null;
+            var files = imports.Where(i => i.VersionNo == ver).ToList();
+            importInfo.Text = ver == null
                 ? "AC のスコア CSV はまだ取り込まれていません（KONAMI のサイトの「スコアデータのダウンロード」の SP・DP の CSV）"
-                : string.Join("　", imports.Select(i => $"{i.Side}: {i.Version}（{i.Songs:N0}曲・最終プレー {i.NewestPlay ?? "-"}・取り込み {i.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm}）"))
-                  + (resolver.Warnings.Count > 0 ? $"　別名ファイルの警告 {resolver.Warnings.Count} 件（曲の照合を確認...）" : "");
-            sp.Reload(db);
-            dp.Reload(db);
+                : string.Join("　", files.Select(i => $"{i.Side}: {i.Songs:N0}曲・最終プレー {i.NewestPlay ?? "-"}・取り込み {i.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm}"));
+            if (aliasWarnings > 0) { importInfo.Text += $"　別名ファイルの警告 {aliasWarnings} 件（曲の照合を確認...）"; }
+            foreach (var v in new[] { sp, dp })
+            {
+                v.SetVersion(db, ver, ver == null ? null : VersionName(ver.Value), files.Any(i => i.Side == v.PlaySide));
+            }
+        }
+
+        bool CanImport()
+        {
+            if (db == null) { return false; }
+            if (db.CountCharts() > 0) { return true; }
+            MessageBox.Show(FindForm(), "先に Reflux に接続して INFINITAS の曲データを取得してください（曲名で照合するため）。", "AC のスコア CSV",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
         }
 
         void Import()
         {
-            if (db == null) { return; }
-            if (db.CountCharts() == 0)
-            {
-                MessageBox.Show(FindForm(), "先に Reflux に接続して INFINITAS の曲データを取得してください（曲名で照合するため）。", "AC のスコア CSV",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
+            if (!CanImport()) { return; }
             using var dialog = new OpenFileDialog
             {
                 Title = "AC のスコア CSV（SP・DP を両方選べます）",
@@ -81,9 +147,7 @@ namespace Reflux.ScoreManager
                 Multiselect = true,
             };
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return; }
-            var resolver = Resolver();
-            var done = new List<string>();
-            var warnings = new List<string>();
+            var files = new List<(string path, string side)>();
             foreach (var path in dialog.FileNames)
             {
                 var side = AcScoreCsv.SideFromFileName(path);
@@ -94,25 +158,104 @@ namespace Reflux.ScoreManager
                     if (answer == DialogResult.Cancel) { continue; }
                     side = answer == DialogResult.Yes ? "SP" : "DP";
                 }
-                try
+                files.Add((path, side));
+            }
+            ImportFiles(files);
+        }
+
+        void ImportFolder()
+        {
+            if (!CanImport()) { return; }
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "AC のスコア CSV のあるフォルダ（サブフォルダの …_sp_score.csv・…_dp_score.csv もすべて取り込みます）",
+                UseDescriptionForTitle = true,
+            };
+            if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return; }
+            List<(string, string)> files;
+            try
+            {
+                /* Only the site's file names (…_sp_score.csv), not other CSVs kept in the same folders */
+                files = Directory.EnumerateFiles(dialog.SelectedPath, "*_score.csv", SearchOption.AllDirectories)
+                    .Select(p => (p, AcScoreCsv.SideFromFileName(p))).Where(f => f.Item2 != null).OrderBy(f => f.p, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show(FindForm(), $"フォルダを読めませんでした: {e.Message}", "AC のスコア CSV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (files.Count == 0)
+            {
+                MessageBox.Show(FindForm(), "…_sp_score.csv・…_dp_score.csv が見つかりませんでした。", "AC のスコア CSV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            ImportFiles(files);
+        }
+
+        /// <summary>Read every file first; when several files are of the same version and side, the one with the newest play wins</summary>
+        void ImportFiles(List<(string path, string side)> paths)
+        {
+            if (paths.Count == 0) { return; }
+            var warnings = new List<string>();
+            var read = new List<AcScoreFile>();
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                foreach (var (path, side) in paths)
                 {
-                    var file = AcScoreCsv.Read(path, side);
-                    db.SaveAcScores(file, resolver);
-                    done.Add($"{side}: {Path.GetFileName(path)}（{file.Version}、{file.Songs.Count:N0}曲・{file.Songs.Sum(s => s.Charts.Count):N0}譜面）");
-                    warnings.AddRange(file.Warnings.Select(w => $"{Path.GetFileName(path)} {w}"));
+                    try
+                    {
+                        var file = AcScoreCsv.Read(path, side);
+                        warnings.AddRange(file.Warnings.Select(w => $"{path} {w}"));
+                        if (file.VersionNo == null) { warnings.Add($"{path}: AC のバージョンが分からないので取り込みません（{file.Version}）"); continue; }
+                        read.Add(file);
+                    }
+                    catch (Exception e)
+                    {
+                        warnings.Add($"{path}: 読めませんでした（{e.Message}）");
+                    }
                 }
-                catch (Exception e)
+                var resolver = Resolver();
+                var done = new List<AcScoreFile>();
+                foreach (var g in read.GroupBy(f => (f.VersionNo, f.Side)))
                 {
-                    warnings.Add($"{Path.GetFileName(path)}: 読めませんでした（{e.Message}）");
+                    var file = g.OrderByDescending(f => f.NewestPlay ?? DateTime.MinValue).First();
+                    foreach (var skipped in g.Where(f => f != file))
+                    {
+                        warnings.Add($"{skipped.Path}: {VersionName(g.Key.VersionNo.Value)} {g.Key.Side} の CSV が2つあるので、最終プレーの新しい {file.Path} を取り込みました");
+                    }
+                    db.SaveAcScores(file, resolver);
+                    done.Add(file);
+                }
+                var versions = done.Select(f => f.VersionNo.Value).Distinct().ToList();
+                imports = db.GetAcImports();
+                aliasWarnings = resolver.Warnings.Count;
+                /* One version imported: show it. Several: keep the current one (or the newest) */
+                FillVersions(versions.Count == 1 ? versions[0] : SelectedVersion);
+                if (versions.Count == 1) { settings.AcVersion = versions[0]; try { settings.Save(); } catch { /* shown next time */ } }
+                if (done.Count > 0)
+                {
+                    Status?.Invoke("AC のスコア CSV を取り込みました: " + string.Join(" / ", done.OrderByDescending(f => f.VersionNo).ThenByDescending(f => f.Side)
+                        .Select(f => $"{VersionName(f.VersionNo.Value)} {f.Side}（{f.Songs.Count:N0}曲・{f.Songs.Sum(s => s.Charts.Count):N0}譜面）")));
                 }
             }
-            Reload(db);
-            if (done.Count > 0) { Status?.Invoke("AC のスコア CSV を取り込みました: " + string.Join(" / ", done)); }
+            finally { Cursor = Cursors.Default; }
             if (warnings.Count > 0)
             {
                 MessageBox.Show(FindForm(), string.Join("\n", warnings.Take(30)) + (warnings.Count > 30 ? $"\n…ほか {warnings.Count - 30} 件" : ""),
                     "AC のスコア CSV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+
+        void DeleteVersion()
+        {
+            if (db == null || SelectedVersion is not int ver) { return; }
+            if (MessageBox.Show(FindForm(), $"{VersionName(ver)} の AC のスコア（SP・DP）を削除しますか？\n（CSV を取り込み直せば元に戻ります）", "AC のスコア CSV",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
+            db.DeleteAcVersion(ver);
+            imports = db.GetAcImports();
+            FillVersions(null);
+            Status?.Invoke($"{VersionName(ver)} の AC のスコアを削除しました");
         }
 
         void ShowMatches()
@@ -135,9 +278,11 @@ namespace Reflux.ScoreManager
 
         public IEnumerable<(string, string)> ExportInfo()
         {
-            foreach (var i in db?.GetAcImports() ?? new List<AcImportInfo>())
+            var ver = SelectedVersion;
+            yield return ("比べた AC のバージョン", ver == null ? "（取り込みなし）" : VersionName(ver.Value));
+            foreach (var i in imports.Where(i => i.VersionNo == ver))
             {
-                yield return ($"AC {i.Side} の CSV", $"{i.FileName}（{i.Version}、最終プレー {i.NewestPlay ?? "-"}、取り込み {i.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm}）");
+                yield return ($"AC {i.Side} の CSV", $"{i.FileName}（最終プレー {i.NewestPlay ?? "-"}、取り込み {i.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm}）");
             }
             yield return ("照合", settings.AcNormalizeTitles ? "曲名・別名の完全一致と、機械的な正規化" : "曲名・別名の完全一致のみ");
             yield return ("INF の未解禁・非表示", $"SP: {(sp.IncludeHidden ? "含める" : "除く")} / DP: {(dp.IncludeHidden ? "含める" : "除く")}");
@@ -160,8 +305,13 @@ namespace Reflux.ScoreManager
         readonly Label folderSummary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
         ScoreDatabase db;
         bool firstLoad = true;
+        /// <summary>Arcade version shown, null when none; the side may have no file of that version (imported)</summary>
+        int? acVer;
+        string acVerName;
+        bool imported;
 
         public bool IncludeHidden => chkHidden.Checked;
+        bool HasData => db != null && acVer != null && imported;
 
         record Preset(string Name, Func<string, string, string> Sql);
 
@@ -189,8 +339,8 @@ namespace Reflux.ScoreManager
             preset.Items.AddRange(Presets);
             preset.DisplayMember = nameof(Preset.Name);
             preset.SelectedIndex = 0;
-            preset.SelectedIndexChanged += (_, _) => { if (db != null) { RebuildTree(); } };
-            chkHidden.CheckedChanged += (_, _) => { if (db != null) { Reload(db); } };
+            preset.SelectedIndexChanged += (_, _) => RebuildTree();
+            chkHidden.CheckedChanged += (_, _) => Reload();
             tree.AfterSelect += (_, _) => ShowSelectedFolder();
             list.IncludeHidden = cross.IncludeHidden = () => chkHidden.Checked;
             cross.CellOpened += (title, rows) =>
@@ -226,7 +376,7 @@ namespace Reflux.ScoreManager
                 Dock = DockStyle.Bottom, Height = 36, ForeColor = SystemColors.GrayText, Padding = new Padding(4, 2, 4, 2),
                 Text = "フォルダの件数は絞り込みのとおりに数えます（Lv・シリーズは INF の値。AC だけの譜面は AC の値）。クリアマークのフォルダは INF のクリアマークです。" +
                        "INF の PERFECT は FULLCOMBO と同じに比べます（AC の CSV に PERFECT は無い）。\n" +
-                       "AC の EX スコアが空欄の譜面は、今作でプレーしていない譜面（ランプだけが前作から引き継がれている）です。ランプ対照表のセルをダブルクリック（Enter）で譜面一覧。",
+                       "AC の EX スコアが空欄の譜面は、そのバージョンでプレーしていない譜面（ランプだけが前作から引き継がれている）です。ランプ対照表のセルをダブルクリック（Enter）で譜面一覧。",
             };
 
             Controls.Add(split);
@@ -235,23 +385,48 @@ namespace Reflux.ScoreManager
             Controls.Add(note);
         }
 
-        public void Reload(ScoreDatabase database)
+        /// <summary>Show one arcade version (null: none imported); <paramref name="hasFile"/> = this side has a file of that version</summary>
+        public void SetVersion(ScoreDatabase database, int? ver, string name, bool hasFile)
         {
             db = database;
-            var all = db.GetAcCharts(PlaySide, null, "");
-            sideSummary.Text = $"{PlaySide} 全体　" + AcCounts.Of(all, chkHidden.Checked).Text;
+            acVer = ver;
+            acVerName = name;
+            imported = hasFile;
+            Reload();
+        }
+
+        void Reload()
+        {
+            if (!HasData)
+            {
+                sideSummary.Text = acVer == null
+                    ? "AC のスコア CSV を取り込むと、ここに INF と AC の比較が出ます"
+                    : $"{acVerName} の {PlaySide} の CSV は取り込まれていません";
+                RebuildTree();
+                return;
+            }
+            var all = db.GetAcCharts(PlaySide, acVer.Value, null, "");
+            sideSummary.Text = $"{PlaySide} 全体（INF と AC {acVerName}）　" + AcCounts.Of(all, chkHidden.Checked).Text;
             RebuildTree();
         }
 
         void RebuildTree()
         {
+            if (!HasData)
+            {
+                tree.Nodes.Clear();
+                list.SetRows(new List<AcChartRow>());
+                cross.SetRows(new List<AcChartRow>());
+                folderSummary.Text = "";
+                return;
+            }
             var selectedKey = tree.SelectedNode?.Name;
             var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            int total = db.GetAcCharts(PlaySide, null, Filter).Count;
+            int total = db.GetAcCharts(PlaySide, acVer.Value, null, Filter).Count;
             tree.Nodes.Add(new TreeNode($"全譜面 ({total})") { Name = "all" });
-            foreach (var g in db.GetAcFolderTree(PlaySide, Filter))
+            foreach (var g in db.GetAcFolderTree(PlaySide, acVer.Value, Filter))
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
                 foreach (var f in g.Folders)
@@ -288,7 +463,7 @@ namespace Reflux.ScoreManager
 
         void ShowSelectedFolder()
         {
-            if (db == null) { return; }
+            if (!HasData) { return; }
             var selected = SelectedFolder();
             if (selected == null)
             {
@@ -298,8 +473,8 @@ namespace Reflux.ScoreManager
                 return;
             }
             var (condition, title) = selected.Value;
-            var shown = db.GetAcCharts(PlaySide, condition, Filter);
-            var folderAll = db.GetAcCharts(PlaySide, condition, "");
+            var shown = db.GetAcCharts(PlaySide, acVer.Value, condition, Filter);
+            var folderAll = db.GetAcCharts(PlaySide, acVer.Value, condition, "");
             list.SetRows(shown);
             cross.SetRows(shown);
             var name = (preset.SelectedItem as Preset)?.Name ?? "";
@@ -307,11 +482,13 @@ namespace Reflux.ScoreManager
         }
 
         /// <summary>Every chart of the side (whatever folder or filter is selected), for Excel</summary>
-        public ExcelSheet ExportList(string name) => list.ExportSheet(name, db == null ? new List<AcChartRow>() : db.GetAcCharts(PlaySide, null, Presets[0].Sql(InfCond, AcCond)));
+        public ExcelSheet ExportList(string name) => list.ExportSheet(name, AllRows());
+
+        List<AcChartRow> AllRows() => HasData ? db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond)) : new List<AcChartRow>();
 
         public ExcelSheet ExportCross(string name)
         {
-            var rows = db == null ? new List<AcChartRow>() : db.GetAcCharts(PlaySide, null, Presets[0].Sql(InfCond, AcCond));
+            var rows = AllRows();
             return AcCrossTable.Sheet(name, rows, chkHidden.Checked);
         }
     }
@@ -372,6 +549,7 @@ namespace Reflux.ScoreManager
             MusicAliasResolver.ByAlias => "別名",
             MusicAliasResolver.ByUserAlias => "別名（ユーザー）",
             MusicAliasResolver.ByNormalized => "機械的な正規化",
+            ScoreDatabase.AcDuplicate => "重複（INF の同じ曲に別の AC の曲名）",
             _ => "",
         };
 
