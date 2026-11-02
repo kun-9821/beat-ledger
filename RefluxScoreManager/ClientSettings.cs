@@ -11,6 +11,11 @@ namespace Reflux.ScoreManager
         public int Port { get; set; } = 8790;
         public string ApiKey { get; set; } = "";
         public int PollIntervalMs { get; set; } = 2000;
+        /// <summary>
+        /// Arcade score CSV: also match titles after mechanical normalization (full-width characters, wave dash ...).
+        /// Off by default: titles are matched exactly by the INFINITAS title or music-alias.tsv only
+        /// </summary>
+        public bool AcNormalizeTitles { get; set; }
 
         static string FilePath => AppPaths.Data("client.json");
         static readonly JsonSerializerOptions Options = new() { WriteIndented = true };

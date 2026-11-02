@@ -61,9 +61,26 @@ namespace Reflux.ScoreManager
         static void SelectAll(ListView list)
         {
             list.BeginUpdate();
-            try { foreach (ListViewItem item in list.Items) { item.Selected = true; } }
+            try
+            {
+                if (list.VirtualMode)
+                {
+                    /* A virtual list can't enumerate its items */
+                    for (int i = 0; i < list.VirtualListSize; i++) { list.SelectedIndices.Add(i); }
+                }
+                else
+                {
+                    foreach (ListViewItem item in list.Items) { item.Selected = true; }
+                }
+            }
             finally { list.EndUpdate(); }
         }
+
+        /// <summary>Selected items in the order shown (virtual lists make them on request)</summary>
+        static IEnumerable<ListViewItem> SelectedInOrder(ListView list) =>
+            list.VirtualMode
+                ? list.SelectedIndices.Cast<int>().OrderBy(i => i).Select(i => list.Items[i])
+                : list.Items.Cast<ListViewItem>().Where(item => item.Selected);
 
         /// <summary>A cell value safe inside TSV (tabs and line breaks become spaces)</summary>
         static string Cell(string s) => (s ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Replace('\t', ' ');
@@ -81,9 +98,8 @@ namespace Reflux.ScoreManager
             var columns = list.Columns.Cast<ColumnHeader>().Where(c => c.Width > 0).OrderBy(c => c.DisplayIndex).ToList();
             var sb = new StringBuilder();
             if (header) { sb.Append(string.Join("\t", columns.Select(c => Cell(c.Text)))).Append("\r\n"); }
-            foreach (ListViewItem item in list.Items)
+            foreach (var item in SelectedInOrder(list))
             {
-                if (!item.Selected) { continue; }
                 sb.Append(string.Join("\t", columns.Select(c => Cell(c.Index < item.SubItems.Count ? item.SubItems[c.Index].Text : "")))).Append("\r\n");
             }
             if (sb.Length > 0 && (!header || list.SelectedIndices.Count > 0)) { SetText(sb.ToString()); }

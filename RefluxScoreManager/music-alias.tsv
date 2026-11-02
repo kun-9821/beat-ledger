@@ -1,0 +1,48 @@
+# Reflux INFINITAS Score Manager - music alias definitions
+# Columns (tab separated): song_id <TAB> alias <TAB> memo
+#   song_id : INFINITAS internal music ID (5 digits)
+#   alias   : another title for the song, exactly as written in the source (e.g. the KONAMI score CSV)
+#   memo    : ignored by the program (the INFINITAS title, for people reading this file)
+# Titles are compared exactly (no normalization), unless the client option for mechanical matching is on.
+# Lines starting with # and empty lines are ignored. UTF-8, LF.
+# Generated 2026-10-31 from MusicMaster.xlsx and the KONAMI score CSV of Sparkle Shower.
+song_id	alias	memo
+06029	19，November	19,November
+09042	LOVE SHINE	LOVE♡SHINE
+09045	Sweet Sweet Magic	Sweet Sweet♡Magic
+09048	e-motion 2003  -romantic extra-	e-motion 2003 -romantic extra-
+11026	ピアノ協奏曲第１番”蠍火”	ピアノ協奏曲第1番"蠍火"
+11051	Raspberry Heart(English version)	Raspberry♡Heart(English version)
+12025	100％ minimoo-G	100% minimoo-G
+13047	Double Loving Heart	Double♡♡Loving Heart
+14014	Blind Justice ～Torn souls， Hurt Faiths ～	Blind Justice ～Torn souls, Hurt Faiths ～
+15061	Ubertreffen	Übertreffen
+17015	Raison d'etre～交差する宿命～	Raison d'être～交差する宿命～
+19064	fffff	ƒƒƒƒƒ
+20007	キャトられ恋はモ～モク	キャトられ♥恋はモ～モク
+20027	Praludium	Präludium
+20040	Light and Cyber…	Light and Cyber･･･
+21002	旋律のドグマ～Miserables～	旋律のドグマ～Misérables～
+21030	超!!遠距離らぶメ～ル	超!!遠距離らぶ♡メ～ル
+21060	ATHER	ÆTHER
+22009	表裏一体！？怪盗いいんちょの悩み	表裏一体！？怪盗いいんちょの悩み♥
+23004	ギョギョっと人魚 爆婚ブライダル	ギョギョっと人魚♨爆婚ブライダル
+24008	!Viva!	¡Viva!
+24023	火影	焱影
+25033	Amor De Verao	Amor De Verão
+26017	BLOSSOM	BLO§OM
+26029	Macho Monky	Mächö Mönky
+26101	Geirskogul	Geirskögul
+27004	Dans la nuit de l'eternite	Dans la nuit de l'éternité
+28017	Parvati	Pārvatī
+28050	POLKAMANIA	POLꞰAMAИIA
+28084	Ignis†Irae	Ignis†Iræ
+29040	Get set， Go! feat.Kanae Asaba	Get set, Go! feat.Kanae Asaba
+30007	VOID	VØID
+30089	Ou Legends	Ōu Legends
+30096	RINNE	RINИE
+31075	ACT0	ACTØ
+32014	最強頂戴girl	最強頂戴girl♡
+32039	FERMI PARADOX	FERMI♡PARADOX
+32049	オッドラヴィ	オッド♡ラヴィ
+32075	Raspberry Potion (feat.あれたん & ぎゃるのしん☆)	Raspberry Potion (feat.あれたん♡ & ぎゃるのしん☆)
