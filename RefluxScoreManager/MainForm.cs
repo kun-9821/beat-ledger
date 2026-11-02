@@ -107,17 +107,13 @@ namespace Reflux.ScoreManager
 
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
             mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView)));
-            mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats)));
-            mainTabs.TabPages.Add(WithExport(SidePage("ライバル比較", spCompare, dpCompare)));
-            var historyTabs = new TabControl { Dock = DockStyle.Fill };
-            var allPlaysPage = new TabPage("全履歴");
-            allPlaysPage.Controls.Add(history);
             var pbPage = new TabPage("自己ベスト更新");
             pbPage.Controls.Add(pbHistory);
-            historyTabs.TabPages.Add(allPlaysPage);
-            historyTabs.TabPages.Add(pbPage);
+            mainTabs.TabPages.Add(WithExport(pbPage));
+            mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats)));
+            mainTabs.TabPages.Add(WithExport(SidePage("ライバル比較", spCompare, dpCompare)));
             var historyPage = new TabPage("プレー履歴");
-            historyPage.Controls.Add(historyTabs);
+            historyPage.Controls.Add(history);
             mainTabs.TabPages.Add(WithExport(historyPage));
             mastersView = new MastersView(() => api);
             mastersView.SetDatabase(db);
@@ -146,7 +142,7 @@ namespace Reflux.ScoreManager
         }
 
         #region Excel export
-        static readonly string[] ExportTabs = { "曲スコア一覧", "統計", "ライバル比較", "プレー履歴", "マスター" };
+        static readonly string[] ExportTabs = { "曲スコア一覧", "自己ベスト更新", "統計", "ライバル比較", "プレー履歴", "マスター" };
 
         /// <summary>Adds the "export this tab" bar at the top of a main tab page</summary>
         TabPage WithExport(TabPage page)
@@ -162,7 +158,8 @@ namespace Reflux.ScoreManager
                 {
                     "曲スコア一覧" or "ライバル比較" => "SP・DP を1シートずつ、全譜面（フォルダの選択に関係なく）。表の一部だけなら、選択して Ctrl+C / Ctrl+Shift+C",
                     "統計" => "SP・DP の4つの表を、今の表示（プレイヤー・分母・縦横・選択中のフォルダ）のまま",
-                    "プレー履歴" => "全プレイヤー・全期間のプレーと自己ベスト更新（絞り込みに関係なく）",
+                    "プレー履歴" => "全プレイヤー・全期間のプレー（絞り込みに関係なく）",
+                    "自己ベスト更新" => "全プレイヤー・全期間の、ランプ・スコア・ミスの更新すべて（初記録を含む。絞り込みに関係なく）",
                     _ => "すべての表を1シートずつ",
                 },
             });
@@ -203,6 +200,9 @@ namespace Reflux.ScoreManager
                 case "プレー履歴":
                     book.Info.Add(("対象", "全プレイヤー・全期間"));
                     book.Sheets.Add(history.ExportSheet("全プレー"));
+                    break;
+                case "自己ベスト更新":
+                    book.Info.Add(("対象", "全プレイヤー・全期間（初記録を含む）"));
                     book.Sheets.Add(pbHistory.ExportSheet("自己ベスト更新"));
                     break;
                 case "マスター":
