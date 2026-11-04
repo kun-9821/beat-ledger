@@ -298,7 +298,7 @@ CREATE TABLE IF NOT EXISTS play (
     gauge         TEXT,
     assist        TEXT,
     range         TEXT,
-    source        TEXT,
+    source        TEXT,              -- reflux (recorded by the core), sessionTsv (imported session TSV), screenshot (made from an old result screenshot)
     prev_lamp       TEXT,              -- the game's best just before the play (core 2026-10-31 and later), null when unknown
     prev_ex_score   INTEGER,
     prev_miss_count INTEGER,
