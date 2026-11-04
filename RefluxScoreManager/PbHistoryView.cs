@@ -30,8 +30,8 @@ namespace Reflux.ScoreManager
 
         /// <summary>Lamp codes from worst to best</summary>
         /// DAN (段位Gクリア) is this tab's own: a play with the DAN gauge survived to the end. The game keeps no lamp for it (the result
-        /// shows NO PLAY), so it isn't a clear lamp anywhere else (no DJ POINT either); here it ranks between FAILED and ASSIST CLEAR (user's choice)
-        static readonly string[] LampOrder = { "NP", "F", "DAN", "AC", "EC", "NC", "HC", "EX", "FC", "PFC" };
+        /// shows NO PLAY), so it isn't a clear lamp anywhere else (no DJ POINT either); here it ranks between ASSIST CLEAR and EASY CLEAR (user's choice: an assist clear can be the easier one)
+        static readonly string[] LampOrder = { "NP", "F", "AC", "DAN", "EC", "NC", "HC", "EX", "FC", "PFC" };
         /// <summary>PFC ranks as FC: INFINITAS keeps a PERFECT as FULLCOMBO, so the game's best stays FC after one</summary>
         static int LampRank(string lamp) => Math.Min(Math.Max(0, Array.IndexOf(LampOrder, lamp)), Array.IndexOf(LampOrder, "FC"));
         static string LampName(string lamp) => lamp == "DAN" ? "段位Gクリア" : lamp != null && Names.LampToClearMark.TryGetValue(lamp, out var n) ? n : lamp ?? "";
