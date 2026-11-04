@@ -22,7 +22,7 @@ namespace Reflux.ScoreManager
         public static string KeyOf(PlayRow r) => $"{r.Time.ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}_{r.SongId}_{r.Difficulty}";
 
         static string LocalFile(string key) =>
-            new[] { ".png", ".jpg" }.Select(e => Path.Combine(Folder, key + e)).FirstOrDefault(File.Exists);
+            new[] { ".png", ".jpg", ".jpeg" }.Select(e => Path.Combine(Folder, key + e)).FirstOrDefault(File.Exists);
 
         public static bool Has(PlayRow r)
         {
