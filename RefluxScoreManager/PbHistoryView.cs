@@ -18,6 +18,8 @@ namespace Reflux.ScoreManager
             public bool First;
             public bool Lamp, Ex, Miss;
             public string PrevLamp;
+            /// <summary>The play's lamp as shown here: the play's own, or DAN for a DAN gauge play survived to the end</summary>
+            public string NewLamp;
             public int? PrevEx, PrevMiss;
             /// <summary>What the play was compared with: ゲーム / 基準 / 履歴 (empty for a first record)</summary>
             public string Basis = "";
@@ -27,15 +29,25 @@ namespace Reflux.ScoreManager
             Func<PbUpdate, Color?> Back = null);
 
         /// <summary>Lamp codes from worst to best</summary>
-        static readonly string[] LampOrder = { "NP", "F", "AC", "EC", "NC", "HC", "EX", "FC", "PFC" };
+        /// DAN (段位Gクリア) is this tab's own: a play with the DAN gauge survived to the end. The game keeps no lamp for it (the result
+        /// shows NO PLAY), so it isn't a clear lamp anywhere else (no DJ POINT either); here it ranks between FAILED and ASSIST CLEAR (user's choice)
+        static readonly string[] LampOrder = { "NP", "F", "DAN", "AC", "EC", "NC", "HC", "EX", "FC", "PFC" };
         /// <summary>PFC ranks as FC: INFINITAS keeps a PERFECT as FULLCOMBO, so the game's best stays FC after one</summary>
-        static int LampRank(string lamp) => Math.Min(Math.Max(0, Array.IndexOf(LampOrder, lamp)), 7);
-        static string LampName(string lamp) => lamp != null && Names.LampToClearMark.TryGetValue(lamp, out var n) ? n : lamp ?? "";
+        static int LampRank(string lamp) => Math.Min(Math.Max(0, Array.IndexOf(LampOrder, lamp)), Array.IndexOf(LampOrder, "FC"));
+        static string LampName(string lamp) => lamp == "DAN" ? "段位Gクリア" : lamp != null && Names.LampToClearMark.TryGetValue(lamp, out var n) ? n : lamp ?? "";
+
+        /// <summary>
+        /// The lamp of a play for this tab: NO PLAY (or no lamp) with a score and a miss count is a DAN gauge play survived to the end
+        /// (a DAN gauge play that ran out of gauge has no miss count, like any play ended prematurely)
+        /// </summary>
+        static string PlayLamp(PlayRow p) =>
+            (p.Lamp == null || p.Lamp == "NP") && !p.PrematureEnd && (p.ExScore ?? 0) > 0 && p.MissCount.HasValue ? "DAN" : p.Lamp;
 
         /// <summary>Background of a raised lamp, by the new lamp</summary>
         static readonly Dictionary<string, Color> LampColors = new()
         {
             ["F"] = Color.FromArgb(0xE0, 0xE0, 0xE0),
+            ["DAN"] = Color.FromArgb(0xF2, 0xD9, 0xC4),
             ["AC"] = Color.FromArgb(0xE4, 0xD7, 0xFA),
             ["EC"] = Color.FromArgb(0xCD, 0xF0, 0xC0),
             ["NC"] = Color.FromArgb(0xC9, 0xDF, 0xFF),
@@ -49,7 +61,7 @@ namespace Reflux.ScoreManager
 
         static string N(int? v) => v?.ToString() ?? "-";
 
-        static string LampText(PbUpdate u) => u.Lamp && !u.First ? $"{LampName(u.PrevLamp)} → {LampName(u.Play.Lamp)}" : LampName(u.Play.Lamp);
+        static string LampText(PbUpdate u) => u.Lamp && !u.First ? $"{LampName(u.PrevLamp)} → {LampName(u.NewLamp)}" : LampName(u.NewLamp);
 
         static string ExText(PbUpdate u) => u.Ex && !u.First
             ? $"{N(u.PrevEx)} → {N(u.Play.ExScore)}（+{u.Play.ExScore - (u.PrevEx ?? 0)}）"
@@ -75,8 +87,8 @@ namespace Reflux.ScoreManager
             new("曲名", 230, HorizontalAlignment.Left, u => u.Play.Title, u => u.Play.Title),
             new("譜面", 50, HorizontalAlignment.Left, u => u.Play.Difficulty, u => u.Play.Difficulty),
             new("Lv", 35, HorizontalAlignment.Right, u => u.Play.Level?.ToString() ?? "", u => u.Play.Level ?? -1),
-            new("クリアランプ", 230, HorizontalAlignment.Left, LampText, u => LampRank(u.Play.Lamp),
-                u => u.Lamp && LampColors.TryGetValue(u.Play.Lamp ?? "", out var c) ? c : null),
+            new("クリアランプ", 230, HorizontalAlignment.Left, LampText, u => LampRank(u.NewLamp),
+                u => u.Lamp && LampColors.TryGetValue(u.NewLamp ?? "", out var c) ? c : null),
             new("DJ LEVEL", 70, HorizontalAlignment.Left, u => u.Play.Grade, u => Array.IndexOf(Names.DjLevels, u.Play.Grade)),
             new("EXスコア", 140, HorizontalAlignment.Right, ExText, u => u.Play.ExScore ?? -1, u => u.Ex ? ExColor : null),
             new("ミス", 110, HorizontalAlignment.Right, MissText, u => u.Play.MissCount ?? int.MaxValue, u => u.Miss ? MissColor : null),
@@ -192,17 +204,21 @@ namespace Reflux.ScoreManager
         {
             var best = new Dictionary<(string, string, string), (string lamp, int? ex, int? miss)>();
             var baselined = new HashSet<(string, string, string)>();
+            /* Charts with a DAN gauge clear: the game's best (prev_*) never has it, so it is kept here */
+            var danCleared = new HashSet<(string, string, string)>();
             var result = new List<PbUpdate>();
             foreach (var p in plays.OrderBy(p => p.Time))
             {
                 if (p.PrematureEnd) { continue; }
                 var key = (p.InfinitasId, p.SongId, p.Difficulty);
+                var lamp = PlayLamp(p);
                 bool known = best.TryGetValue(key, out var b);
                 string basis = "履歴";
                 if (p.PrevLamp != null)
                 {
                     /* The game's own best just before the play: includes plays before the history and plays Reflux missed */
                     b = (p.PrevLamp, p.PrevExScore, p.PrevMissCount);
+                    if (danCleared.Contains(key) && LampRank(b.lamp) < LampRank("DAN")) { b.lamp = "DAN"; }
                     known = true;
                     basis = "ゲーム";
                     baselined.Add(key);
@@ -220,7 +236,7 @@ namespace Reflux.ScoreManager
                 PbUpdate u;
                 if (!known)
                 {
-                    u = new PbUpdate { First = true, Lamp = LampRank(p.Lamp) > 0, Ex = (p.ExScore ?? 0) > 0, Miss = p.MissCount.HasValue };
+                    u = new PbUpdate { First = true, Lamp = LampRank(lamp) > 0, Ex = (p.ExScore ?? 0) > 0, Miss = p.MissCount.HasValue };
                     b = ("NP", null, null);
                     basis = "";
                 }
@@ -228,7 +244,7 @@ namespace Reflux.ScoreManager
                 {
                     u = new PbUpdate
                     {
-                        Lamp = LampRank(p.Lamp) > LampRank(b.lamp),
+                        Lamp = LampRank(lamp) > LampRank(b.lamp),
                         Ex = p.ExScore.HasValue && p.ExScore > (b.ex ?? 0),
                         Miss = p.MissCount.HasValue && (!b.miss.HasValue || p.MissCount < b.miss),
                         /* Compared with NO PLAY (never played before, per the game or the baseline): the chart's first play */
@@ -240,12 +256,14 @@ namespace Reflux.ScoreManager
                     u.Play = p;
                     u.Local = p.Time.ToLocalTime();
                     u.PrevLamp = b.lamp;
+                    u.NewLamp = lamp;
                     u.PrevEx = b.ex;
                     u.PrevMiss = b.miss;
                     u.Basis = basis;
                     result.Add(u);
                 }
-                best[key] = (u.Lamp ? p.Lamp : b.lamp, u.Ex ? p.ExScore : b.ex, u.Miss ? p.MissCount : b.miss);
+                if (u.Lamp && lamp == "DAN") { danCleared.Add(key); }
+                best[key] = (u.Lamp ? lamp : b.lamp, u.Ex ? p.ExScore : b.ex, u.Miss ? p.MissCount : b.miss);
             }
             return result;
         }
