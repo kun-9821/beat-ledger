@@ -251,12 +251,15 @@ namespace Reflux.ScoreManager
             return list.ToArray();
         }
 
-        /// <summary>Folders of the song title initial, as on song select (the game sorts by the romanized title, title2)</summary>
+        /// <summary>
+        /// Folders of the song title initial, as on song select. The game picks the folder by the first letter of the official title
+        /// (疾風迅雷 is in OTHERS although its romanized title is LIGHTNING SPEED, checked 2026-11-04); title2 is presumably the sort key within the folder
+        /// </summary>
         public static readonly (string name, string condition)[] InitialFolders = BuildInitialFolders();
 
         static (string, string)[] BuildInitialFolders()
         {
-            const string c = "upper(substr(COALESCE(NULLIF(title2, ''), title), 1, 1))";
+            const string c = "upper(substr(title, 1, 1))";
             return new[]
             {
                 ("A-D", $"{c} BETWEEN 'A' AND 'D'"), ("E-H", $"{c} BETWEEN 'E' AND 'H'"), ("I-L", $"{c} BETWEEN 'I' AND 'L'"),

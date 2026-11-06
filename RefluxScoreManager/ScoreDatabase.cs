@@ -231,6 +231,11 @@ CREATE TABLE IF NOT EXISTS ac_score (
             conn.Open();
             Exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
             Migrate();
+            using (var tx = conn.BeginTransaction())
+            {
+                AddInitialFolders(tx);
+                tx.Commit();
+            }
             CreateViews();
         }
 
@@ -463,9 +468,11 @@ CREATE TABLE IF NOT EXISTS folder (
 ON CONFLICT (group_id) DO UPDATE SET sort_order = excluded.sort_order;", tx);
         }
 
-        /// <summary>Title initial folders (A-D .. other), as on song select</summary>
+        /// <summary>Title initial folders (A-D .. other), as on song select. Run on every start: folders whose condition changed are replaced</summary>
         void AddInitialFolders(SqliteTransaction tx)
         {
+            var keep = string.Join(", ", Names.InitialFolders.Select(f => "'" + f.condition.Replace("'", "''") + "'"));
+            Exec($"DELETE FROM folder WHERE group_id = {GroupInitial} AND condition NOT IN ({keep})", tx);
             for (int i = 0; i < Names.InitialFolders.Length; i++)
             {
                 AddFolder(tx, GroupInitial, Names.InitialFolders[i].name, i, Names.InitialFolders[i].condition);
