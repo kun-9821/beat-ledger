@@ -44,6 +44,8 @@ namespace Reflux.ScoreManager
         public int Folder { get; set; }
         public string UnlockType { get; set; }
         public string Label { get; set; }
+        /// <summary>Song pack item ID ("I1800001"..), null when the song isn't sold in a pack or the core is older</summary>
+        public string PackItemId { get; set; }
         /// <summary>False: not in the game's unlock data, not shown on song select. Null from older cores</summary>
         public bool? Listed { get; set; }
     }
@@ -220,6 +222,48 @@ namespace Reflux.ScoreManager
             (28, "28 BISTROVER"), (29, "29 CastHour"), (30, "30 RESIDENT"), (31, "31 EPOLIS"),
             (32, "32 Pinky Crush"), (33, "33 Sparkle Shower"), (80, "INFINITAS"),
         };
+
+        /// <summary>
+        /// Song packs in the order of the game's pack folders (folder table No 50..95): item ID of the unlock data (music_pack_item_id),
+        /// folder name as shown on song select, and the folder image (so_pack_*). Checked against the real game (2026101400, 2026-11-04):
+        /// music packs vol.1..30, startup selections vol.1..3, then the collaboration packs (ot1..13 are their release order,
+        /// the game lists them by series). An item ID missing here gets a folder named after the ID at the end.
+        /// </summary>
+        public static readonly (string itemId, string name, string image)[] Packs = BuildPacks();
+
+        static (string, string, string)[] BuildPacks()
+        {
+            var list = new List<(string, string, string)>();
+            int[] music = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 20, 23, 24, 26, 27, 28, 30, 31, 32, 35, 37, 38, 40, 42, 45 };
+            for (int i = 0; i < music.Length; i++) { list.Add(($"I18{music[i]:D5}", $"楽曲パック vol.{i + 1}", $"so_pack_mu{i + 1}")); }
+            int[] startup = { 14, 17, 19 };
+            for (int i = 0; i < startup.Length; i++) { list.Add(($"I18{startup[i]:D5}", $"スタートアップセレクション 楽曲パック vol.{i + 1}", $"so_pack_st{i + 1}")); }
+            (int item, int ot, string name)[] collab =
+            {
+                (15, 1, "pop'n music セレクション 楽曲パック vol.1"), (29, 5, "pop'n music セレクション 楽曲パック vol.2"),
+                (41, 10, "GITADORA セレクション 楽曲パック vol.1"), (21, 2, "jubeat セレクション 楽曲パック vol.1"),
+                (25, 4, "SOUND VOLTEX セレクション 楽曲パック vol.1"), (39, 9, "SOUND VOLTEX セレクション 楽曲パック vol.2"),
+                (46, 13, "DanceDanceRevolution セレクション 楽曲パック vol.1"), (36, 8, "ULTIMATE MOBILE セレクション 楽曲パック vol.1"),
+                (22, 3, "BPL セレクション 楽曲パック vol.1"), (33, 6, "BPL セレクション 楽曲パック vol.2"), (44, 12, "BPL セレクション 楽曲パック vol.3"),
+                (43, 11, "The 4th セレクション 楽曲パック vol.1"), (34, 7, "東方Project セレクション 楽曲パック vol.1"),
+            };
+            foreach (var c in collab) { list.Add(($"I18{c.item:D5}", c.name, $"so_pack_ot{c.ot}")); }
+            return list.ToArray();
+        }
+
+        /// <summary>Folders of the song title initial, as on song select (the game sorts by the romanized title, title2)</summary>
+        public static readonly (string name, string condition)[] InitialFolders = BuildInitialFolders();
+
+        static (string, string)[] BuildInitialFolders()
+        {
+            const string c = "upper(substr(COALESCE(NULLIF(title2, ''), title), 1, 1))";
+            return new[]
+            {
+                ("A-D", $"{c} BETWEEN 'A' AND 'D'"), ("E-H", $"{c} BETWEEN 'E' AND 'H'"), ("I-L", $"{c} BETWEEN 'I' AND 'L'"),
+                ("M-P", $"{c} BETWEEN 'M' AND 'P'"), ("Q-T", $"{c} BETWEEN 'Q' AND 'T'"), ("U-Z", $"{c} BETWEEN 'U' AND 'Z'"),
+                ("数字", $"{c} BETWEEN '0' AND '9'"), ("その他", $"NOT ({c} BETWEEN 'A' AND 'Z' OR {c} BETWEEN '0' AND '9')"),
+            };
+        }
 
         /// <summary>"C123456789012" → "C-1234-5678-9012" (as shown on the e-amusement site)</summary>
         public static string FormatInfinitasId(string id) =>

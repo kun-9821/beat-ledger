@@ -171,7 +171,7 @@ namespace Reflux.ScoreManager
     ///   chart        – per chart (notes, level, BPM). (song_id, difficulty) is the song⇔chart mapping
     ///   score        – per chart play data (clear lamp, DJ level, EX score, miss count, unlock state)
     ///   series       – series name per version folder number
-    ///   folder_group – folder categories (Lv / series / clear mark / DJ level)
+    ///   folder_group – folder categories (Lv / series / song pack / title initial / clear mark / DJ level)
     ///   folder       – folders; condition is an SQL expression evaluated against the v_chart view
     ///   clear_rate   – clear rate per chart among every player (server statistics read from game memory)
     ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart
@@ -179,8 +179,8 @@ namespace Reflux.ScoreManager
     /// </summary>
     public sealed class ScoreDatabase : IDisposable
     {
-        public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4;
-        const int SchemaVersion = 9;
+        public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
+        const int SchemaVersion = 10;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -363,6 +363,13 @@ INSERT INTO ac_score (ac_ver, side, ac_title, difficulty, level, ex_score, pgrea
     SELECT {ver}, side, ac_title, difficulty, level, ex_score, pgreat, great, miss_count, lamp, dj_level FROM ac_score_v8;
 DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
             }
+            if (version >= 1 && version < 10)
+            {
+                /* v10: song pack of each song (item ID from the core), song pack and title initial folders */
+                if (!HasColumn("song", "pack_item_id")) { Exec("DROP VIEW IF EXISTS v_ac_chart; ALTER TABLE song ADD COLUMN pack_item_id TEXT;", tx); }
+                AddFolderGroups(tx);
+                AddInitialFolders(tx);
+            }
             if (version >= 1)
             {
                 Exec($"PRAGMA user_version = {SchemaVersion}", tx);
@@ -380,7 +387,8 @@ CREATE TABLE IF NOT EXISTS song (
     unlock_type TEXT,
     label       TEXT,
     updated_at  TEXT NOT NULL,
-    listed      INTEGER                -- 0 = not in the game's unlock data (not shown on song select)
+    listed      INTEGER,               -- 0 = not in the game's unlock data (not shown on song select)
+    pack_item_id TEXT                  -- song pack (unlock data music_pack_item_id, I1800001..), null if not sold in a pack
 );
 CREATE TABLE IF NOT EXISTS chart (
     song_id     TEXT NOT NULL REFERENCES song(song_id),
@@ -430,8 +438,8 @@ CREATE TABLE IF NOT EXISTS folder (
     UNIQUE (group_id, condition)
 );", tx);
 
-            Exec($@"INSERT OR IGNORE INTO folder_group VALUES
-({GroupLevel}, 'Lv別', 1), ({GroupSeries}, 'シリーズ別', 2), ({GroupClearMark}, 'クリアマーク別', 3), ({GroupDjLevel}, 'DJ LEVEL別', 4);", tx);
+            AddFolderGroups(tx);
+            AddInitialFolders(tx);
 
             for (int lv = 1; lv <= 12; lv++)
             {
@@ -444,6 +452,24 @@ CREATE TABLE IF NOT EXISTS folder (
             }
             Exec($"PRAGMA user_version = {SchemaVersion}", tx);
             tx.Commit();
+        }
+
+        /// <summary>Folder groups in tree order (existing groups get the new order, their names are kept)</summary>
+        void AddFolderGroups(SqliteTransaction tx)
+        {
+            Exec($@"INSERT INTO folder_group (group_id, name, sort_order) VALUES
+({GroupLevel}, 'Lv別', 1), ({GroupSeries}, 'シリーズ別', 2), ({GroupPack}, '楽曲パック別', 3), ({GroupInitial}, '曲名の頭文字別', 4),
+({GroupClearMark}, 'クリアマーク別', 5), ({GroupDjLevel}, 'DJ LEVEL別', 6)
+ON CONFLICT (group_id) DO UPDATE SET sort_order = excluded.sort_order;", tx);
+        }
+
+        /// <summary>Title initial folders (A-D .. other), as on song select</summary>
+        void AddInitialFolders(SqliteTransaction tx)
+        {
+            for (int i = 0; i < Names.InitialFolders.Length; i++)
+            {
+                AddFolder(tx, GroupInitial, Names.InitialFolders[i].name, i, Names.InitialFolders[i].condition);
+            }
         }
 
         /// <summary>Clear mark and DJ LEVEL folders (sort order follows Names, existing folders are updated)</summary>
@@ -487,7 +513,7 @@ SELECT
     c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
     s.title, s.title2, s.artist, s.genre, s.series_no,
     COALESCE(se.name, 'Ver.' || s.series_no) AS series_name,
-    s.unlock_type, s.label,
+    s.unlock_type, s.label, s.pack_item_id,
     sc.unlocked, sc.lamp, sc.grade, sc.ex_score, sc.miss_count, sc.pgreat, sc.great, sc.bad, sc.poor,
     sc.clear_count, sc.play_count,
     CASE
@@ -535,7 +561,7 @@ SELECT
     c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
     s.title, s.title2, s.artist, s.genre, s.series_no,
     COALESCE(se.name, 'Ver.' || s.series_no) AS series_name,
-    s.unlock_type, s.label,
+    s.unlock_type, s.label, s.pack_item_id,
     1 AS unlocked, rs.lamp, g.grade, rs.ex_score,
     NULL AS miss_count, NULL AS pgreat, NULL AS great, NULL AS bad, NULL AS poor,
     NULL AS clear_count, NULL AS play_count,
@@ -635,7 +661,7 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
 DROP VIEW IF EXISTS v_ac_chart;
 CREATE VIEW v_ac_chart AS
 SELECT c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
-    c.title, c.title2, c.artist, c.genre, c.series_no, c.series_name, c.unlock_type, c.label,
+    c.title, c.title2, c.artist, c.genre, c.series_no, c.series_name, c.unlock_type, c.label, c.pack_item_id,
     c.unlocked, c.lamp, c.grade, c.ex_score, c.miss_count, c.pgreat, c.great, c.bad, c.poor, c.clear_count, c.play_count,
     c.clear_mark, c.dj_level, c.dj_point, c.clear_rate,
     1 AS in_inf,
@@ -656,7 +682,7 @@ LEFT JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title =
 UNION ALL
 SELECT a.song_id, x.difficulty, a.side, CASE substr(x.difficulty, 3, 1) {types} END, x.level, NULL, NULL, NULL, NULL,
     COALESCE(s.title, a.ac_title), s.title2, COALESCE(s.artist, a.artist), COALESCE(s.genre, a.genre),
-    COALESCE(s.series_no, a.series_no, -1), COALESCE(se.name, a.version), s.unlock_type, s.label,
+    COALESCE(s.series_no, a.series_no, -1), COALESCE(se.name, a.version), s.unlock_type, s.label, s.pack_item_id,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL,
     0, 0, 1,
@@ -678,17 +704,17 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         {
             var now = DateTime.UtcNow.ToString("o");
             using var tx = conn.BeginTransaction();
-            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at, listed)
-                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now, $listed)
+            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at, listed, pack_item_id)
+                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now, $listed, $pack)
                 ON CONFLICT (song_id) DO UPDATE SET title = excluded.title, title2 = excluded.title2, artist = excluded.artist,
                     genre = excluded.genre, series_no = excluded.series_no, unlock_type = excluded.unlock_type,
-                    label = excluded.label, updated_at = excluded.updated_at, listed = excluded.listed", tx))
+                    label = excluded.label, updated_at = excluded.updated_at, listed = excluded.listed, pack_item_id = excluded.pack_item_id", tx))
             {
                 foreach (var s in songs)
                 {
                     Bind(cmd, ("$id", s.Id), ("$t", s.Title ?? ""), ("$t2", s.Title2), ("$a", s.Artist), ("$g", s.Genre),
                         ("$s", s.Folder), ("$u", s.UnlockType), ("$l", s.Label), ("$now", now),
-                        ("$listed", s.Listed.HasValue ? (s.Listed.Value ? 1 : 0) : (object)null));
+                        ("$listed", s.Listed.HasValue ? (s.Listed.Value ? 1 : 0) : (object)null), ("$pack", s.PackItemId));
                     cmd.ExecuteNonQuery();
                 }
             }
@@ -717,6 +743,24 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             foreach (var (no, name) in seriesList)
             {
                 AddFolder(tx, GroupSeries, name, no, $"series_no = {no}");
+            }
+            /* Song pack folders: every pack in Names (game order), then packs the game has but Names doesn't know yet */
+            var packs = new List<string>();
+            using (var cmd = Command("SELECT DISTINCT pack_item_id FROM song WHERE pack_item_id IS NOT NULL ORDER BY pack_item_id", tx))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read()) { packs.Add(r.GetString(0)); }
+            }
+            if (packs.Count > 0)
+            {
+                for (int i = 0; i < Names.Packs.Length; i++)
+                {
+                    AddFolder(tx, GroupPack, Names.Packs[i].name, i, $"pack_item_id = '{Names.Packs[i].itemId}'");
+                }
+                foreach (var id in packs.Where(p => !Names.Packs.Any(k => k.itemId == p)))
+                {
+                    AddFolder(tx, GroupPack, "楽曲パック " + id, 1000 + packs.IndexOf(id), $"pack_item_id = '{id.Replace("'", "''")}'");
+                }
             }
             tx.Commit();
         }
@@ -1007,10 +1051,10 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 Key = "song", Name = "曲", Source = "client",
                 Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など。選曲画面の並び順用と推定）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル",
                 Columns = new[] { C("id", "ID", true), C("title", "曲名"), C("title2", "曲名（英字）"), C("artist", "アーティスト"), C("genre", "ジャンル"),
-                    C("seriesNo", "シリーズ番号", true), C("series", "登場作品"), C("unlock", "解禁種別"), C("label", "ラベル"), C("listed", "表示") }
+                    C("seriesNo", "シリーズ番号", true), C("series", "登場作品"), C("unlock", "解禁種別"), C("label", "ラベル"), C("pack", "楽曲パック"), C("listed", "表示") }
                     .Concat(diffs.Select(d => C(d, d, true))).ToList(),
                 LocalRows = Rows($@"SELECT s.song_id, s.title, s.title2, s.artist, s.genre, s.series_no, COALESCE(se.name, 'Ver.' || s.series_no), s.unlock_type,
-                        s.label, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels}
+                        s.label, s.pack_item_id, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels}
                     FROM song s LEFT JOIN series se ON se.series_no = s.series_no LEFT JOIN chart c ON c.song_id = s.song_id
                     GROUP BY s.song_id ORDER BY s.song_id"),
             };
@@ -1031,7 +1075,20 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 Columns = new List<MasterColumnDto> { C("id", "ID", true), C("name", "シリーズ名"), C("songs", "曲数", true) },
                 LocalRows = Rows(@"SELECT se.series_no, se.name, (SELECT COUNT(*) FROM song s WHERE s.series_no = se.series_no) FROM series se ORDER BY se.series_no"),
             };
-            return new List<MasterDto> { songs, charts, series };
+            var packNames = string.Join(" ", Names.Packs.Select((p, i) => $"SELECT {i + 1} AS no, '{p.itemId}' AS item, '{p.name.Replace("'", "''")}' AS name, '{p.image}' AS image UNION ALL"));
+            var packs = new MasterDto
+            {
+                Key = "pack", Name = "楽曲パック", Source = "client",
+                Note = "商品ID はゲームの解禁データの music_pack_item_id（パックで売っている曲だけにある）。No と名前は選曲画面の楽曲パックフォルダの並び（実機で確認）。ラベルは customtypes.txt（本家同梱、2026-03 以降のパックは無い）",
+                Columns = new List<MasterColumnDto> { C("no", "No", true), C("item", "商品ID"), C("name", "名前"), C("image", "フォルダの画像名"), C("songs", "曲数", true), C("labels", "ラベル") },
+                LocalRows = Rows($@"WITH n AS ({packNames} SELECT NULL, NULL, NULL, NULL WHERE 0),
+                    p AS (SELECT item FROM n UNION SELECT pack_item_id FROM song WHERE pack_item_id IS NOT NULL)
+                    SELECT n.no, p.item, COALESCE(n.name, '（名前なし）'), n.image,
+                        (SELECT COUNT(*) FROM song s WHERE s.pack_item_id = p.item),
+                        (SELECT group_concat(DISTINCT s.label) FROM song s WHERE s.pack_item_id = p.item AND s.label IS NOT NULL)
+                    FROM p LEFT JOIN n ON n.item = p.item ORDER BY n.no IS NULL, n.no, p.item"),
+            };
+            return new List<MasterDto> { songs, charts, series, packs };
         }
 
         public List<string> GetPlayers()
