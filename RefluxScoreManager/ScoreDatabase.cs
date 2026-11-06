@@ -600,6 +600,22 @@ WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
             CreateAcView();
         }
 
+        /// <summary>
+        /// Condition on v_chart: my result against one rival on the chart. Charts where either side is NO PLAY (or LOCKED / NOT DISPLAYED for me)
+        /// are never compared, like in the game. PERFECT counts as FULL COMBO (rival lamps have no PERFECT).
+        /// </summary>
+        /// <param name="score">false: clear lamp, true: EX score</param>
+        /// <param name="sign">1 win, -1 lose, 0 draw, null: compared at all (both played)</param>
+        public static string RivalOutcomeCondition(int rival, bool score, int? sign)
+        {
+            var mine = $"(CASE WHEN v_chart.clear_mark IN ('LOCKED', 'NOT DISPLAYED') THEN 0 ELSE {LampRank("v_chart.lamp")} END)";
+            var theirs = $"({LampRank("rs.lamp")})";
+            var (a, b) = score ? ("v_chart.ex_score", "rs.ex_score") : (mine, theirs);
+            var cmp = sign switch { null => "", > 0 => $" AND {a} > {b}", < 0 => $" AND {a} < {b}", _ => $" AND {a} = {b}" };
+            return $"{mine} > 0 AND EXISTS (SELECT 1 FROM rival_score rs WHERE rs.side = v_chart.play_side AND rs.idx = {rival}" +
+                   $" AND rs.song_id = v_chart.song_id AND rs.difficulty = v_chart.difficulty AND {theirs} > 0{cmp})";
+        }
+
         /// <summary>Lamp code → rank for comparing INFINITAS with the arcade (PERFECT counts as FULL COMBO: the arcade CSV has no PERFECT)</summary>
         static string LampRank(string column) =>
             $"CASE {column} WHEN 'F' THEN 1 WHEN 'AC' THEN 2 WHEN 'EC' THEN 3 WHEN 'NC' THEN 4 WHEN 'HC' THEN 5 WHEN 'EX' THEN 6 WHEN 'FC' THEN 7 WHEN 'PFC' THEN 7 ELSE 0 END";
@@ -788,9 +804,11 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         #endregion
 
         #region Queries
-        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null)
+        /// <param name="condition">Extra SQL expression on the view every counted chart must meet (e.g. a rival comparison filter), null for none</param>
+        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null)
         {
             var (from, filter) = Source(rival);
+            if (condition != null) { filter += $" AND ({condition})"; }
             return GetFolderTree(playSide, from, filter, rival);
         }
 

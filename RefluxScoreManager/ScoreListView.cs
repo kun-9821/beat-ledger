@@ -14,6 +14,11 @@ namespace Reflux.ScoreManager
         readonly ListView list;
         readonly Label summary;
         readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+        /* Compare mode: the rival the filter compares with, the filter, and the win / lose / draw table */
+        readonly ComboBox rivalBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+        readonly ComboBox outcomeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        readonly ListView standings;
+        Dictionary<int, (Tally clear, Tally score)> sideTally = new();
         ScoreDatabase db;
         int sortColumn = -1;
         bool sortDescending;
@@ -112,6 +117,121 @@ namespace Reflux.ScoreManager
 
         int? SelectedRival => !compare && player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
 
+        #region Win / lose against a rival (compare mode)
+        /// <summary>Filter of the compare mode: Score = null for no filter, else clear lamp (false) / EX score (true) with the outcome (Sign null: compared at all)</summary>
+        record Outcome(string Name, bool? Score, int? Sign)
+        {
+            public override string ToString() => Name;
+        }
+
+        static readonly Outcome[] Outcomes =
+        {
+            new("すべての譜面", null, null),
+            new("比較対象（両方プレー済み）", false, null),
+            new("クリア: 勝ち", false, 1),
+            new("クリア: 負け", false, -1),
+            new("クリア: 引き分け", false, 0),
+            new("スコア: 勝ち", true, 1),
+            new("スコア: 負け", true, -1),
+            new("スコア: 引き分け", true, 0),
+        };
+
+        /// <summary>Wins, losses and draws</summary>
+        readonly record struct Tally(int Win, int Lose, int Draw)
+        {
+            public Tally Add(int sign) => sign > 0 ? this with { Win = Win + 1 } : sign < 0 ? this with { Lose = Lose + 1 } : this with { Draw = Draw + 1 };
+            public string Text => $"{Win}勝 {Lose}敗 {Draw}分";
+        }
+
+        /// <summary>My lamp rank 0 (NO PLAY, LOCKED, NOT DISPLAYED) .. 7 (FULL COMBO, PERFECT), same as ScoreDatabase.LampRank</summary>
+        static int MyRank(ChartRow r)
+        {
+            int i = Array.IndexOf(Names.ClearMarks, r.ClearMark); /* NOT DISPLAYED, LOCKED, NO PLAY, FAILED .. PERFECT CLEAR */
+            return i < 3 ? 0 : Math.Min(i - 2, 7);
+        }
+
+        static int RivalRank(string lamp) => lamp switch
+        {
+            "F" => 1, "AC" => 2, "EC" => 3, "NC" => 4, "HC" => 5, "EX" => 6, "FC" => 7, "PFC" => 7, _ => 0,
+        };
+
+        /// <summary>Signs of my clear lamp and EX score against a rival (1 win, -1 lose, 0 draw), null when either side has not played</summary>
+        static (int clear, int score)? Versus(ChartRow r, int rival)
+        {
+            int mine = MyRank(r);
+            if (mine == 0 || r.Rivals == null || !r.Rivals.TryGetValue(rival, out var s)) { return null; }
+            int theirs = RivalRank(s.lamp);
+            if (theirs == 0) { return null; }
+            return (Math.Sign(mine - theirs), Math.Sign((r.ExScore ?? 0) - s.ex));
+        }
+
+        Dictionary<int, (Tally clear, Tally score)> Count(IEnumerable<ChartRow> rows)
+        {
+            var map = rivals.ToDictionary(rv => rv.Index, _ => (clear: new Tally(), score: new Tally()));
+            foreach (var r in rows)
+            {
+                foreach (var rv in rivals)
+                {
+                    if (Versus(r, rv.Index) is not var (c, sc)) { continue; }
+                    var t = map[rv.Index];
+                    map[rv.Index] = (t.clear.Add(c), t.score.Add(sc));
+                }
+            }
+            return map;
+        }
+
+        Outcome SelectedOutcome => outcomeBox.SelectedItem as Outcome ?? Outcomes[0];
+
+        /// <summary>SQL condition of the filter on v_chart, null for none</summary>
+        string OutcomeFilter =>
+            compare && rivalBox.SelectedItem is RivalInfo rv && SelectedOutcome.Score is bool score
+                ? ScoreDatabase.RivalOutcomeCondition(rv.Index, score, SelectedOutcome.Sign)
+                : null;
+
+        string OutcomeLabel => OutcomeFilter == null ? "" : $"{((RivalInfo)rivalBox.SelectedItem).DjName} と比べて {SelectedOutcome.Name}";
+
+        static string And(string a, string b) => a == null ? b : b == null ? a : $"({a}) AND ({b})";
+
+        void AttachRivals(List<ChartRow> rows)
+        {
+            var scores = db.GetRivalScores(playSide);
+            foreach (var r in rows) { r.Rivals = scores.GetValueOrDefault((r.SongId, r.Difficulty)); }
+        }
+
+        /// <summary>Win / lose table: every chart of the side, and the selected folder (both regardless of the filter)</summary>
+        void FillStandings(Dictionary<int, (Tally clear, Tally score)> folder)
+        {
+            standings.BeginUpdate();
+            standings.Items.Clear();
+            foreach (var rv in rivals)
+            {
+                var item = new ListViewItem(rv.DjName) { Tag = rv };
+                var all = sideTally.GetValueOrDefault(rv.Index);
+                item.SubItems.Add(all.clear.Text);
+                item.SubItems.Add(all.score.Text);
+                (Tally clear, Tally score)? f = folder != null && folder.TryGetValue(rv.Index, out var v) ? v : null;
+                item.SubItems.Add(f?.clear.Text ?? "");
+                item.SubItems.Add(f?.score.Text ?? "");
+                standings.Items.Add(item);
+                item.Selected = rivalBox.SelectedItem == rv;
+            }
+            standings.EndUpdate();
+            FitStandings();
+        }
+
+        void FitStandings()
+        {
+            int height = 110;
+            if (standings.IsHandleCreated && standings.Items.Count > 0)
+            {
+                /* Right after the handle is created the native control may not have the items yet */
+                try { height = standings.GetItemRect(standings.Items.Count - 1).Bottom + 6; }
+                catch (ArgumentException) { }
+            }
+            standings.Height = height;
+        }
+        #endregion
+
         public ScoreListView(string playSide, bool compare = false)
         {
             this.playSide = playSide;
@@ -141,6 +261,23 @@ namespace Reflux.ScoreManager
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             SetColumns(compare ? CompareColumns() : SelfColumns);
 
+            standings = new ListView
+            {
+                Dock = DockStyle.Top, View = View.Details, FullRowSelect = true, GridLines = true, HideSelection = false,
+                MultiSelect = false, HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            };
+            standings.Columns.Add("ライバル", 160);
+            standings.Columns.Add("全体: クリア", 140, HorizontalAlignment.Right);
+            standings.Columns.Add("全体: スコア", 140, HorizontalAlignment.Right);
+            standings.Columns.Add("フォルダ: クリア", 140, HorizontalAlignment.Right);
+            standings.Columns.Add("フォルダ: スコア", 140, HorizontalAlignment.Right);
+            standings.HandleCreated += (_, _) => standings.BeginInvoke(FitStandings);
+            standings.ItemSelectionChanged += (_, e) =>
+            {
+                if (e.IsSelected && e.Item.Tag is RivalInfo rv && rivalBox.SelectedItem != rv) { rivalBox.SelectedItem = rv; }
+            };
+            TableCopy.Attach(standings);
+
             summary = new Label { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
 
             var right = new Panel { Dock = DockStyle.Fill };
@@ -162,6 +299,26 @@ namespace Reflux.ScoreManager
                     Text = "自分と、この画面（SP/DP）のライバル全員の EX スコア・ランプを並べます。フォルダの件数・抽出は自分のデータで数えます。" +
                            "ライバルのランプはゲームの保存どおりで、PERFECT は FULLCOMBO（FC）になります。",
                 });
+                var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
+                bar.Controls.Add(new Label { Text = "比べる相手:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+                bar.Controls.Add(rivalBox);
+                bar.Controls.Add(new Label { Text = "絞り込み:", AutoSize = true, Padding = new Padding(8, 6, 0, 0) });
+                bar.Controls.Add(outcomeBox);
+                bar.Controls.Add(new Label
+                {
+                    AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText,
+                    Text = "フォルダの件数も絞り込みのとおりに数えます。勝敗は、どちらかが NO PLAY（自分の未解禁・非表示を含む）の譜面を数えません。PERFECT は FC と同じ。",
+                });
+                outcomeBox.Items.AddRange(Outcomes);
+                outcomeBox.SelectedIndex = 0;
+                outcomeBox.SelectedIndexChanged += (_, _) => { if (db != null) { RebuildTree(); } };
+                rivalBox.SelectedIndexChanged += (_, _) =>
+                {
+                    foreach (ListViewItem item in standings.Items) { item.Selected = item.Tag == rivalBox.SelectedItem; }
+                    if (db != null && SelectedOutcome.Score != null) { RebuildTree(); }
+                };
+                Controls.Add(standings);
+                Controls.Add(bar);
             }
             else
             {
@@ -204,7 +361,20 @@ namespace Reflux.ScoreManager
             rivals = newRivals;
             if (compare)
             {
-                if (rivalsChanged) { SetColumns(CompareColumns()); }
+                if (rivalsChanged)
+                {
+                    SetColumns(CompareColumns());
+                    var keep = (rivalBox.SelectedItem as RivalInfo)?.Index;
+                    rivalBox.BeginUpdate();
+                    rivalBox.Items.Clear();
+                    foreach (var r in rivals) { rivalBox.Items.Add(r); }
+                    rivalBox.EndUpdate();
+                    rivalBox.SelectedItem = rivals.FirstOrDefault(r => r.Index == keep) ?? rivals.FirstOrDefault();
+                }
+                var all = db.GetCharts(playSide, null);
+                AttachRivals(all);
+                sideTally = Count(all);
+                FillStandings(null);
             }
             else if (rivalsChanged)
             {
@@ -226,7 +396,7 @@ namespace Reflux.ScoreManager
 
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            foreach (var g in db.GetFolderTree(playSide, SelectedRival))
+            foreach (var g in db.GetFolderTree(playSide, SelectedRival, OutcomeFilter))
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}", Tag = null };
                 foreach (var f in g.Folders)
@@ -248,6 +418,7 @@ namespace Reflux.ScoreManager
             {
                 list.Items.Clear();
                 summary.Text = "左のフォルダを選択してください";
+                if (compare) { FillStandings(null); }
             }
         }
 
@@ -258,25 +429,34 @@ namespace Reflux.ScoreManager
             List<ChartRow> rows;
             string title;
             var rival = SelectedRival;
+            var filter = OutcomeFilter;
+            string folderCondition;
             if (node?.Tag is FolderInfo f)
             {
                 if (f.Count < 0) { list.Items.Clear(); summary.Text = $"条件式エラー: {f.Condition}"; return; }
-                rows = db.GetCharts(playSide, f.Condition, rival);
+                folderCondition = f.Condition;
                 title = $"{node.Parent.Text} / {f.Name}";
             }
             else if (node != null)
             {
-                rows = db.GetCharts(playSide, null, rival);
+                folderCondition = null;
                 title = $"{node.Text}（全譜面）";
             }
             else
             {
                 return;
             }
+            rows = db.GetCharts(playSide, And(folderCondition, filter), rival);
             if (compare)
             {
-                var scores = db.GetRivalScores(playSide);
-                foreach (var r in rows) { r.Rivals = scores.GetValueOrDefault((r.SongId, r.Difficulty)); }
+                AttachRivals(rows);
+                var folderAll = rows;
+                if (filter != null)
+                {
+                    folderAll = db.GetCharts(playSide, folderCondition);
+                    AttachRivals(folderAll);
+                }
+                FillStandings(Count(folderAll));
             }
 
             var scroll = list.TopItem?.Index ?? 0;
@@ -287,7 +467,7 @@ namespace Reflux.ScoreManager
             list.EndUpdate();
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.DjName}］" : "";
-            summary.Text = $"{who}{title}: {rows.Count} 譜面";
+            summary.Text = $"{who}{title}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "");
         }
 
         /// <summary>Who is shown (self or the selected rival), for the export information</summary>
@@ -298,11 +478,7 @@ namespace Reflux.ScoreManager
         {
             if (db == null) { return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>()); }
             var rows = db.GetCharts(playSide, null, SelectedRival);
-            if (compare)
-            {
-                var scores = db.GetRivalScores(playSide);
-                foreach (var r in rows) { r.Rivals = scores.GetValueOrDefault((r.SongId, r.Difficulty)); }
-            }
+            if (compare) { AttachRivals(rows); }
             return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right),
                 rows.Select(r => columns.Select(c => c.Text(r) ?? "").ToArray()));
         }
