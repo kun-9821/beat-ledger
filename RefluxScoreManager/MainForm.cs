@@ -39,7 +39,7 @@ namespace Reflux.ScoreManager
         readonly ScoreListView spCompare = new("SP", compare: true) { Dock = DockStyle.Fill };
         readonly ScoreListView dpCompare = new("DP", compare: true) { Dock = DockStyle.Fill };
         readonly PlayHistoryView history = new();
-        readonly PbHistoryView pbHistory = new();
+        PbHistoryView pbHistory; /* created with the settings when the tabs are built */
         AcCompareTab acCompare;
         MastersView mastersView;
         StatusDto lastStatus;
@@ -108,6 +108,7 @@ namespace Reflux.ScoreManager
 
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
             mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView)));
+            pbHistory = new PbHistoryView(settings);
             var pbPage = new TabPage("自己ベスト更新");
             pbPage.Controls.Add(pbHistory);
             mainTabs.TabPages.Add(WithExport(pbPage));

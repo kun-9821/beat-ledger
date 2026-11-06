@@ -30,8 +30,12 @@ namespace Reflux.ScoreManager
 
         /// <summary>Lamp codes from worst to best</summary>
         /// DAN (段位Gクリア) is this tab's own: a play with the DAN gauge survived to the end. The game keeps no lamp for it (the result
-        /// shows NO PLAY), so it isn't a clear lamp anywhere else (no DJ POINT either); here it ranks between ASSIST CLEAR and EASY CLEAR (user's choice: an assist clear can be the easier one)
-        static readonly string[] LampOrder = { "NP", "F", "AC", "DAN", "EC", "NC", "HC", "EX", "FC", "PFC" };
+        /// shows NO PLAY), so it isn't a clear lamp anywhere else (no DJ POINT either). It ranks between ASSIST CLEAR and EASY CLEAR
+        /// (an assist clear can be the easier one), or between FAILED and ASSIST CLEAR when the option is off (user's choice).
+        /// Static, as there is one instance of this view
+        static readonly string[] DanAboveAssistOrder = { "NP", "F", "AC", "DAN", "EC", "NC", "HC", "EX", "FC", "PFC" };
+        static readonly string[] DanBelowAssistOrder = { "NP", "F", "DAN", "AC", "EC", "NC", "HC", "EX", "FC", "PFC" };
+        static string[] LampOrder = DanAboveAssistOrder;
         /// <summary>PFC ranks as FC: INFINITAS keeps a PERFECT as FULLCOMBO, so the game's best stays FC after one</summary>
         static int LampRank(string lamp) => Math.Min(Math.Max(0, Array.IndexOf(LampOrder, lamp)), Array.IndexOf(LampOrder, "FC"));
         static string LampName(string lamp) => lamp == "DAN" ? "段位Gクリア" : lamp != null && Names.LampToClearMark.TryGetValue(lamp, out var n) ? n : lamp ?? "";
@@ -107,6 +111,7 @@ namespace Reflux.ScoreManager
         readonly CheckBox chkEx = new() { Text = "EXスコア", AutoSize = true, Checked = true, BackColor = ExColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkMiss = new() { Text = "ミスカウント", AutoSize = true, Checked = true, BackColor = MissColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkFirst = new() { Text = "初記録も含める", AutoSize = true, Checked = false, Padding = new Padding(12, 4, 0, 0) };
+        readonly CheckBox chkDanAssist = new() { Text = "ASSIST → 段位Gクリアも更新", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
         readonly Button btnBaseline = new() { Text = "基準を取り込む...", AutoSize = true, Margin = new Padding(16, 2, 3, 2) };
         readonly Label baselineInfo = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(2, 7, 0, 0) };
@@ -117,9 +122,11 @@ namespace Reflux.ScoreManager
         int sortColumn = 0;
         bool sortDescending = true;
 
-        public PbHistoryView()
+        public PbHistoryView(ClientSettings settings)
         {
             Dock = DockStyle.Fill;
+            chkDanAssist.Checked = settings.PbDanAboveAssist;
+            LampOrder = settings.PbDanAboveAssist ? DanAboveAssistOrder : DanBelowAssistOrder;
             boldFont = new Font(list.Font, FontStyle.Bold);
             foreach (var c in Columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
             list.ColumnClick += (_, e) =>
@@ -152,6 +159,18 @@ namespace Reflux.ScoreManager
             top.Controls.Add(chkEx);
             top.Controls.Add(chkMiss);
             top.Controls.Add(chkFirst);
+            top.Controls.Add(chkDanAssist);
+            new ToolTip().SetToolTip(chkDanAssist,
+                "段位Gクリア（段位ゲージで完走。ゲームのランプは NO PLAY のまま）の扱い。\n" +
+                "ON: ASSIST CLEAR と EASY CLEAR の間に置き、ASSIST CLEAR からの段位Gクリアも更新として出します。\n" +
+                "OFF: FAILED と ASSIST CLEAR の間に置き、FAILED からの段位Gクリアだけを更新として出します。");
+            chkDanAssist.CheckedChanged += (_, _) =>
+            {
+                settings.PbDanAboveAssist = chkDanAssist.Checked;
+                LampOrder = chkDanAssist.Checked ? DanAboveAssistOrder : DanBelowAssistOrder;
+                try { settings.Save(); } catch { /* the choice still applies until the client is closed */ }
+                Reload();
+            };
             top.Controls.Add(btnBaseline);
             top.Controls.Add(baselineInfo);
             btnBaseline.Click += (_, _) => ImportBaseline();

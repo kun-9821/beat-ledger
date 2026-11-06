@@ -18,6 +18,8 @@ namespace Reflux.ScoreManager
         public bool AcNormalizeTitles { get; set; }
         /// <summary>Arcade version (series number) shown on the AC比較 tab, null for the newest imported</summary>
         public int? AcVersion { get; set; }
+        /// <summary>自己ベスト更新: 段位Gクリア ranks above ASSIST CLEAR (an update from it), else between FAILED and ASSIST CLEAR</summary>
+        public bool PbDanAboveAssist { get; set; } = true;
 
         static string FilePath => AppPaths.Data("client.json");
         static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
