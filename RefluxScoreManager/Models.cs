@@ -46,6 +46,9 @@ namespace Reflux.ScoreManager
         public string Label { get; set; }
         /// <summary>Song pack item ID ("I1800001"..), null when the song isn't sold in a pack or the core is older</summary>
         public string PackItemId { get; set; }
+        /// <summary>Title / artist reading in katakana (the game's sort table), null when not read or the core is older</summary>
+        public string TitleReading { get; set; }
+        public string ArtistReading { get; set; }
         /// <summary>False: not in the game's unlock data, not shown on song select. Null from older cores</summary>
         public bool? Listed { get; set; }
     }

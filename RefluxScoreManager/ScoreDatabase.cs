@@ -180,7 +180,7 @@ namespace Reflux.ScoreManager
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 10;
+        const int SchemaVersion = 11;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -375,6 +375,11 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
                 AddFolderGroups(tx);
                 AddInitialFolders(tx);
             }
+            if (version >= 1 && version < 11 && !HasColumn("song", "title_reading"))
+            {
+                /* v11: readings of the title and artist (song select sort order) */
+                Exec("ALTER TABLE song ADD COLUMN title_reading TEXT; ALTER TABLE song ADD COLUMN artist_reading TEXT;", tx);
+            }
             if (version >= 1)
             {
                 Exec($"PRAGMA user_version = {SchemaVersion}", tx);
@@ -393,7 +398,9 @@ CREATE TABLE IF NOT EXISTS song (
     label       TEXT,
     updated_at  TEXT NOT NULL,
     listed      INTEGER,               -- 0 = not in the game's unlock data (not shown on song select)
-    pack_item_id TEXT                  -- song pack (unlock data music_pack_item_id, I1800001..), null if not sold in a pack
+    pack_item_id TEXT,                 -- song pack (unlock data music_pack_item_id, I1800001..), null if not sold in a pack
+    title_reading  TEXT,               -- title reading in katakana (the game sorts song select lists by it)
+    artist_reading TEXT                -- artist reading in katakana
 );
 CREATE TABLE IF NOT EXISTS chart (
     song_id     TEXT NOT NULL REFERENCES song(song_id),
@@ -711,17 +718,19 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         {
             var now = DateTime.UtcNow.ToString("o");
             using var tx = conn.BeginTransaction();
-            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at, listed, pack_item_id)
-                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now, $listed, $pack)
+            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at, listed, pack_item_id, title_reading, artist_reading)
+                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now, $listed, $pack, $tr, $ar)
                 ON CONFLICT (song_id) DO UPDATE SET title = excluded.title, title2 = excluded.title2, artist = excluded.artist,
                     genre = excluded.genre, series_no = excluded.series_no, unlock_type = excluded.unlock_type,
-                    label = excluded.label, updated_at = excluded.updated_at, listed = excluded.listed, pack_item_id = excluded.pack_item_id", tx))
+                    label = excluded.label, updated_at = excluded.updated_at, listed = excluded.listed, pack_item_id = excluded.pack_item_id,
+                    title_reading = COALESCE(excluded.title_reading, song.title_reading), artist_reading = COALESCE(excluded.artist_reading, song.artist_reading)", tx))
             {
                 foreach (var s in songs)
                 {
                     Bind(cmd, ("$id", s.Id), ("$t", s.Title ?? ""), ("$t2", s.Title2), ("$a", s.Artist), ("$g", s.Genre),
                         ("$s", s.Folder), ("$u", s.UnlockType), ("$l", s.Label), ("$now", now),
-                        ("$listed", s.Listed.HasValue ? (s.Listed.Value ? 1 : 0) : (object)null), ("$pack", s.PackItemId));
+                        ("$listed", s.Listed.HasValue ? (s.Listed.Value ? 1 : 0) : (object)null), ("$pack", s.PackItemId),
+                        ("$tr", s.TitleReading), ("$ar", s.ArtistReading));
                     cmd.ExecuteNonQuery();
                 }
             }
@@ -1056,11 +1065,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var songs = new MasterDto
             {
                 Key = "song", Name = "曲", Source = "client",
-                Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など。選曲画面の並び順用と推定）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル",
-                Columns = new[] { C("id", "ID", true), C("title", "曲名"), C("title2", "曲名（英字）"), C("artist", "アーティスト"), C("genre", "ジャンル"),
+                Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など）。読みはゲームの並び替え用の表（カタカナ。選曲画面のフォルダの中はこの順）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル",
+                Columns = new[] { C("id", "ID", true), C("title", "曲名"), C("titleReading", "曲名の読み"), C("title2", "曲名（英字）"), C("artist", "アーティスト"),
+                    C("artistReading", "アーティストの読み"), C("genre", "ジャンル"),
                     C("seriesNo", "シリーズ番号", true), C("series", "登場作品"), C("unlock", "解禁種別"), C("label", "ラベル"), C("pack", "楽曲パック"), C("listed", "表示") }
                     .Concat(diffs.Select(d => C(d, d, true))).ToList(),
-                LocalRows = Rows($@"SELECT s.song_id, s.title, s.title2, s.artist, s.genre, s.series_no, COALESCE(se.name, 'Ver.' || s.series_no), s.unlock_type,
+                LocalRows = Rows($@"SELECT s.song_id, s.title, s.title_reading, s.title2, s.artist, s.artist_reading, s.genre, s.series_no, COALESCE(se.name, 'Ver.' || s.series_no), s.unlock_type,
                         s.label, s.pack_item_id, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels}
                     FROM song s LEFT JOIN series se ON se.series_no = s.series_no LEFT JOIN chart c ON c.song_id = s.song_id
                     GROUP BY s.song_id ORDER BY s.song_id"),
