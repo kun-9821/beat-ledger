@@ -252,14 +252,26 @@ namespace Reflux.ScoreManager
         }
 
         /// <summary>
-        /// Folders of the song title initial, as on song select. The game picks the folder by the first letter of the official title
-        /// (疾風迅雷 is in OTHERS although its romanized title is LIGHTNING SPEED, checked 2026-11-04); title2 is presumably the sort key within the folder
+        /// Folders of the song title initial, as on song select. The game mostly goes by the first letter of the official title
+        /// (疾風迅雷 is in OTHERS although its romanized title is LIGHTNING SPEED, checked 2026-11-04); title2 is presumably the sort key within the folder.
+        /// No rule fits every song (ＵＬＴｉＭΛＴＥ is in U-Z, Ｘ↑Ｘ↓ and ＰＡＳＴＥＬＩＳＭ are in OTHERS) and no field for it was found in memory,
+        /// so songs the rule gets wrong are listed in InitialOverrides.
         /// </summary>
         public static readonly (string name, string condition)[] InitialFolders = BuildInitialFolders();
 
+        /// <summary>Song ID → the letter the game files the song under (a digit for 数字, '#' for その他), where the first letter of the title says otherwise</summary>
+        public static readonly (string songId, char initial)[] InitialOverrides =
+        {
+            ("11011", 'U'), /* ＵＬＴｉＭΛＴＥ (full-width), in U-Z on song select */
+        };
+
         static (string, string)[] BuildInitialFolders()
         {
-            const string c = "upper(substr(title, 1, 1))";
+            var c = "upper(substr(title, 1, 1))";
+            if (InitialOverrides.Length > 0)
+            {
+                c = "(CASE song_id " + string.Concat(InitialOverrides.Select(o => $"WHEN '{o.songId}' THEN '{o.initial}' ")) + $"ELSE {c} END)";
+            }
             return new[]
             {
                 ("A-D", $"{c} BETWEEN 'A' AND 'D'"), ("E-H", $"{c} BETWEEN 'E' AND 'H'"), ("I-L", $"{c} BETWEEN 'I' AND 'L'"),
