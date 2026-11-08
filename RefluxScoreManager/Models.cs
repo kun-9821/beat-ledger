@@ -257,7 +257,9 @@ namespace Reflux.ScoreManager
         /// No rule fits every song (ＵＬＴｉＭΛＴＥ is in U-Z, Ｘ↑Ｘ↓ and ＰＡＳＴＥＬＩＳＭ are in OTHERS) and no field for it was found in memory,
         /// so songs the rule gets wrong are listed in InitialOverrides.
         /// </summary>
-        public static readonly (string name, string condition)[] InitialFolders = BuildInitialFolders();
+        /// <remarks>Built from InitialOverrides: declared after it, static fields are initialized in declaration order</remarks>
+        public static (string name, string condition)[] InitialFolders => initialFolders ??= BuildInitialFolders();
+        static (string, string)[] initialFolders;
 
         /// <summary>Song ID → the letter the game files the song under (a digit for 数字, '#' for その他), where the first letter of the title says otherwise</summary>
         public static readonly (string songId, char initial)[] InitialOverrides =
