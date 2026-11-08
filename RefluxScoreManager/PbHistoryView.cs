@@ -228,7 +228,8 @@ namespace Reflux.ScoreManager
             var result = new List<PbUpdate>();
             foreach (var p in plays.OrderBy(p => p.Time))
             {
-                if (p.PrematureEnd) { continue; }
+                /* DOUBLE BATTLE / H-RANDOM: the game keeps no best for them, so they are not personal bests (play history only) */
+                if (p.PrematureEnd || p.Battle || p.Hran) { continue; }
                 var key = (p.InfinitasId, p.SongId, p.Difficulty);
                 var lamp = PlayLamp(p);
                 bool known = best.TryGetValue(key, out var b);

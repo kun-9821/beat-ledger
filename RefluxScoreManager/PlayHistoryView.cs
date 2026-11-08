@@ -15,7 +15,7 @@ namespace Reflux.ScoreManager
             new("日時", 140, HorizontalAlignment.Left, r => r.Time.ToLocalTime().ToString("yyyy/MM/dd HH:mm"), r => r.Time),
             new("画像", 40, HorizontalAlignment.Center, r => ScreenshotStore.Has(r) ? "○" : "", r => ScreenshotStore.Has(r)),
             new("曲名", 230, HorizontalAlignment.Left, r => r.Title, r => r.Title),
-            new("譜面", 50, HorizontalAlignment.Left, r => r.Difficulty, r => r.Difficulty),
+            new("譜面", 50, HorizontalAlignment.Left, r => r.DifficultyLabel, r => r.DifficultyLabel),
             new("Lv", 35, HorizontalAlignment.Right, r => N(r.Level), r => r.Level ?? -1),
             new("クリアランプ", 120, HorizontalAlignment.Left, r => r.LampName, r => Array.IndexOf(Names.ClearMarks, r.LampName)),
             new("DJ LEVEL", 70, HorizontalAlignment.Left, r => r.Grade, r => Array.IndexOf(Names.DjLevels, r.Grade)),
@@ -67,7 +67,7 @@ namespace Reflux.ScoreManager
 
             period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間" });
             period.SelectedIndex = fixedSong == null ? 1 : 3;
-            side.Items.AddRange(new object[] { "SP+DP", "SP", "DP" });
+            side.Items.AddRange(new object[] { "すべて", "SP", "DP", "DB" });
             side.SelectedIndex = 0;
 
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };

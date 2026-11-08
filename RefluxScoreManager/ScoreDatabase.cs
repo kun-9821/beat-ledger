@@ -139,6 +139,11 @@ namespace Reflux.ScoreManager
         public string PrevLamp { get; set; }
         public int? PrevExScore { get; set; }
         public int? PrevMissCount { get; set; }
+        /// <summary>DOUBLE BATTLE (Difficulty is the SP chart played on both sides) / H-RANDOM: the game keeps no best, not compared as a personal best</summary>
+        public bool Battle { get; set; }
+        public bool Hran { get; set; }
+        /// <summary>The chart as shown: DOUBLE BATTLE as DB + the difficulty letter (DBA)</summary>
+        public string DifficultyLabel => Battle && Difficulty?.Length == 3 ? "DB" + Difficulty[2] : Difficulty;
     }
 
     public class RivalInfo
@@ -180,7 +185,7 @@ namespace Reflux.ScoreManager
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 11;
+        const int SchemaVersion = 12;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -307,6 +312,8 @@ CREATE TABLE IF NOT EXISTS play (
     prev_lamp       TEXT,              -- the game's best just before the play (core 2026-10-31 and later), null when unknown
     prev_ex_score   INTEGER,
     prev_miss_count INTEGER,
+    battle          INTEGER,           -- 1 = DOUBLE BATTLE (difficulty is the SP chart played on both sides), not kept by the game
+    hran            INTEGER,           -- 1 = H-RANDOM, not kept by the game
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS score_baseline (
@@ -379,6 +386,11 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
             {
                 /* v11: readings of the title and artist (song select sort order) */
                 Exec("ALTER TABLE song ADD COLUMN title_reading TEXT; ALTER TABLE song ADD COLUMN artist_reading TEXT;", tx);
+            }
+            if (version >= 1 && version < 12 && !HasColumn("play", "battle"))
+            {
+                /* v12: DOUBLE BATTLE / H-RANDOM plays (the game keeps no best for them) */
+                Exec("ALTER TABLE play ADD COLUMN battle INTEGER; ALTER TABLE play ADD COLUMN hran INTEGER;", tx);
             }
             if (version >= 1)
             {
@@ -1022,9 +1034,9 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             using var tx = conn.BeginTransaction();
             using var cmd = Command(@"INSERT OR IGNORE INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
                     ex_score, miss_count, pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, play_type,
-                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count)
+                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran)
                 VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, $pg, $gr, $gd, $bd, $pr, $cb, $fast, $slow,
-                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss)", tx);
+                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran)", tx);
             foreach (var p in plays)
             {
                 if (p.Timestamp == null || p.Songid == null || p.Diff == null) { continue; }
@@ -1036,7 +1048,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ("$pr", I(p.Poor)), ("$cb", I(p.Combobreak)), ("$fast", I(p.Fast)), ("$slow", I(p.Slow)), ("$gauge_p", I(p.Gaugepercent)),
                     ("$pe", p.Prematureend == "true" ? 1 : 0), ("$pt", p.Playtype), ("$style", p.Style), ("$style2", p.Style2),
                     ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source),
-                    ("$plamp", p.PrevLamp), ("$pex", I(p.PrevExScore)), ("$pmiss", I(p.PrevMissCount)));
+                    ("$plamp", p.PrevLamp), ("$pex", I(p.PrevExScore)), ("$pmiss", I(p.PrevMissCount)),
+                    ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0));
                 added += cmd.ExecuteNonQuery();
             }
             tx.Commit();
@@ -1123,12 +1136,14 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var where = new List<string>();
             if (infinitasId != null) { where.Add("infinitas_id = $id"); }
             if (fromUtc.HasValue) { where.Add("played_at >= $from"); }
-            if (playSide != null) { where.Add("substr(difficulty, 1, 2) = $side"); }
+            if (playSide == "DB") { where.Add("battle = 1"); }
+            else if (playSide != null) { where.Add("substr(difficulty, 1, 2) = $side AND COALESCE(battle, 0) = 0"); }
             if (!string.IsNullOrWhiteSpace(titleLike)) { where.Add("title LIKE $title"); }
-            if (songId != null) { where.Add("song_id = $song AND difficulty = $diff"); }
+            /* A chart's history: DOUBLE BATTLE is a different chart from the SP one it is stored under */
+            if (songId != null) { where.Add("song_id = $song AND difficulty = $diff AND COALESCE(battle, 0) = 0"); }
             using var cmd = Command($@"SELECT infinitas_id, played_at, song_id, difficulty, title, level, lamp, grade, ex_score, miss_count,
                     pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range,
-                    prev_lamp, prev_ex_score, prev_miss_count
+                    prev_lamp, prev_ex_score, prev_miss_count, battle, hran
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
                 ("$title", $"%{titleLike}%"), ("$song", songId), ("$diff", difficulty));
@@ -1163,7 +1178,10 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     PrevLamp = r.IsDBNull(25) ? null : r.GetString(25),
                     PrevExScore = NullableInt(r, 26),
                     PrevMissCount = NullableInt(r, 27),
+                    Battle = !r.IsDBNull(28) && r.GetInt32(28) == 1,
+                    Hran = !r.IsDBNull(29) && r.GetInt32(29) == 1,
                 });
+                if (rows[^1].Battle) { rows[^1].Options = rows[^1].Options == "なし" ? "BATTLE" : "BATTLE / " + rows[^1].Options; }
             }
             return rows;
         }

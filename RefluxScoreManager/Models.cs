@@ -149,6 +149,10 @@ namespace Reflux.ScoreManager
         public string Gauge { get; set; }
         public string Assist { get; set; }
         public string Range { get; set; }
+        /// <summary>"true" for plays the game keeps no best for (DOUBLE BATTLE / H-RANDOM, core 2026-11-04 and later)</summary>
+        public string Unsaved { get; set; }
+        public string Battle { get; set; }
+        public string Hran { get; set; }
     }
 
     public class ScoreDto
