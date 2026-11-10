@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{title}}</title>
+<link rel="stylesheet" href="{{assets/app.css}}">
+</head>
+<body>
+<header class="head">
+  <h1 id="title">INFINITAS スコア</h1>
+  <div id="meta" class="meta"></div>
+</header>
+<nav class="tabs" id="tabs">
+  <button type="button" data-tab="scores">曲スコア一覧</button>
+  <button type="button" data-tab="pb">自己ベスト更新</button>
+  <button type="button" data-tab="stats">統計</button>
+</nav>
+
+<section id="tab-scores" class="tab" hidden>
+  <div class="filters">
+    <span class="seg" id="sl-side"><button type="button" data-v="SP">SP</button><button type="button" data-v="DP">DP</button></span>
+    <input id="sl-search" type="search" placeholder="曲名・アーティストで絞り込み">
+  </div>
+  <div class="body">
+    <nav id="sl-tree" class="tree" aria-label="フォルダ"></nav>
+    <section class="listwrap">
+      <table id="sl-list"><thead></thead><tbody></tbody></table>
+      <p id="sl-empty" class="empty" hidden></p>
+    </section>
+  </div>
+  <footer id="sl-summary" class="summary"></footer>
+</section>
+
+<section id="tab-pb" class="tab" hidden>
+  <div class="filters">
+    <label>種別 <select id="pb-side"><option value="">SP+DP</option><option>SP</option><option>DP</option></select></label>
+    <input id="pb-search" type="search" placeholder="曲名で絞り込み">
+    <span class="kinds">更新:
+      <label class="k-lamp"><input type="checkbox" id="pb-kLamp" checked> クリアランプ</label>
+      <label class="k-grade"><input type="checkbox" id="pb-kGrade" checked> DJレベル</label>
+      <label class="k-ex"><input type="checkbox" id="pb-kEx" checked> EXスコア</label>
+      <label class="k-miss"><input type="checkbox" id="pb-kMiss" checked> ミスカウント</label>
+    </span>
+    <label><input type="checkbox" id="pb-kFirst"> 初記録も含める</label>
+    <span id="pb-baseline" class="note"></span>
+  </div>
+  <div class="body">
+    <nav id="pb-tree" class="tree" aria-label="期間"></nav>
+    <section class="listwrap">
+      <table id="pb-list"><thead></thead><tbody></tbody></table>
+      <p id="pb-empty" class="empty" hidden>該当する更新はありません。</p>
+    </section>
+  </div>
+  <footer id="pb-summary" class="summary"></footer>
+</section>
+
+<section id="tab-stats" class="tab" hidden>
+  <div class="filters">
+    <span class="seg" id="st-side"><button type="button" data-v="SP">SP</button><button type="button" data-v="DP">DP</button></span>
+    <span class="seg" id="st-view">
+      <button type="button" data-v="overall">全体（譜面種別）</button><button type="button" data-v="level">Lv別</button><button type="button" data-v="series">シリーズ別</button><button type="button" data-v="folder">フォルダ×譜面種別</button>
+    </span>
+    <label><input type="checkbox" id="st-locked"> 割合の分母に未解禁の譜面を含める</label>
+    <label><input type="checkbox" id="st-transpose"> 縦横を入れ替える</label>
+  </div>
+  <div class="body">
+    <nav id="st-tree" class="tree" aria-label="フォルダ" hidden></nav>
+    <section class="listwrap">
+      <p id="st-caption" class="caption"></p>
+      <table id="st-table" class="stats"></table>
+    </section>
+  </div>
+  <footer class="summary">割合の「以上」は上位のマークを含む累計。数値をクリックすると対象の譜面一覧。
+    DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000。クリアランプ補正: EASY 5 / CLEAR 10 / HARD 20 / EXHARD 25 / FULLCOMBO・PERFECT 30、DJ LEVEL補正: A 10 / AA 15 / AAA 20。
+    曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。</footer>
+</section>
+
+<div id="lightbox" class="lightbox" hidden>
+  <div class="lb-bar">
+    <span id="lbCaption" class="lb-caption"></span>
+    <button id="lbPrev" type="button" title="前（←）">◀</button>
+    <button id="lbNext" type="button" title="次（→）">▶</button>
+    <button id="lbClose" type="button" title="閉じる（Esc）">✕</button>
+  </div>
+  <div class="lb-image"><img id="lbImg" alt=""></div>
+</div>
+<div id="dialog" class="dialog" hidden>
+  <div class="dlg-box">
+    <div class="dlg-bar"><span id="dlgTitle"></span><button id="dlgClose" type="button" title="閉じる（Esc）">✕</button></div>
+    <div class="dlg-body"><table id="dlgTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+</div>
+<noscript><p class="empty">表示には JavaScript が必要です。</p></noscript>
+<script src="{{data/meta.js}}"></script>
+<script src="{{data/charts.js}}"></script>
+<script src="{{data/scores.js}}"></script>
+<script src="{{data/pb.js}}"></script>
+<script src="{{assets/common.js}}"></script>
+<script src="{{assets/pb.js}}"></script>
+<script src="{{assets/scores.js}}"></script>
+<script src="{{assets/stats.js}}"></script>
+<script src="{{assets/app.js}}"></script>
+</body>
+</html>

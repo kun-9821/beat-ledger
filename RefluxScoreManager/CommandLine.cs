@@ -4,10 +4,12 @@ namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Runs without the window (for the task scheduler):
-    ///   RefluxScoreManager.exe --export-pb [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
-    /// Fetches the new plays and the list of screenshots from the core (client.json's connection), then writes the 自己ベスト更新
-    /// HTML (PbHtmlExport). Without the core it exports what the local database has. The messages go to the console when started
-    /// from one, and to export-pb.log in the data folder. Exit code: 0 done, 1 failed, 2 wrong arguments.
+    ///   RefluxScoreManager.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
+    ///   (--export-pb: the first name, the same)
+    /// Fetches what the core has newer than the database (songs and charts, scores, clear rates, plays, the list of screenshots;
+    /// client.json's connection), then writes the static site (HtmlExport). Without the core it exports what the local database has.
+    /// The messages go to the console when started from one, and to export-pb.log in the data folder.
+    /// Exit code: 0 done, 1 failed, 2 wrong arguments.
     /// </summary>
     public static class CommandLine
     {
@@ -15,8 +17,9 @@ namespace Reflux.ScoreManager
         static extern bool AttachConsole(int processId);
 
         const string Usage =
-            "使い方: RefluxScoreManager.exe --export-pb [出力先フォルダ] [オプション]\n" +
-            "  自己ベスト更新タブの内容（1人分）を静的な HTML として書き出します。\n" +
+            "使い方: RefluxScoreManager.exe --export-html [出力先フォルダ] [オプション]\n" +
+            "  曲スコア一覧・自己ベスト更新・統計（1人分。ライバルは含めない）を静的な HTML として書き出します。\n" +
+            "  --export-pb は以前の名前で、同じ動きです。\n" +
             "  出力先を省略すると、前回画面から書き出したフォルダ（client.json の PbHtmlExportDir）。\n" +
             "オプション:\n" +
             "  --player <INFINITAS ID>  書き出すプレイヤー（省略時はコアの今のプレイヤー、無ければ最後にプレーしたプレイヤー）\n" +
@@ -33,7 +36,7 @@ namespace Reflux.ScoreManager
             {
                 switch (args[i].ToLowerInvariant())
                 {
-                    case "--export-pb": export = true; break;
+                    case "--export-html" or "--export-pb": export = true; break;
                     case "--no-sync": noSync = true; break;
                     case "--refresh-images": refresh = true; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
@@ -55,7 +58,7 @@ namespace Reflux.ScoreManager
             }
             try
             {
-                return ExportPb(dir, player, noSync, refresh).GetAwaiter().GetResult();
+                return Export(dir, player, noSync, refresh).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
@@ -64,7 +67,7 @@ namespace Reflux.ScoreManager
             }
         }
 
-        static async Task<int> ExportPb(string dir, string player, bool noSync, bool refresh)
+        static async Task<int> Export(string dir, string player, bool noSync, bool refresh)
         {
             var settings = ClientSettings.Load();
             dir ??= settings.PbHtmlExportDir;
@@ -82,13 +85,7 @@ namespace Reflux.ScoreManager
             {
                 try
                 {
-                    var status = await api.GetStatusAsync();
-                    corePlayer = status.InfinitasId;
-                    var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
-                    db.SetSynced("plays", DateTime.UtcNow);
-                    ScreenshotStore.SetAvailable(await api.GetScreenshotsAsync());
-                    ScreenshotStore.Client = () => api;
-                    Log($"コア {api.BaseAddress} から新しいプレー {added} 件を取得しました");
+                    corePlayer = await Sync(api, db);
                 }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
                 {
@@ -108,16 +105,57 @@ namespace Reflux.ScoreManager
                 Log($"プレイヤー {Names.FormatInfinitasId(id)} のプレー履歴がありません（あるのは {string.Join(", ", db.GetPlayers().Select(Names.FormatInfinitasId))}）");
                 return 1;
             }
-            var r = await PbHtmlExport.RunAsync(db, id, settings, dir, refresh, Log);
+            var r = await HtmlExport.RunAsync(db, id, settings, dir, refresh, Log);
             Log(Describe(r, id));
             return 0;
+        }
+
+        /// <summary>
+        /// What the window's sync takes, once: the songs, scores and clear rates the core has read (none while INFINITAS was not read
+        /// since the core started), the new plays and the list of screenshots. Returns the core's player
+        /// </summary>
+        static async Task<string> Sync(ApiClient api, ScoreDatabase db)
+        {
+            var status = await api.GetStatusAsync();
+            var got = new List<string>();
+            if (status.SongsRevision > 0)
+            {
+                var songs = await api.GetSongsAsync();
+                db.SaveSongsAndCharts(songs, await api.GetChartsAsync());
+                db.SetSynced("songs", DateTime.UtcNow);
+                got.Add($"曲 {songs.Count}");
+            }
+            if (status.ScoresRevision > 0)
+            {
+                var scores = await api.GetScoresAsync();
+                db.SaveScores(scores);
+                db.SetSynced("scores", DateTime.UtcNow);
+                got.Add($"スコア {scores.Count}");
+            }
+            if (status.ClearRatesRevision > 0)
+            {
+                db.SaveClearRates(await api.GetClearRatesAsync());
+                db.SetSynced("clearRates", DateTime.UtcNow);
+            }
+            var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
+            db.SetSynced("plays", DateTime.UtcNow);
+            got.Add($"新しいプレー {added}");
+            try
+            {
+                ScreenshotStore.SetAvailable(await api.GetScreenshotsAsync());
+                ScreenshotStore.Client = () => api;
+            }
+            catch (HttpRequestException) { /* Core without screenshot support */ }
+            Log($"コア {api.BaseAddress} から取得しました: {string.Join("・", got)}" +
+                (status.ScoresRevision > 0 ? "" : "（コアがまだゲームのスコアを読んでいないため、スコアは手元の DB のまま）"));
+            return status.InfinitasId;
         }
 
         /// <summary>C-1234-5678-9012 or C123456789012 → C123456789012 (as stored)</summary>
         public static string NormalizeId(string id) => id.Replace("-", "").Trim().ToUpperInvariant();
 
-        public static string Describe(PbHtmlExport.Result r, string id) =>
-            $"{Names.FormatInfinitasId(id)} の自己ベスト更新 {r.Updates} 件を書き出しました: {r.IndexPath}\n" +
+        public static string Describe(HtmlExport.Result r, string id) =>
+            $"{Names.FormatInfinitasId(id)} の HTML を書き出しました（譜面 {r.Charts}・自己ベスト更新 {r.Updates} 件）: {r.IndexPath}\n" +
             $"  画像 {r.Images} 枚（新しく書いた {r.ImagesWritten}・消した {r.ImagesDeleted}" +
             (r.ImagesMissing > 0 ? $"・取得できなかった {r.ImagesMissing}" : "") + "）";
 

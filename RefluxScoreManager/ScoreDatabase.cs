@@ -1006,6 +1006,28 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         public int CountCharts() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM chart"));
 
+        /// <summary>
+        /// The charts (song id, difficulty) of each folder, both play sides, from one scan of v_chart (like CountFolders).
+        /// Folders with a broken condition (Count -1 from GetFolderTree) get none
+        /// </summary>
+        public Dictionary<int, List<(string song, string diff)>> GetFolderCharts(IReadOnlyList<FolderInfo> folders)
+        {
+            var result = folders.ToDictionary(f => f.FolderId, _ => new List<(string, string)>());
+            var ok = folders.Where(f => f.Count >= 0).ToList();
+            if (ok.Count == 0) { return result; }
+            var flags = string.Join(", ", ok.Select(f => $"CASE WHEN ({f.Condition}) THEN 1 ELSE 0 END"));
+            using var cmd = Command($"SELECT song_id, difficulty, {flags} FROM v_chart");
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                for (int i = 0; i < ok.Count; i++)
+                {
+                    if (r.GetInt32(2 + i) == 1) { result[ok[i].FolderId].Add((r.GetString(0), r.GetString(1))); }
+                }
+            }
+            return result;
+        }
+
         /// <summary>Remember when a kind of data was last fetched from the core</summary>
         public void SetSynced(string name, DateTime utc)
         {

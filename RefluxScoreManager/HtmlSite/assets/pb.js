@@ -1,25 +1,45 @@
-/* 自己ベスト更新 (static export of the client's tab). The data is window.PB_DATA from data.js */
+/* 自己ベスト更新 tab. The data is window.RSM_PB from data/pb.js (codes; the texts are made here as on the client's tab) */
 (function () {
   'use strict';
-  var D = window.PB_DATA || { meta: {}, updates: [] };
-  var rows = D.updates;
-  var $ = function (id) { return document.getElementById(id); };
+  var RSM = window.RSM, $ = RSM.$, esc = RSM.esc;
+  var P = window.RSM_PB || { updates: [], lampOrder: [], lampNames: {}, bases: [], options: [] };
   var WD = ['日', '月', '火', '水', '木', '金', '土'];
+  var GRADES = ['F', 'E', 'D', 'C', 'B', 'A', 'AA', 'AAA'];
+  var FC = P.lampOrder.indexOf('FC');
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
+  function N(v) { return v == null ? '-' : v; }
+  function lampName(code) { return code == null ? '' : P.lampNames[code] || code; }
+  function at(a, i) { return a[i] === undefined ? null : a[i]; }
 
-  rows.forEach(function (r, i) {
-    r.i = i;
+  /* [local time, chart, flags, lamp before, after, DJ LEVEL before, after, EX before, after, miss before, after, basis, options, image] */
+  var rows = P.updates.map(function (a, i) {
+    var c = typeof a[1] === 'number' ? RSM.charts[a[1]] : null;
+    var fb = c ? null : a[1];
+    var r = {
+      i: i, t: a[0], ti: c ? c.title : fb[0], df: c ? c.diff : fb[1], lv: c ? c.level : at(fb, 2), song: c ? c.songId : at(fb, 3),
+      f: a[2] & 1, lf: a[2] & 2, gf: a[2] & 4, ef: a[2] & 8, mf: a[2] & 16,
+      pl: at(a, 3), nl: at(a, 4), pg: at(a, 5), ng: at(a, 6), pex: at(a, 7), ex: at(a, 8), pm: at(a, 9), ms: at(a, 10),
+      bs: P.bases[at(a, 11) || 0] || '', op: P.options[at(a, 12)] || ''
+    };
+    r.img = at(a, 13) && r.song ? 'images/' + a[13] + '_' + r.song + '_' + r.df + '.jpg' : null;
+    r.lr = Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC);
+    r.gi = GRADES.indexOf(r.ng);
+    r.lt = r.lf && !r.f ? lampName(r.pl) + ' → ' + lampName(r.nl) : lampName(r.nl);
+    r.gt = r.gf && !r.f ? r.pg + ' → ' + r.ng : r.ng || '';
+    r.et = r.ef && !r.f ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : N(r.ex);
+    r.mt = r.mf && !r.f ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms) : N(r.ms);
+    var kinds = [];
+    if (r.lf) { kinds.push('ランプ'); }
+    if (r.gf) { kinds.push('DJレベル'); }
+    if (r.ef) { kinds.push('スコア'); }
+    if (r.mf) { kinds.push('ミス'); }
+    r.kd = (r.f ? '初記録: ' : '') + kinds.join('・');
     r.day = r.t.slice(0, 10);
     r.ym = r.t.slice(0, 7);
     r.y = r.t.slice(0, 4);
+    return r;
   });
 
-  /* Columns: header, class, cell html, sort key */
   var COLS = [
     { h: '時刻', key: function (r) { return r.t; }, html: function (r) { return esc(r.t.slice(11)); } },
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
@@ -43,18 +63,11 @@
   var state = { period: '', sort: 0, desc: true, open: {} };
   var shown = [];
 
-  /* Header */
-  var m = D.meta || {};
-  $('title').textContent = m.title || '自己ベスト更新';
-  var info = [];
-  if (m.player) { info.push(m.player); }
-  if (m.lastPlay) { info.push('最終プレー ' + m.lastPlay); }
-  info.push(m.baseline ? '基準: ' + m.baseline + ' 時点のスコア' : '基準なし（記録より前の自己ベストは不明）');
-  $('meta').textContent = info.join('　/　');
+  $('pb-baseline').textContent = P.baseline ? '基準: ' + P.baseline + ' 時点のスコア' : '基準なし（記録より前の自己ベストは不明）';
 
   function filtered() {
-    var side = $('side').value, text = $('search').value.trim().toLowerCase();
-    var kl = $('kLamp').checked, kg = $('kGrade').checked, ke = $('kEx').checked, km = $('kMiss').checked, kf = $('kFirst').checked;
+    var side = $('pb-side').value, text = $('pb-search').value.trim().toLowerCase();
+    var kl = $('pb-kLamp').checked, kg = $('pb-kGrade').checked, ke = $('pb-kEx').checked, km = $('pb-kMiss').checked, kf = $('pb-kFirst').checked;
     return rows.filter(function (r) {
       return (kf || !r.f)
         && ((kl && r.lf) || (kg && r.gf) || (ke && r.ef) || (km && r.mf))
@@ -85,7 +98,7 @@
     var h = '<ul><li><div class="node"><span class="tw leaf"></span>' + pick('', 'すべて', list.length) + '</div><ul>';
     order.forEach(function (y) {
       var open = !!state.open[y];
-      h += '<li><div class="node"><button type="button" class="tw" data-y="' + y + '" aria-expanded="' + open + '">' + (open ? '▼' : '▶') + '</button>'
+      h += '<li><div class="node"><button type="button" class="tw" data-y="' + y + '">' + (open ? '▼' : '▶') + '</button>'
         + pick(y, y + '年', years[y].n) + '</div>';
       if (open) {
         h += '<ul>';
@@ -96,14 +109,20 @@
       }
       h += '</li>';
     });
-    $('tree').innerHTML = h + '</ul></li></ul>';
+    $('pb-tree').innerHTML = h + '</ul></li></ul>';
   }
 
   function renderHead() {
-    $('list').tHead.innerHTML = '<tr>' + COLS.map(function (c, i) {
+    $('pb-list').tHead.innerHTML = '<tr>' + COLS.map(function (c, i) {
       var arrow = state.sort === i ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
       return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + '>' + c.h + arrow + '</th>';
     }).join('') + '</tr>';
+  }
+
+  function count(list, flag) {
+    var n = 0;
+    list.forEach(function (r) { if (r[flag]) { n++; } });
+    return n;
   }
 
   /* The updates of the selected period, grouped by day (newest first), sorted by the column within a day */
@@ -142,19 +161,13 @@
         }).join('') + '</tr>';
       });
     });
-    $('list').tBodies[0].innerHTML = h;
-    $('empty').hidden = rowsIn.length > 0;
+    $('pb-list').tBodies[0].innerHTML = h;
+    $('pb-empty').hidden = rowsIn.length > 0;
     var charts = {};
     rowsIn.forEach(function (r) { charts[r.ti + '\t' + r.df] = 1; });
-    $('summary').textContent = rowsIn.length + ' 件（' + Object.keys(charts).length + ' 譜面・' + dayOrder.length + ' 日）'
+    $('pb-summary').textContent = rowsIn.length + ' 件（' + Object.keys(charts).length + ' 譜面・' + dayOrder.length + ' 日）'
       + '　ランプ ' + count(rowsIn, 'lf') + '・DJレベル ' + count(rowsIn, 'gf') + '・スコア ' + count(rowsIn, 'ef') + '・ミス ' + count(rowsIn, 'mf')
       + '　比較元: ゲーム＝プレー直前のゲームの自己ベスト／基準＝取り込んだ基準のスコア／履歴＝それまでのプレー';
-  }
-
-  function count(list, flag) {
-    var n = 0;
-    list.forEach(function (r) { if (r[flag]) { n++; } });
-    return n;
   }
 
   function render() {
@@ -162,30 +175,21 @@
     renderTree(list);
     renderHead();
     renderList(list);
+    RSM.setHash(['pb', state.period]);
   }
 
-  /* The selected period is kept in the URL (#2026-11), so a month can be linked */
-  function readHash() {
-    var h = decodeURIComponent(location.hash.slice(1));
-    state.period = /^\d{4}(-\d{2})?$/.test(h) ? h : '';
-    if (state.period) { state.open[state.period.slice(0, 4)] = true; }
-  }
-
-  $('tree').addEventListener('click', function (e) {
+  $('pb-tree').addEventListener('click', function (e) {
     var t = e.target.closest('button');
     if (!t) { return; }
     if (t.dataset.y) {
       state.open[t.dataset.y] = !state.open[t.dataset.y];
       renderTree(filtered());
-      return;
-    }
-    if (t.dataset.p !== undefined) {
+    } else if (t.dataset.p !== undefined) {
       state.period = t.dataset.p;
-      history.replaceState(null, '', state.period ? '#' + state.period : location.pathname + location.search);
       render();
     }
   });
-  $('list').tHead.addEventListener('click', function (e) {
+  $('pb-list').tHead.addEventListener('click', function (e) {
     var th = e.target.closest('th');
     if (!th) { return; }
     var c = Number(th.dataset.c);
@@ -194,9 +198,8 @@
     renderHead();
     renderList(filtered());
   });
-  ['side', 'kLamp', 'kGrade', 'kEx', 'kMiss', 'kFirst'].forEach(function (id) { $(id).addEventListener('change', render); });
-  $('search').addEventListener('input', render);
-  window.addEventListener('hashchange', function () { readHash(); render(); });
+  ['pb-side', 'pb-kLamp', 'pb-kGrade', 'pb-kEx', 'pb-kMiss', 'pb-kFirst'].forEach(function (id) { $(id).addEventListener('change', render); });
+  $('pb-search').addEventListener('input', render);
 
   /* Result screen images: the shown rows that have one, in the order shown */
   var lb = { list: [], pos: 0 };
@@ -223,7 +226,7 @@
     $('lightbox').hidden = true;
     $('lbImg').removeAttribute('src');
   }
-  $('list').tBodies[0].addEventListener('click', function (e) {
+  $('pb-list').tBodies[0].addEventListener('click', function (e) {
     var b = e.target.closest('.shot');
     if (b) { openImage(Number(b.dataset.i)); }
   });
@@ -238,6 +241,16 @@
     else if (e.key === 'ArrowRight') { move(1); }
   });
 
-  readHash();
-  render();
+  /* #pb/2026-11 */
+  RSM.tabs.pb = {
+    show: function (args) {
+      /* No period in the address (the tab button): keep the one selected before */
+      var p = args[0] || '';
+      if (/^\d{4}(-\d{2})?$/.test(p)) {
+        state.period = p;
+        state.open[p.slice(0, 4)] = true;
+      }
+      render();
+    }
+  };
 })();

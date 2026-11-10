@@ -1,0 +1,380 @@
+using System.Drawing.Imaging;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Reflux.ScoreManager
+{
+    /// <summary>
+    /// Writes a static site of one player: the 曲スコア一覧, 自己ベスト更新 and 統計 tabs in one page (no rivals).
+    ///   index.html, assets\ (the page's css / js: embedded resources, HtmlSite\)
+    ///   data\charts.js  songs, charts and the folders that don't depend on the scores (Lv, series, pack, initial): changes with the game
+    ///   data\scores.js  my best of every chart and the clear mark / DJ LEVEL folders: changes after playing
+    ///   data\pb.js      the personal best updates
+    ///   images\         the result screenshots of those updates only (JPEG)
+    /// The data files are scripts, not JSON, so the page also works from file://. index.html loads every file with its content hash
+    /// (?v=...), so a browser keeps the unchanged ones cached. Nothing has the export time, so the files stay the same when nothing
+    /// changed (a commit of the folder is then empty); the data files have one chart / update per line for small diffs.
+    /// Images are written only when missing (an existing one is kept), and the ones no longer referenced are deleted. They are all
+    /// written again when the image settings (rival name masking, quality) changed, as recorded in site-export.json.
+    /// Used from the 自己ベスト更新 tab's button and from the command line (RefluxScoreManager.exe --export-html, see CommandLine).
+    /// </summary>
+    public static class HtmlExport
+    {
+        public sealed record Result(int Updates, int Charts, int Images, int ImagesWritten, int ImagesDeleted, int ImagesMissing, string IndexPath);
+
+        const int JpegQuality = 90;
+        const string ImageDir = "images";
+        const string ManifestFile = "site-export.json";
+        const string ResourcePrefix = "HtmlSite/";
+        /// <summary>Files of the first version (自己ベスト更新 only), deleted when found</summary>
+        static readonly string[] OldFiles = { "data.js", "pb.css", "pb.js", "pb-export.json" };
+        /// <summary>Folder groups whose charts don't depend on the scores (into charts.js); the others go to scores.js</summary>
+        static readonly int[] StaticGroups = { ScoreDatabase.GroupLevel, ScoreDatabase.GroupSeries, ScoreDatabase.GroupPack, ScoreDatabase.GroupInitial };
+        /// <summary>Only files of this form are deleted from images\ (anything else put there is left alone)</summary>
+        static readonly Regex ImageName = new(@"^\d{8}T\d{6}Z_\d+_[A-Z]{3}\.jpg$", RegexOptions.IgnoreCase);
+        static readonly JsonSerializerOptions Json = new()
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        };
+
+        record Manifest(int Version, bool MaskRivalNames, int JpegQuality);
+
+        /// <summary>
+        /// Exports the site of a player. The database is read before the first await (call it on the thread that owns the database);
+        /// images are fetched from the local cache or the core (ScreenshotStore.Client) and converted on the thread pool.
+        /// The score list and the statistics are the database's scores (those of the player the core reads).
+        /// </summary>
+        public static async Task<Result> RunAsync(ScoreDatabase db, string playerId, ClientSettings settings, string outDir,
+            bool refreshImages, Action<string> log)
+        {
+            PbUpdates.DanAboveAssist = settings.PbDanAboveAssist;
+            var baselines = db.GetBaselines();
+            var plays = db.GetPlays(playerId, null, null, null, null, null);
+            var lastPlay = plays.FirstOrDefault()?.Time;
+            var updates = PbUpdates.Compute(plays, baselines).OrderByDescending(u => u.Play.Time).ToList();
+            var charts = db.GetCharts("SP", null).Concat(db.GetCharts("DP", null))
+                .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
+            var groups = db.GetFolderTree("SP");
+            var folderCharts = db.GetFolderCharts(groups.SelectMany(g => g.Folders).ToList());
+
+            Directory.CreateDirectory(outDir);
+            var imageDir = Path.Combine(outDir, ImageDir);
+            Directory.CreateDirectory(imageDir);
+
+            /* Image settings changed since the last export: write every image again */
+            var manifest = new Manifest(1, settings.PbHtmlMaskRivalNames, JpegQuality);
+            var manifestPath = Path.Combine(outDir, ManifestFile);
+            try
+            {
+                if (File.Exists(manifestPath) && JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath)) != manifest)
+                {
+                    log("画像の設定が前回と違うため、画像をすべて書き直します");
+                    refreshImages = true;
+                }
+            }
+            catch (JsonException) { refreshImages = true; }
+
+            var (images, written, missing) = await WriteImages(updates, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, log);
+            int deleted = 0;
+            foreach (var file in Directory.GetFiles(imageDir))
+            {
+                var name = Path.GetFileName(file);
+                if (ImageName.IsMatch(name) && !images.Values.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    File.Delete(file);
+                    deleted++;
+                }
+            }
+
+            /* Data */
+            var files = new Dictionary<string, string>
+            {
+                ["data/pb.js"] = PbData(updates, images, baselines.takenAt.TryGetValue(playerId, out var at) ? at : null, ChartIndex(charts)),
+                ["data/charts.js"] = ChartsData(charts, groups, folderCharts),
+                ["data/scores.js"] = ScoresData(charts, groups, folderCharts),
+            };
+            /* The page */
+            var asm = typeof(HtmlExport).Assembly;
+            string index = null;
+            foreach (var res in asm.GetManifestResourceNames().Where(n => n.StartsWith(ResourcePrefix)).OrderBy(n => n))
+            {
+                var path = res[ResourcePrefix.Length..].Replace('\\', '/');
+                using var stream = asm.GetManifestResourceStream(res);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                var text = reader.ReadToEnd().Replace("\r\n", "\n");
+                if (path == "index.html") { index = text; } else { files[path] = text; }
+            }
+            if (index == null) { throw new InvalidOperationException("埋め込みリソース HtmlSite/index.html がありません"); }
+            var title = $"INFINITAS スコア {Names.FormatInfinitasId(playerId)}";
+            var meta = new { title = "INFINITAS スコア", player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd HH:mm") };
+            files["data/meta.js"] = "window.RSM_META = " + JsonSerializer.Serialize(meta, Json) + ";\n";
+            /* {{path}} → path?v=<hash of the content>, {{title}} → the title */
+            index = Regex.Replace(index, @"\{\{([^}]+)\}\}", m =>
+                m.Groups[1].Value == "title" ? System.Net.WebUtility.HtmlEncode(title)
+                : files.TryGetValue(m.Groups[1].Value, out var content) ? m.Groups[1].Value + "?v=" + Hash(content)
+                : throw new InvalidOperationException($"index.html の {m.Value} に当たるファイルがありません"));
+            files["index.html"] = index;
+
+            foreach (var (path, content) in files)
+            {
+                var full = Path.Combine(outDir, path.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(full));
+                WriteIfChanged(full, content);
+            }
+            WriteIfChanged(manifestPath, JsonSerializer.Serialize(manifest) + "\n");
+            foreach (var old in OldFiles.Select(f => Path.Combine(outDir, f)).Where(File.Exists)) { File.Delete(old); }
+
+            return new Result(updates.Count, charts.Count, images.Count, written, deleted, missing, Path.Combine(outDir, "index.html"));
+        }
+
+        #region Data files
+        /* Every value is a code (index, short code or number); the names are in the maps at the top of charts.js / pb.js.
+           Rows are arrays without the trailing nulls, one per line */
+        static string Line(object value) => JsonSerializer.Serialize(value, Json);
+
+        static string Row(params object[] values)
+        {
+            int n = values.Length;
+            while (n > 0 && values[n - 1] == null) { n--; }
+            return Line(values.Take(n));
+        }
+
+        static void AppendRows(StringBuilder sb, string name, IReadOnlyList<string> rows, bool last = false)
+        {
+            sb.Append('"').Append(name).Append("\": [\n");
+            for (int i = 0; i < rows.Count; i++) { sb.Append(rows[i]).Append(i + 1 < rows.Count ? ",\n" : "\n"); }
+            sb.Append(last ? "]\n" : "],\n");
+        }
+
+        static Dictionary<(string, string), int> ChartIndex(List<ChartRow> charts) =>
+            charts.Select((c, i) => (c, i)).ToDictionary(x => (x.c.SongId, x.c.Difficulty), x => x.i);
+
+        /// <summary>window.RSM_PB: the updates (codes; the texts are made by the page as on the tab)</summary>
+        static string PbData(List<PbUpdate> updates, Dictionary<PbUpdate, string> images, DateTime? baseline, Dictionary<(string, string), int> chartIndex)
+        {
+            var options = updates.Select(u => u.Play.Options ?? "").Distinct().OrderBy(o => o, StringComparer.Ordinal).ToList();
+            var bases = new[] { "", "ゲーム", "基準", "履歴" };
+            var sb = new StringBuilder("window.RSM_PB = {\n");
+            sb.Append("\"baseline\": ").Append(Line(baseline?.ToLocalTime().ToString("yyyy/MM/dd HH:mm"))).Append(",\n");
+            sb.Append("\"lampOrder\": ").Append(Line(PbUpdates.LampOrderCodes)).Append(",\n");
+            sb.Append("\"lampNames\": ").Append(Line(PbUpdates.LampOrderCodes.ToDictionary(c => c, PbUpdates.LampName))).Append(",\n");
+            sb.Append("\"bases\": ").Append(Line(bases)).Append(",\n");
+            sb.Append("\"options\": ").Append(Line(options)).Append(",\n");
+            AppendRows(sb, "updates", updates.Select(u =>
+            {
+                var p = u.Play;
+                int flags = (u.First ? 1 : 0) | (u.Lamp ? 2 : 0) | (u.Grade ? 4 : 0) | (u.Ex ? 8 : 0) | (u.Miss ? 16 : 0);
+                /* The chart by its index in charts.js; a chart missing there by its title, difficulty, level and song id */
+                object chart = chartIndex.TryGetValue((p.SongId, p.Difficulty), out var ci) ? ci : new object[] { p.Title, p.Difficulty, p.Level, p.SongId };
+                /* The image is images/<key>_<song id>_<difficulty>.jpg: only the time part of the key */
+                var image = images.TryGetValue(u, out var name) ? name[..name.IndexOf('_')] : null;
+                /* [local time, chart, flags (1 first, 2 lamp, 4 DJ LEVEL, 8 EX, 16 miss), lamp before, after, DJ LEVEL before, after,
+                    EX before, after, miss before, after, compared with (bases), options, image] */
+                return Row(u.Local.ToString("yyyy-MM-dd HH:mm"), chart, flags, u.PrevLamp, u.NewLamp, u.PrevGrade, u.NewGrade ?? p.Grade,
+                    u.PrevEx, p.ExScore, u.PrevMiss, p.MissCount, Math.Max(0, Array.IndexOf(bases, u.Basis)), options.IndexOf(p.Options ?? ""), image);
+            }).ToList(), last: true);
+            return sb.Append("};\n").ToString();
+        }
+
+        /// <summary>
+        /// Sorted chart indexes, short: a positive n is the next index n after the previous one (the first after -1),
+        /// a negative -k is k more indexes right after the previous one (a run)
+        /// </summary>
+        static List<int> Gaps(IEnumerable<int> sorted)
+        {
+            var tokens = new List<int>();
+            int prev = -1;
+            foreach (var i in sorted)
+            {
+                if (i == prev + 1 && tokens.Count > 0) { if (tokens[^1] < 0) { tokens[^1]--; } else { tokens.Add(-1); } }
+                else { tokens.Add(i - prev); }
+                prev = i;
+            }
+            return tokens;
+        }
+
+        /// <summary>A folder by a clear mark / DJ LEVEL: the page picks the charts itself</summary>
+        static readonly Regex MarkCondition = new(@"^(clear_mark|dj_level) = '([^']*)'$");
+
+        /// <summary>
+        /// One folder per line: [folder id, name, gaps of the chart indexes (Gaps)],
+        /// or [folder id, name, "cm" / "dl", clear mark / DJ LEVEL index] for a folder of one clear mark / DJ LEVEL
+        /// </summary>
+        static void AppendGroups(StringBuilder sb, List<FolderGroupInfo> groups, Dictionary<int, List<(string song, string diff)>> folderCharts,
+            Dictionary<(string, string), int> chartIndex, bool statics)
+        {
+            var list = groups.Select((g, order) => (g, order)).Where(x => StaticGroups.Contains(x.g.GroupId) == statics).ToList();
+            sb.Append("\"groups\": [\n");
+            for (int i = 0; i < list.Count; i++)
+            {
+                var (g, order) = list[i];
+                sb.Append("{\"id\": ").Append(g.GroupId).Append(", \"order\": ").Append(order).Append(", \"name\": ").Append(Line(g.Name)).Append(", \"folders\": [\n");
+                for (int j = 0; j < g.Folders.Count; j++)
+                {
+                    var f = g.Folders[j];
+                    var m = MarkCondition.Match(f.Condition ?? "");
+                    var mark = m.Success ? Array.IndexOf(m.Groups[1].Value == "clear_mark" ? Names.ClearMarks : Names.DjLevels, m.Groups[2].Value) : -1;
+                    object row = mark >= 0
+                        ? new object[] { f.FolderId, f.Name, m.Groups[1].Value == "clear_mark" ? "cm" : "dl", mark }
+                        : new object[] { f.FolderId, f.Name, Gaps(folderCharts[f.FolderId].Select(k => chartIndex.TryGetValue(k, out var n) ? n : -1).Where(n => n >= 0).OrderBy(n => n)) };
+                    sb.Append(Line(row)).Append(j + 1 < g.Folders.Count ? ",\n" : "\n");
+                }
+                sb.Append("]}").Append(i + 1 < list.Count ? ",\n" : "\n");
+            }
+            sb.Append("]\n");
+        }
+
+        static readonly string[] Sides = { "SP", "DP" };
+        /// <summary>Difficulty letters in Names.ChartTypeOrder order (B N H A L)</summary>
+        static readonly string DiffLetters = string.Concat(Names.ChartTypeOrder.Select(t => Names.ChartTypes.First(kv => kv.Value == t).Key));
+
+        /// <summary>window.RSM_CHARTS: songs, charts (index = position, shared with scores.js and pb.js) and the folders that don't depend on the scores</summary>
+        static string ChartsData(List<ChartRow> charts, List<FolderGroupInfo> groups, Dictionary<int, List<(string song, string diff)>> folderCharts)
+        {
+            var songs = charts.Select(c => c.SongId).Distinct().ToList();
+            var bySong = charts.GroupBy(c => c.SongId).ToDictionary(g => g.Key, g => g.First());
+            var sb = new StringBuilder("window.RSM_CHARTS = {\n");
+            sb.Append("\"sides\": ").Append(Line(Sides)).Append(",\n");
+            sb.Append("\"chartTypes\": ").Append(Line(Names.ChartTypeOrder)).Append(",\n");
+            sb.Append("\"diffLetters\": ").Append(Line(DiffLetters)).Append(",\n");
+            sb.Append("\"clearMarks\": ").Append(Line(Names.ClearMarks)).Append(",\n");
+            sb.Append("\"djLevels\": ").Append(Line(Names.DjLevels)).Append(",\n");
+            sb.Append("\"series\": ").Append(Line(charts.GroupBy(c => c.SeriesNo).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(), g => g.First().SeriesName))).Append(",\n");
+            /* [song id, title, artist, genre, series number, BPM max, charts, BPM text when not just the max].
+               charts: 3 numbers per chart: side × 5 + chart type (sides, chartTypes / diffLetters), level, notes.
+               A chart's index is its position counted over the songs (charts are sorted by song, so it is the position in `charts`) */
+            var chartsBySong = charts.GroupBy(c => c.SongId).ToDictionary(g => g.Key, g => g.ToList());
+            AppendRows(sb, "songs", songs.Select(id =>
+            {
+                var s = bySong[id];
+                var list = chartsBySong[id].SelectMany(c => new[]
+                {
+                    Array.IndexOf(Sides, c.PlaySide) * Names.ChartTypeOrder.Length + Array.IndexOf(Names.ChartTypeOrder, c.ChartType), c.Level, c.Notes,
+                });
+                return Row(s.SongId, s.Title, s.Artist, s.Genre, s.SeriesNo, s.BpmMax, list, s.Bpm == s.BpmMax.ToString() ? null : s.Bpm);
+            }).ToList());
+            AppendGroups(sb, groups, folderCharts, ChartIndex(charts), true);
+            return sb.Append("};\n").ToString();
+        }
+
+        /// <summary>
+        /// DJ POINT × 10000 as the page works it out from the EX score, the clear mark and the DJ LEVEL (v_chart uses the game's lamp
+        /// and grade, the same except for LOCKED / NOT DISPLAYED charts with a score; those carry their own value)
+        /// </summary>
+        static long? PageDjPoint(ChartRow c)
+        {
+            if (!(c.ExScore > 0)) { return null; }
+            int lamp = c.ClearMark switch
+            {
+                "EASY CLEAR" => 5, "CLEAR" => 10, "HARD CLEAR" => 20, "EXHARD CLEAR" => 25, "FULLCOMBO CLEAR" or "PERFECT CLEAR" => 30, _ => 0,
+            };
+            int grade = c.DjLevel switch { "A" => 10, "AA" => 15, "AAA" or "MAX" => 20, _ => 0 };
+            return c.ExScore.Value * (100L + lamp + grade);
+        }
+
+        /// <summary>
+        /// window.RSM_SCORES: my best of each chart (same order as charts.js) and the folders that depend on the scores.
+        /// DJ POINT is worked out by the page (PageDjPoint), and so are the song's DJ POINT and its best chart (as v_chart: highest
+        /// DJ POINT, then the difficulty). The judge counts (only for plays Reflux recorded) are last, as they are mostly missing
+        /// </summary>
+        static string ScoresData(List<ChartRow> charts, List<FolderGroupInfo> groups, Dictionary<int, List<(string song, string diff)>> folderCharts)
+        {
+            var sb = new StringBuilder("window.RSM_SCORES = {\n");
+            /* [clear mark (clearMarks), DJ LEVEL (djLevels), EX, miss, clear rate × 100, clear count, play count, PG, GR, BAD, POOR,
+                DJ POINT × 10000 when not PageDjPoint (-1 for none)] */
+            AppendRows(sb, "scores", charts.Select(c =>
+            {
+                long? djp = c.DjPoint.HasValue ? (long)Math.Round(c.DjPoint.Value * 10000) : null;
+                return Row(
+                    Array.IndexOf(Names.ClearMarks, c.ClearMark), Array.IndexOf(Names.DjLevels, c.DjLevel), c.ExScore, c.MissCount,
+                    c.ClearRate.HasValue ? (long)Math.Round(c.ClearRate.Value * 100) : null, c.ClearCount, c.PlayCount,
+                    c.PGreat, c.Great, c.Bad, c.Poor,
+                    djp == PageDjPoint(c) ? (long?)null : djp ?? -1);
+            }).ToList());
+            AppendGroups(sb, groups, folderCharts, ChartIndex(charts), false);
+            return sb.Append("};\n").ToString();
+        }
+        #endregion
+
+        #region Images
+        /// <summary>Images of the updates: kept when already there, else made from the screenshot (local cache or the core)</summary>
+        static async Task<(Dictionary<PbUpdate, string> images, int written, int missing)> WriteImages(List<PbUpdate> updates, string imageDir,
+            bool refresh, bool mask, Action<string> log)
+        {
+            var images = new Dictionary<PbUpdate, string>();
+            int written = 0, missing = 0;
+            bool coreFailed = false;
+            foreach (var u in updates)
+            {
+                var name = ScreenshotStore.KeyOf(u.Play) + ".jpg";
+                var dest = Path.Combine(imageDir, name);
+                bool exists = File.Exists(dest);
+                if (exists && !refresh)
+                {
+                    images[u] = name;
+                    continue;
+                }
+                if (!ScreenshotStore.Has(u.Play) && !exists) { continue; }
+                string src = null;
+                try
+                {
+                    src = coreFailed ? ScreenshotStore.LocalPathOf(u.Play) : await ScreenshotStore.GetFileAsync(u.Play);
+                }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+                {
+                    log($"コアから画像を取れませんでした（以降は手元の画像だけ使います）: {e.Message}");
+                    coreFailed = true;
+                }
+                if (src == null)
+                {
+                    /* Kept as it was when it can't be made again */
+                    if (exists) { images[u] = name; } else { missing++; }
+                    continue;
+                }
+                await Task.Run(() => WriteImage(src, dest, mask));
+                images[u] = name;
+                written++;
+            }
+            return (images, written, missing);
+        }
+
+        /// <summary>The screenshot as JPEG, with the rivals' names hidden when asked (kept as it is when no rival panel was found)</summary>
+        static void WriteImage(string src, string dest, bool mask)
+        {
+            var tmp = dest + ".tmp";
+            using (var original = Image.FromStream(new MemoryStream(File.ReadAllBytes(src))))
+            {
+                using var masked = mask ? ResultMask.Apply(original) : null;
+                if (masked == null && original.RawFormat.Equals(ImageFormat.Jpeg))
+                {
+                    File.Copy(src, tmp, true);
+                }
+                else
+                {
+                    var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                    using var parameters = new EncoderParameters(1);
+                    parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)JpegQuality);
+                    (masked ?? original).Save(tmp, codec, parameters);
+                }
+            }
+            File.Move(tmp, dest, true);
+        }
+        #endregion
+
+        static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..10].ToLowerInvariant();
+
+        /// <summary>Writes UTF-8 (no BOM) with LF, only when the content differs (through a temporary file, so a reader never sees half of it)</summary>
+        static void WriteIfChanged(string path, string content)
+        {
+            var bytes = new UTF8Encoding(false).GetBytes(content);
+            if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) { return; }
+            var tmp = path + ".tmp";
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, path, true);
+        }
+    }
+}

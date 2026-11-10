@@ -42,6 +42,9 @@ namespace Reflux.ScoreManager
             set => LampOrder = value ? DanAboveAssistOrder : DanBelowAssistOrder;
         }
 
+        /// <summary>The lamp codes from worst to best as set now (for the HTML export)</summary>
+        public static IReadOnlyList<string> LampOrderCodes => LampOrder;
+
         /// <summary>PFC ranks as FC: INFINITAS keeps a PERFECT as FULLCOMBO, so the game's best stays FC after one</summary>
         public static int LampRank(string lamp) => Math.Min(Math.Max(0, Array.IndexOf(LampOrder, lamp)), Array.IndexOf(LampOrder, "FC"));
         public static string LampName(string lamp) => lamp == "DAN" ? "段位Gクリア" : lamp != null && Names.LampToClearMark.TryGetValue(lamp, out var n) ? n : lamp ?? "";

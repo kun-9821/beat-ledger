@@ -10,7 +10,7 @@
     <AssemblyName>RefluxScoreManager</AssemblyName>
     <Product>Reflux INFINITAS Score Manager</Product>
     <AssemblyTitle>Reflux INFINITAS Score Manager</AssemblyTitle>
-    <Version>0.3.18</Version>
+    <Version>0.4.0</Version>
     <ApplicationIcon>..\Reflux\Resources\icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
@@ -26,8 +26,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The page of the 自己ベスト更新 HTML export (PbHtmlExport) -->
-    <EmbeddedResource Include="PbHtml\*" LogicalName="PbHtml.%(Filename)%(Extension)" />
+    <!-- The pages of the HTML export (HtmlExport) -->
+    <EmbeddedResource Include="HtmlSite\**\*" LogicalName="HtmlSite/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

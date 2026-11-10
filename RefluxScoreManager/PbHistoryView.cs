@@ -129,9 +129,10 @@ namespace Reflux.ScoreManager
             btnBaseline.Click += (_, _) => ImportBaseline();
             top.Controls.Add(btnHtml);
             new ToolTip().SetToolTip(btnHtml,
-                "選んでいるプレイヤー1人分の自己ベスト更新（全期間）を、ブラウザで見られる HTML にフォルダへ書き出します。\n" +
+                "選んでいるプレイヤー1人分の自己ベスト更新（全期間）と、曲スコア一覧・統計（自分のスコア。ライバルは含めない）を、\n" +
+                "ブラウザで見られる HTML にフォルダへ書き出します。\n" +
                 "リザルト画像は更新のあったプレーの分だけ、まだ無いものだけ書きます。\n" +
-                "コマンドラインからも実行できます: RefluxScoreManager.exe --export-pb <フォルダ>");
+                "コマンドラインからも実行できます: RefluxScoreManager.exe --export-html <フォルダ>");
             btnHtml.Click += async (_, _) => await ExportHtml();
             player.SelectedIndexChanged += (_, _) => Reload();
             side.SelectedIndexChanged += (_, _) => Refill();
@@ -305,7 +306,7 @@ namespace Reflux.ScoreManager
             }
         }
 
-        /// <summary>The selected player's updates as a static HTML site (PbHtmlExport)</summary>
+        /// <summary>The selected player's updates as a static HTML site with the score list and the statistics (HtmlExport)</summary>
         async Task ExportHtml()
         {
             if (db == null) { return; }
@@ -317,7 +318,7 @@ namespace Reflux.ScoreManager
             }
             using var dialog = new FolderBrowserDialog
             {
-                Description = $"{Names.FormatInfinitasId(id)} の自己ベスト更新を書き出すフォルダ（index.html・data.js・images フォルダなどを置きます）",
+                Description = $"{Names.FormatInfinitasId(id)} の HTML を書き出すフォルダ（index.html と assets・data・images フォルダを置きます）",
                 UseDescriptionForTitle = true,
                 SelectedPath = settings.PbHtmlExportDir ?? "",
             };
@@ -327,7 +328,7 @@ namespace Reflux.ScoreManager
             btnHtml.Enabled = false;
             try
             {
-                var r = await PbHtmlExport.RunAsync(db, id, settings, dialog.SelectedPath, false, m => summary.Text = m);
+                var r = await HtmlExport.RunAsync(db, id, settings, dialog.SelectedPath, false, m => summary.Text = m);
                 FillList();
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
                 if (MessageBox.Show(FindForm(), msg, "HTML に書き出し", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
