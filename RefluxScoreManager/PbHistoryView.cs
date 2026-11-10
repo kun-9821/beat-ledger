@@ -17,6 +17,9 @@ namespace Reflux.ScoreManager
             /// <summary>The chart's first play: no earlier play to compare with, or compared with NO PLAY (never played)</summary>
             public bool First;
             public bool Lamp, Ex, Miss;
+            /// <summary>The DJ LEVEL went up (always with an EX score update)</summary>
+            public bool Grade;
+            public string PrevGrade, NewGrade;
             public string PrevLamp;
             /// <summary>The play's lamp as shown here: the play's own, or DAN for a DAN gauge play survived to the end</summary>
             public string NewLamp;
@@ -65,6 +68,20 @@ namespace Reflux.ScoreManager
 
         static string N(int? v) => v?.ToString() ?? "-";
 
+        static readonly string[] GradeOrder = { "F", "E", "D", "C", "B", "A", "AA", "AAA" };
+        static readonly Color GradeColor = Color.FromArgb(0xC8, 0xE6, 0xC9);
+
+        /// <summary>DJ LEVEL of an EX score: the k-th level from F needs k/9 of the max (notes × 2). null when unknown</summary>
+        static string GradeOf(int? ex, int? notes)
+        {
+            if (!ex.HasValue || !notes.HasValue || notes <= 0) { return null; }
+            int k = 0;
+            while (k < 7 && ex.Value * 9 >= notes.Value * 2 * (k + 2)) { k++; }
+            return GradeOrder[k];
+        }
+
+        static string GradeText(PbUpdate u) => u.Grade && !u.First ? $"{u.PrevGrade} → {u.NewGrade}" : u.NewGrade ?? u.Play.Grade;
+
         static string LampText(PbUpdate u) => u.Lamp && !u.First ? $"{LampName(u.PrevLamp)} → {LampName(u.NewLamp)}" : LampName(u.NewLamp);
 
         static string ExText(PbUpdate u) => u.Ex && !u.First
@@ -79,6 +96,7 @@ namespace Reflux.ScoreManager
         {
             var kinds = new List<string>();
             if (u.Lamp) { kinds.Add("ランプ"); }
+            if (u.Grade) { kinds.Add("DJレベル"); }
             if (u.Ex) { kinds.Add("スコア"); }
             if (u.Miss) { kinds.Add("ミス"); }
             return (u.First ? "初記録: " : "") + string.Join("・", kinds);
@@ -93,7 +111,8 @@ namespace Reflux.ScoreManager
             new("Lv", 35, HorizontalAlignment.Right, u => u.Play.Level?.ToString() ?? "", u => u.Play.Level ?? -1),
             new("クリアランプ", 230, HorizontalAlignment.Left, LampText, u => LampRank(u.NewLamp),
                 u => u.Lamp && LampColors.TryGetValue(u.NewLamp ?? "", out var c) ? c : null),
-            new("DJ LEVEL", 70, HorizontalAlignment.Left, u => u.Play.Grade, u => Array.IndexOf(Names.DjLevels, u.Play.Grade)),
+            new("DJ LEVEL", 90, HorizontalAlignment.Left, GradeText, u => Array.IndexOf(GradeOrder, u.NewGrade ?? u.Play.Grade),
+                u => u.Grade ? GradeColor : null),
             new("EXスコア", 140, HorizontalAlignment.Right, ExText, u => u.Play.ExScore ?? -1, u => u.Ex ? ExColor : null),
             new("ミス", 110, HorizontalAlignment.Right, MissText, u => u.Play.MissCount ?? int.MaxValue, u => u.Miss ? MissColor : null),
             new("更新内容", 150, HorizontalAlignment.Left, Kinds, Kinds),
@@ -108,6 +127,7 @@ namespace Reflux.ScoreManager
         readonly ComboBox side = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
         readonly TextBox search = new() { Width = 200, PlaceholderText = "曲名で絞り込み" };
         readonly CheckBox chkLamp = new() { Text = "クリアランプ", AutoSize = true, Checked = true, Padding = new Padding(6, 4, 0, 0) };
+        readonly CheckBox chkGrade = new() { Text = "DJレベル", AutoSize = true, Checked = true, BackColor = GradeColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkEx = new() { Text = "EXスコア", AutoSize = true, Checked = true, BackColor = ExColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkMiss = new() { Text = "ミスカウント", AutoSize = true, Checked = true, BackColor = MissColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkFirst = new() { Text = "初記録も含める", AutoSize = true, Checked = false, Padding = new Padding(12, 4, 0, 0) };
@@ -156,6 +176,7 @@ namespace Reflux.ScoreManager
             Add("種別:", side);
             Add("", search);
             Add("　更新:", chkLamp);
+            top.Controls.Add(chkGrade);
             top.Controls.Add(chkEx);
             top.Controls.Add(chkMiss);
             top.Controls.Add(chkFirst);
@@ -177,7 +198,7 @@ namespace Reflux.ScoreManager
             player.SelectedIndexChanged += (_, _) => Reload();
             side.SelectedIndexChanged += (_, _) => Refill();
             search.TextChanged += (_, _) => Refill();
-            foreach (var chk in new[] { chkLamp, chkEx, chkMiss, chkFirst }) { chk.CheckedChanged += (_, _) => Refill(); }
+            foreach (var chk in new[] { chkLamp, chkGrade, chkEx, chkMiss, chkFirst }) { chk.CheckedChanged += (_, _) => Refill(); }
             tree.AfterSelect += (_, _) => FillList();
 
             var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
@@ -271,8 +292,15 @@ namespace Reflux.ScoreManager
                         First = LampRank(b.lamp) == 0 && (b.ex ?? 0) == 0,
                     };
                 }
+                /* DJ LEVEL from the EX scores (the one compared with has no DJ LEVEL of its own) */
+                var newGrade = GradeOf(p.ExScore, p.Notes) ?? p.Grade;
+                var prevGrade = GradeOf(b.ex, p.Notes);
+                u.Grade = u.Ex && newGrade != null && (u.First ? newGrade != "F"
+                    : prevGrade != null && Array.IndexOf(GradeOrder, newGrade) > Array.IndexOf(GradeOrder, prevGrade));
                 if (u.Lamp || u.Ex || u.Miss)
                 {
+                    u.PrevGrade = prevGrade;
+                    u.NewGrade = newGrade;
                     u.Play = p;
                     u.Local = p.Time.ToLocalTime();
                     u.PrevLamp = b.lamp;
@@ -295,7 +323,7 @@ namespace Reflux.ScoreManager
             var text = search.Text.Trim();
             return updates.Where(u =>
                     (chkFirst.Checked || !u.First)
-                    && ((chkLamp.Checked && u.Lamp) || (chkEx.Checked && u.Ex) || (chkMiss.Checked && u.Miss))
+                    && ((chkLamp.Checked && u.Lamp) || (chkGrade.Checked && u.Grade) || (chkEx.Checked && u.Ex) || (chkMiss.Checked && u.Miss))
                     && (s == null || u.Play.Difficulty.StartsWith(s))
                     && (text.Length == 0 || u.Play.Title.Contains(text, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
@@ -339,8 +367,9 @@ namespace Reflux.ScoreManager
             foreach (var day in rows.GroupBy(u => u.Local.Date).OrderByDescending(g => g.Key))
             {
                 var parts = new List<string>();
-                int lamps = day.Count(u => u.Lamp), exs = day.Count(u => u.Ex), misses = day.Count(u => u.Miss);
+                int lamps = day.Count(u => u.Lamp), grades = day.Count(u => u.Grade), exs = day.Count(u => u.Ex), misses = day.Count(u => u.Miss);
                 if (lamps > 0) { parts.Add($"ランプ {lamps}"); }
+                if (grades > 0) { parts.Add($"DJレベル {grades}"); }
                 if (exs > 0) { parts.Add($"スコア {exs}"); }
                 if (misses > 0) { parts.Add($"ミス {misses}"); }
                 var g = new ListViewGroup($"{day.Key:yyyy/MM/dd（ddd）}　{day.Count()} 譜面　{string.Join(" / ", parts)}");
@@ -364,7 +393,7 @@ namespace Reflux.ScoreManager
             list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
             list.EndUpdate();
             summary.Text = $"{rows.Count} 件（{rows.Select(u => (u.Play.SongId, u.Play.Difficulty)).Distinct().Count()} 譜面・{groups.Count} 日）"
-                + $"　ランプ {rows.Count(u => u.Lamp)}・スコア {rows.Count(u => u.Ex)}・ミス {rows.Count(u => u.Miss)}"
+                + $"　ランプ {rows.Count(u => u.Lamp)}・DJレベル {rows.Count(u => u.Grade)}・スコア {rows.Count(u => u.Ex)}・ミス {rows.Count(u => u.Miss)}"
                 + "　比較元: ゲーム＝プレー直前のゲームの自己ベスト／基準＝取り込んだ基準のスコア／履歴＝それまでのプレー";
         }
 

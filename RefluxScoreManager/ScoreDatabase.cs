@@ -142,6 +142,8 @@ namespace Reflux.ScoreManager
         /// <summary>DOUBLE BATTLE (Difficulty is the SP chart played on both sides) / H-RANDOM: the game keeps no best, not compared as a personal best</summary>
         public bool Battle { get; set; }
         public bool Hran { get; set; }
+        /// <summary>Notes of the chart (the play's, else the chart table's)</summary>
+        public int? Notes { get; set; }
         /// <summary>The chart as shown: DOUBLE BATTLE as DB + the difficulty letter (DBA)</summary>
         public string DifficultyLabel => Battle && Difficulty?.Length == 3 ? "DB" + Difficulty[2] : Difficulty;
     }
@@ -1143,7 +1145,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             if (songId != null) { where.Add("song_id = $song AND difficulty = $diff AND COALESCE(battle, 0) = 0"); }
             using var cmd = Command($@"SELECT infinitas_id, played_at, song_id, difficulty, title, level, lamp, grade, ex_score, miss_count,
                     pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range,
-                    prev_lamp, prev_ex_score, prev_miss_count, battle, hran
+                    prev_lamp, prev_ex_score, prev_miss_count, battle, hran,
+                    COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty))
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
                 ("$title", $"%{titleLike}%"), ("$song", songId), ("$diff", difficulty));
@@ -1180,6 +1183,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     PrevMissCount = NullableInt(r, 27),
                     Battle = !r.IsDBNull(28) && r.GetInt32(28) == 1,
                     Hran = !r.IsDBNull(29) && r.GetInt32(29) == 1,
+                    Notes = NullableInt(r, 30),
                 });
                 if (rows[^1].Battle) { rows[^1].Options = rows[^1].Options == "なし" ? "BATTLE" : "BATTLE / " + rows[^1].Options; }
             }
