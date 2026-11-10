@@ -22,6 +22,13 @@ namespace Reflux.ScoreManager
         public bool PbDanAboveAssist { get; set; } = true;
         /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
         public bool MaskRivalNames { get; set; } = true;
+        /// <summary>自己ベスト更新 HTML export: the last folder (the default of the command line --export-pb too)</summary>
+        public string PbHtmlExportDir { get; set; }
+        /// <summary>
+        /// 自己ベスト更新 HTML export: paint over the rivals' DJ NAMEs on the images. Apart from MaskRivalNames (the viewer's check),
+        /// as the export is for publishing
+        /// </summary>
+        public bool PbHtmlMaskRivalNames { get; set; } = true;
 
         static string FilePath => AppPaths.Data("client.json");
         static readonly JsonSerializerOptions Options = new() { WriteIndented = true };

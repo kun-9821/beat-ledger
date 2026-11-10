@@ -44,20 +44,25 @@ namespace Reflux.ScoreManager
         /// <summary>The image of a play: the local copy, or downloaded from the core (and kept). null when there is none</summary>
         public static async Task<Image> LoadAsync(PlayRow r)
         {
+            var local = await GetFileAsync(r);
+            /* Load through a copy in memory so the file isn't kept locked */
+            return local == null ? null : Image.FromStream(new MemoryStream(await File.ReadAllBytesAsync(local)));
+        }
+
+        /// <summary>The local file of a play's image, downloaded from the core (and kept) when needed. null when there is none</summary>
+        public static async Task<string> GetFileAsync(PlayRow r)
+        {
             var key = KeyOf(r);
             var local = LocalFile(key);
-            if (local == null)
-            {
-                var client = Client?.Invoke();
-                if (client == null) { return null; }
-                var (bytes, contentType) = await client.GetScreenshotAsync(key);
-                if (bytes == null) { return null; }
-                Directory.CreateDirectory(Folder);
-                local = Path.Combine(Folder, key + (contentType == "image/jpeg" ? ".jpg" : ".png"));
-                await File.WriteAllBytesAsync(local, bytes);
-            }
-            /* Load through a copy in memory so the file isn't kept locked */
-            return Image.FromStream(new MemoryStream(await File.ReadAllBytesAsync(local)));
+            if (local != null) { return local; }
+            var client = Client?.Invoke();
+            if (client == null) { return null; }
+            var (bytes, contentType) = await client.GetScreenshotAsync(key);
+            if (bytes == null) { return null; }
+            Directory.CreateDirectory(Folder);
+            local = Path.Combine(Folder, key + (contentType == "image/jpeg" ? ".jpg" : ".png"));
+            await File.WriteAllBytesAsync(local, bytes);
+            return local;
         }
 
         public static string LocalPathOf(PlayRow r) => LocalFile(KeyOf(r));
