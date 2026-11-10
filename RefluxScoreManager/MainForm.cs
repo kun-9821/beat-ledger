@@ -109,6 +109,7 @@ namespace Reflux.ScoreManager
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
             mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView)));
             pbHistory = new PbHistoryView(settings);
+            ScreenshotStore.Settings = settings;
             var pbPage = new TabPage("自己ベスト更新");
             pbPage.Controls.Add(pbHistory);
             mainTabs.TabPages.Add(WithExport(pbPage));

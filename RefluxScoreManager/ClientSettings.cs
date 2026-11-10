@@ -20,6 +20,8 @@ namespace Reflux.ScoreManager
         public int? AcVersion { get; set; }
         /// <summary>自己ベスト更新: 段位Gクリア ranks above ASSIST CLEAR (an update from it), else between FAILED and ASSIST CLEAR</summary>
         public bool PbDanAboveAssist { get; set; } = true;
+        /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
+        public bool MaskRivalNames { get; set; } = true;
 
         static string FilePath => AppPaths.Data("client.json");
         static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
