@@ -14,6 +14,8 @@ namespace Reflux.ScoreManager
         public string GameVersion { get; set; }
         public string OffsetsVersion { get; set; }
         public string InfinitasId { get; set; }
+        /// <summary>DJ NAME of the logged-in player (null until the core read it)</summary>
+        public string DjName { get; set; }
         public bool PlayStateDetection { get; set; }
         public string GameState { get; set; }
         public CurrentChartDto CurrentChart { get; set; }

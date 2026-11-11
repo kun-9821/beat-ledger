@@ -38,6 +38,8 @@ body {
 
 .head { padding: 10px 16px 2px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .head h1 { font-size: 20px; margin: 0; }
+.dj { font-size: 17px; font-weight: 700; }
+.dj:empty { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
 
 .tabs { display: flex; gap: 2px; padding: 6px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }

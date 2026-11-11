@@ -85,7 +85,7 @@ namespace Reflux.ScoreManager
             {
                 try
                 {
-                    corePlayer = await Sync(api, db);
+                    corePlayer = await Sync(api, db, settings);
                 }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
                 {
@@ -114,9 +114,13 @@ namespace Reflux.ScoreManager
         /// What the window's sync takes, once: the songs, scores and clear rates the core has read (none while INFINITAS was not read
         /// since the core started), the new plays and the list of screenshots. Returns the core's player
         /// </summary>
-        static async Task<string> Sync(ApiClient api, ScoreDatabase db)
+        static async Task<string> Sync(ApiClient api, ScoreDatabase db, ClientSettings settings)
         {
             var status = await api.GetStatusAsync();
+            if (settings.RememberDjName(status.InfinitasId, status.DjName))
+            {
+                try { settings.Save(); } catch { /* used for this export anyway */ }
+            }
             var got = new List<string>();
             if (status.SongsRevision > 0)
             {

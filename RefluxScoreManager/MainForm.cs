@@ -412,6 +412,10 @@ namespace Reflux.ScoreManager
                 db.SetSynced("rivals", DateTime.UtcNow);
                 changed = true;
             }
+            if (settings.RememberDjName(status.InfinitasId, status.DjName))
+            {
+                try { settings.Save(); } catch { /* remembered until the client is closed */ }
+            }
             if (status.InfinitasId != CurrentPlayer.InfinitasId)
             {
                 CurrentPlayer.InfinitasId = status.InfinitasId;

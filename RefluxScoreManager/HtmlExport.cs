@@ -109,8 +109,12 @@ namespace Reflux.ScoreManager
                 if (path == "index.html") { index = text; } else { files[path] = text; }
             }
             if (index == null) { throw new InvalidOperationException("埋め込みリソース HtmlSite/index.html がありません"); }
-            var title = $"INFINITAS スコア {Names.FormatInfinitasId(playerId)}";
-            var meta = new { title = "INFINITAS スコア", player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd HH:mm") };
+            var djName = settings.DjNames.GetValueOrDefault(playerId);
+            var title = $"INFINITAS スコア {(djName != null ? "DJ " + djName + " " : "")}{Names.FormatInfinitasId(playerId)}";
+            var meta = new
+            {
+                title = "INFINITAS スコア", djName, player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),
+            };
             files["data/meta.js"] = "window.RSM_META = " + JsonSerializer.Serialize(meta, Json) + ";\n";
             /* {{path}} → path?v=<hash of the content>, {{title}} → the title */
             index = Regex.Replace(index, @"\{\{([^}]+)\}\}", m =>

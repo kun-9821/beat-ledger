@@ -29,6 +29,16 @@ namespace Reflux.ScoreManager
         /// as the export is for publishing
         /// </summary>
         public bool PbHtmlMaskRivalNames { get; set; } = true;
+        /// <summary>DJ NAME by INFINITAS ID, as last read by the core (for the HTML export when the game isn't running)</summary>
+        public Dictionary<string, string> DjNames { get; set; } = new();
+
+        /// <summary>Remembers the core's player's DJ NAME. True when it changed (save the settings then)</summary>
+        public bool RememberDjName(string infinitasId, string djName)
+        {
+            if (string.IsNullOrEmpty(infinitasId) || string.IsNullOrEmpty(djName) || DjNames.GetValueOrDefault(infinitasId) == djName) { return false; }
+            DjNames[infinitasId] = djName;
+            return true;
+        }
 
         static string FilePath => AppPaths.Data("client.json");
         static readonly JsonSerializerOptions Options = new() { WriteIndented = true };

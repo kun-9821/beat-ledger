@@ -7,6 +7,7 @@
   var DEFAULT_TAB = 'pb';
 
   $('title').textContent = M.title || 'INFINITAS スコア';
+  $('dj').textContent = M.djName ? 'DJ ' + M.djName : '';
   $('meta').textContent = [M.player, M.lastPlay ? '最終プレー ' + M.lastPlay : ''].filter(Boolean).join('　/　');
 
   var current = null;
