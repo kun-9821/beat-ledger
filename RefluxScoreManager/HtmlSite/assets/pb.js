@@ -24,10 +24,15 @@
     r.img = at(a, 13) && r.song ? 'images/' + a[13] + '_' + r.song + '_' + r.df + '.jpg' : null;
     r.lr = Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC);
     r.gi = GRADES.indexOf(r.ng);
-    r.lt = r.lf && !r.f ? lampName(r.pl) + ' → ' + lampName(r.nl) : lampName(r.nl);
-    r.gt = r.gf && !r.f ? r.pg + ' → ' + r.ng : r.ng || '';
-    r.et = r.ef && !r.f ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : N(r.ex);
-    r.mt = r.mf && !r.f ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms) : N(r.ms);
+    /* A field the play didn't update: the play's value with the best it was compared with beside it, when they differ (as in the client) */
+    function withBest(play, best, differs) { return differs && best != null ? play + '（ベスト ' + best + '）' : play; }
+    var bestGrade = r.ef ? r.ng : r.pg;
+    r.lt = r.f ? lampName(r.nl) : r.lf ? lampName(r.pl) + ' → ' + lampName(r.nl)
+      : withBest(lampName(r.nl), lampName(r.pl), Math.min(Math.max(0, P.lampOrder.indexOf(r.pl)), FC) !== Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC));
+    r.gt = r.f ? r.ng || '' : r.gf ? r.pg + ' → ' + r.ng : withBest(r.ng || '-', bestGrade, bestGrade != null && bestGrade !== r.ng);
+    r.et = r.f ? N(r.ex) : r.ef ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : withBest(N(r.ex), r.pex, r.pex != null && r.pex !== r.ex);
+    r.mt = r.f ? N(r.ms) : r.mf ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms)
+      : withBest(N(r.ms), r.pm, r.pm != null && r.pm !== r.ms);
     var kinds = [];
     if (r.lf) { kinds.push('ランプ'); }
     if (r.gf) { kinds.push('DJレベル'); }
