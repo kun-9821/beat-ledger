@@ -52,6 +52,7 @@ namespace Reflux.ScoreManager
             bool refreshImages, Action<string> log)
         {
             PbUpdates.DanAboveAssist = settings.PbDanAboveAssist;
+            PbUpdates.ShowBest = settings.PbShowBest;
             var baselines = db.GetBaselines();
             var plays = db.GetPlays(playerId, null, null, null, null, null);
             var lastPlay = plays.FirstOrDefault()?.Time;
@@ -164,6 +165,7 @@ namespace Reflux.ScoreManager
             var bases = new[] { "", "ゲーム", "基準", "履歴" };
             var sb = new StringBuilder("window.RSM_PB = {\n");
             sb.Append("\"baseline\": ").Append(Line(baseline?.ToLocalTime().ToString("yyyy/MM/dd HH:mm"))).Append(",\n");
+            sb.Append("\"showBest\": ").Append(PbUpdates.ShowBest ? "true" : "false").Append(",\n");
             sb.Append("\"lampOrder\": ").Append(Line(PbUpdates.LampOrderCodes)).Append(",\n");
             sb.Append("\"lampNames\": ").Append(Line(PbUpdates.LampOrderCodes.ToDictionary(c => c, PbUpdates.LampName))).Append(",\n");
             sb.Append("\"bases\": ").Append(Line(bases)).Append(",\n");

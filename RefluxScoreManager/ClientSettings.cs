@@ -20,6 +20,8 @@ namespace Reflux.ScoreManager
         public int? AcVersion { get; set; }
         /// <summary>自己ベスト更新: 段位Gクリア ranks above ASSIST CLEAR (an update from it), else between FAILED and ASSIST CLEAR</summary>
         public bool PbDanAboveAssist { get; set; } = true;
+        /// <summary>自己ベスト更新: the fields a play didn't update show the best beside the play's value (in gray)</summary>
+        public bool PbShowBest { get; set; } = true;
         /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
         public bool MaskRivalNames { get; set; } = true;
         /// <summary>自己ベスト更新 HTML export: the last folder (the default of the command line --export-pb too)</summary>

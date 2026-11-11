@@ -69,31 +69,33 @@ namespace Reflux.ScoreManager
             return GradeOrder[k];
         }
 
-        /* A field the play didn't update shows the play's value with the best it was compared with (the best after the play) beside it,
-           when they differ (user's choice): 2244（ベスト 2489）. A first record has no best */
-        static string WithBest(string play, string best, bool differs) => differs && best != null ? $"{play}（ベスト {best}）" : play;
+        /// <summary>client.json の PbShowBest: a field the play didn't update shows the best it was compared with (the best after the play)
+        /// beside the play's value, when they differ (user's choice): 2244（ベスト 2489）. A first record has no best</summary>
+        public static bool ShowBest = true;
 
-        public static string GradeText(PbUpdate u)
-        {
-            var play = u.NewGrade ?? u.Play.Grade;
-            if (u.First) { return play ?? ""; }
-            if (u.Grade) { return $"{u.PrevGrade} → {u.NewGrade}"; }
-            /* Not raised: the best's DJ LEVEL is the play's when the EX score went up, else the one compared with */
-            var best = u.Ex ? u.NewGrade : u.PrevGrade;
-            return WithBest(play ?? "-", best, best != null && best != play);
-        }
+        /* The best's DJ LEVEL is the play's when the EX score went up, else the one compared with */
+        static string BestGrade(PbUpdate u) => u.Ex ? u.NewGrade : u.PrevGrade;
 
-        public static string LampText(PbUpdate u) => u.First ? LampName(u.NewLamp)
-            : u.Lamp ? $"{LampName(u.PrevLamp)} → {LampName(u.NewLamp)}"
-            : WithBest(LampName(u.NewLamp), LampName(u.PrevLamp), LampRank(u.PrevLamp) != LampRank(u.NewLamp));
+        /// <summary>Whether the field shows the best beside the play's value (shown in gray)</summary>
+        public static bool LampHasBest(PbUpdate u) => ShowBest && !u.First && !u.Lamp && u.PrevLamp != null && LampRank(u.PrevLamp) != LampRank(u.NewLamp);
+        public static bool GradeHasBest(PbUpdate u) => ShowBest && !u.First && !u.Grade && BestGrade(u) is string g && g != (u.NewGrade ?? u.Play.Grade);
+        public static bool ExHasBest(PbUpdate u) => ShowBest && !u.First && !u.Ex && u.PrevEx.HasValue && u.PrevEx != u.Play.ExScore;
+        public static bool MissHasBest(PbUpdate u) => ShowBest && !u.First && !u.Miss && u.PrevMiss.HasValue && u.PrevMiss != u.Play.MissCount;
 
-        public static string ExText(PbUpdate u) => u.First ? N(u.Play.ExScore)
-            : u.Ex ? $"{N(u.PrevEx)} → {N(u.Play.ExScore)}（+{u.Play.ExScore - (u.PrevEx ?? 0)}）"
-            : WithBest(N(u.Play.ExScore), u.PrevEx?.ToString(), u.PrevEx != u.Play.ExScore);
+        static string WithBest(string play, string best) => $"{play}（ベスト {best}）";
 
-        public static string MissText(PbUpdate u) => u.First ? N(u.Play.MissCount)
-            : u.Miss ? u.PrevMiss.HasValue ? $"{u.PrevMiss} → {u.Play.MissCount}（-{u.PrevMiss - u.Play.MissCount}）" : $"- → {u.Play.MissCount}"
-            : WithBest(N(u.Play.MissCount), u.PrevMiss?.ToString(), u.PrevMiss != u.Play.MissCount);
+        public static string GradeText(PbUpdate u) => u.Grade && !u.First ? $"{u.PrevGrade} → {u.NewGrade}"
+            : GradeHasBest(u) ? WithBest(u.NewGrade ?? u.Play.Grade ?? "-", BestGrade(u)) : u.NewGrade ?? u.Play.Grade ?? "";
+
+        public static string LampText(PbUpdate u) => u.Lamp && !u.First ? $"{LampName(u.PrevLamp)} → {LampName(u.NewLamp)}"
+            : LampHasBest(u) ? WithBest(LampName(u.NewLamp), LampName(u.PrevLamp)) : LampName(u.NewLamp);
+
+        public static string ExText(PbUpdate u) => u.Ex && !u.First ? $"{N(u.PrevEx)} → {N(u.Play.ExScore)}（+{u.Play.ExScore - (u.PrevEx ?? 0)}）"
+            : ExHasBest(u) ? WithBest(N(u.Play.ExScore), N(u.PrevEx)) : N(u.Play.ExScore);
+
+        public static string MissText(PbUpdate u) => u.Miss && !u.First
+            ? u.PrevMiss.HasValue ? $"{u.PrevMiss} → {u.Play.MissCount}（-{u.PrevMiss - u.Play.MissCount}）" : $"- → {u.Play.MissCount}"
+            : MissHasBest(u) ? WithBest(N(u.Play.MissCount), N(u.PrevMiss)) : N(u.Play.MissCount);
 
         public static string Kinds(PbUpdate u)
         {

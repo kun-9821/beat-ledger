@@ -12,7 +12,7 @@ namespace Reflux.ScoreManager
     public sealed class PbHistoryView : UserControl
     {
         record Column(string Header, int Width, HorizontalAlignment Align, Func<PbUpdate, string> Text, Func<PbUpdate, IComparable> Key,
-            Func<PbUpdate, Color?> Back = null);
+            Func<PbUpdate, Color?> Back = null, Func<PbUpdate, bool> Dim = null);
 
         /// <summary>Background of a raised lamp, by the new lamp</summary>
         static readonly Dictionary<string, Color> LampColors = new()
@@ -39,11 +39,11 @@ namespace Reflux.ScoreManager
             new("譜面", 50, HorizontalAlignment.Left, u => u.Play.Difficulty, u => u.Play.Difficulty),
             new("Lv", 35, HorizontalAlignment.Right, u => u.Play.Level?.ToString() ?? "", u => u.Play.Level ?? -1),
             new("クリアランプ", 230, HorizontalAlignment.Left, LampText, u => LampRank(u.NewLamp),
-                u => u.Lamp && LampColors.TryGetValue(u.NewLamp ?? "", out var c) ? c : null),
+                u => u.Lamp && LampColors.TryGetValue(u.NewLamp ?? "", out var c) ? c : null, LampHasBest),
             new("DJ LEVEL", 120, HorizontalAlignment.Left, GradeText, u => Array.IndexOf(GradeOrder, u.NewGrade ?? u.Play.Grade),
-                u => u.Grade ? GradeColor : null),
-            new("EXスコア", 160, HorizontalAlignment.Right, ExText, u => u.Play.ExScore ?? -1, u => u.Ex ? ExColor : null),
-            new("ミス", 130, HorizontalAlignment.Right, MissText, u => u.Play.MissCount ?? int.MaxValue, u => u.Miss ? MissColor : null),
+                u => u.Grade ? GradeColor : null, GradeHasBest),
+            new("EXスコア", 160, HorizontalAlignment.Right, ExText, u => u.Play.ExScore ?? -1, u => u.Ex ? ExColor : null, ExHasBest),
+            new("ミス", 130, HorizontalAlignment.Right, MissText, u => u.Play.MissCount ?? int.MaxValue, u => u.Miss ? MissColor : null, MissHasBest),
             new("更新内容", 150, HorizontalAlignment.Left, Kinds, Kinds),
             new("比較元", 55, HorizontalAlignment.Left, u => u.Basis, u => u.Basis),
             new("オプション", 230, HorizontalAlignment.Left, u => u.Play.Options, u => u.Play.Options),
@@ -60,6 +60,7 @@ namespace Reflux.ScoreManager
         readonly CheckBox chkEx = new() { Text = "EXスコア", AutoSize = true, Checked = true, BackColor = ExColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkMiss = new() { Text = "ミスカウント", AutoSize = true, Checked = true, BackColor = MissColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkFirst = new() { Text = "初記録も含める", AutoSize = true, Checked = false, Padding = new Padding(12, 4, 0, 0) };
+        readonly CheckBox chkShowBest = new() { Text = "自己ベストを併記", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
         readonly CheckBox chkDanAssist = new() { Text = "ASSIST → 段位Gクリアも更新", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
         readonly Button btnBaseline = new() { Text = "基準を取り込む...", AutoSize = true, Margin = new Padding(16, 2, 3, 2) };
@@ -78,6 +79,8 @@ namespace Reflux.ScoreManager
             Dock = DockStyle.Fill;
             this.settings = settings;
             chkDanAssist.Checked = settings.PbDanAboveAssist;
+            chkShowBest.Checked = settings.PbShowBest;
+            PbUpdates.ShowBest = settings.PbShowBest;
             PbUpdates.DanAboveAssist = settings.PbDanAboveAssist;
             boldFont = new Font(list.Font, FontStyle.Bold);
             foreach (var c in Columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
@@ -112,6 +115,17 @@ namespace Reflux.ScoreManager
             top.Controls.Add(chkEx);
             top.Controls.Add(chkMiss);
             top.Controls.Add(chkFirst);
+            top.Controls.Add(chkShowBest);
+            new ToolTip().SetToolTip(chkShowBest,
+                "そのプレーで更新しなかった欄に、比べた自己ベストを「2244（ベスト 2489）」のように灰色で並べます。\n" +
+                "更新した欄は今までどおり色付き・太字で「前 → 後」です。");
+            chkShowBest.CheckedChanged += (_, _) =>
+            {
+                settings.PbShowBest = chkShowBest.Checked;
+                PbUpdates.ShowBest = chkShowBest.Checked;
+                try { settings.Save(); } catch { /* the choice still applies until the client is closed */ }
+                FillList();
+            };
             top.Controls.Add(chkDanAssist);
             new ToolTip().SetToolTip(chkDanAssist,
                 "段位Gクリア（段位ゲージで完走。ゲームのランプは NO PLAY のまま）の扱い。\n" +
@@ -235,6 +249,8 @@ namespace Reflux.ScoreManager
                 foreach (var c in Columns.Skip(1))
                 {
                     var sub = item.SubItems.Add(c.Text(u) ?? "");
+                    /* The best beside a value the play didn't update: gray, so the updated (colored) cells stand out */
+                    if (c.Dim?.Invoke(u) == true) { sub.ForeColor = SystemColors.GrayText; }
                     if (c.Back?.Invoke(u) is Color back)
                     {
                         sub.BackColor = back;

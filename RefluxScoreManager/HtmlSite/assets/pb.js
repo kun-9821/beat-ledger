@@ -24,15 +24,20 @@
     r.img = at(a, 13) && r.song ? 'images/' + a[13] + '_' + r.song + '_' + r.df + '.jpg' : null;
     r.lr = Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC);
     r.gi = GRADES.indexOf(r.ng);
-    /* A field the play didn't update: the play's value with the best it was compared with beside it, when they differ (as in the client) */
-    function withBest(play, best, differs) { return differs && best != null ? play + '（ベスト ' + best + '）' : play; }
+    /* A field the play didn't update: the play's value with the best it was compared with beside it, in gray, when they differ
+       and the client's 自己ベストを併記 was on (as on the client's tab) */
+    var SB = P.showBest !== false;
+    function rank(l) { return Math.min(Math.max(0, P.lampOrder.indexOf(l)), FC); }
+    function withBest(play, best) { return play + '（ベスト ' + best + '）'; }
     var bestGrade = r.ef ? r.ng : r.pg;
-    r.lt = r.f ? lampName(r.nl) : r.lf ? lampName(r.pl) + ' → ' + lampName(r.nl)
-      : withBest(lampName(r.nl), lampName(r.pl), Math.min(Math.max(0, P.lampOrder.indexOf(r.pl)), FC) !== Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC));
-    r.gt = r.f ? r.ng || '' : r.gf ? r.pg + ' → ' + r.ng : withBest(r.ng || '-', bestGrade, bestGrade != null && bestGrade !== r.ng);
-    r.et = r.f ? N(r.ex) : r.ef ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : withBest(N(r.ex), r.pex, r.pex != null && r.pex !== r.ex);
-    r.mt = r.f ? N(r.ms) : r.mf ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms)
-      : withBest(N(r.ms), r.pm, r.pm != null && r.pm !== r.ms);
+    r.lb = SB && !r.f && !r.lf && r.pl != null && rank(r.pl) !== rank(r.nl);
+    r.gb = SB && !r.f && !r.gf && bestGrade != null && bestGrade !== r.ng;
+    r.eb = SB && !r.f && !r.ef && r.pex != null && r.pex !== r.ex;
+    r.mb = SB && !r.f && !r.mf && r.pm != null && r.pm !== r.ms;
+    r.lt = r.lf && !r.f ? lampName(r.pl) + ' → ' + lampName(r.nl) : r.lb ? withBest(lampName(r.nl), lampName(r.pl)) : lampName(r.nl);
+    r.gt = r.gf && !r.f ? r.pg + ' → ' + r.ng : r.gb ? withBest(r.ng || '-', bestGrade) : r.ng || '';
+    r.et = r.ef && !r.f ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : r.eb ? withBest(N(r.ex), r.pex) : N(r.ex);
+    r.mt = r.mf && !r.f ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms) : r.mb ? withBest(N(r.ms), r.pm) : N(r.ms);
     var kinds = [];
     if (r.lf) { kinds.push('ランプ'); }
     if (r.gf) { kinds.push('DJレベル'); }
@@ -53,13 +58,13 @@
     { h: '譜面', key: function (r) { return r.df; }, html: function (r) { return esc(r.df); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
     { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return esc(r.lt); },
-      td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
+      td: function (r) { return r.lf ? 'upd lamp-' + r.nl : r.lb ? 'kept' : ''; } },
     { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return esc(r.gt); },
-      td: function (r) { return 'grade' + (r.gf ? ' upd' : ''); } },
+      td: function (r) { return 'grade' + (r.gf ? ' upd' : r.gb ? ' kept' : ''); } },
     { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return esc(r.et); },
-      td: function (r) { return 'ex' + (r.ef ? ' upd' : ''); } },
+      td: function (r) { return 'ex' + (r.ef ? ' upd' : r.eb ? ' kept' : ''); } },
     { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return esc(r.mt); },
-      td: function (r) { return 'miss' + (r.mf ? ' upd' : ''); } },
+      td: function (r) { return 'miss' + (r.mf ? ' upd' : r.mb ? ' kept' : ''); } },
     { h: '更新内容', key: function (r) { return r.kd; }, html: function (r) { return esc(r.kd); } },
     { h: '比較元', key: function (r) { return r.bs; }, html: function (r) { return esc(r.bs); } },
     { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } }
