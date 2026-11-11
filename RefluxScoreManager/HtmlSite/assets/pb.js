@@ -10,6 +10,17 @@
   function N(v) { return v == null ? '-' : v; }
   function lampName(code) { return code == null ? '' : P.lampNames[code] || code; }
   function at(a, i) { return a[i] === undefined ? null : a[i]; }
+  function rank(l) { return Math.min(Math.max(0, P.lampOrder.indexOf(l)), FC); }
+
+  /* 自己ベストを併記: the viewer's last choice, else the client's setting when exported */
+  var BEST_KEY = 'rsm.pb.showBest';
+  var showBest = P.showBest !== false;
+  try { var saved = localStorage.getItem(BEST_KEY); if (saved === '0' || saved === '1') { showBest = saved === '1'; } } catch (e) { /* no storage */ }
+  /* The text of a field, with the best beside it when shown */
+  function withBest(text, best) { return showBest && best != null ? text + '（ベスト ' + best + '）' : text; }
+  function withBestHtml(text, best) {
+    return esc(text) + (showBest && best != null ? '<span class="best">（ベスト ' + esc(best) + '）</span>' : '');
+  }
 
   /* [local time, chart, flags, lamp before, after, DJ LEVEL before, after, EX before, after, miss before, after, basis, options, image] */
   var rows = P.updates.map(function (a, i) {
@@ -24,20 +35,17 @@
     r.img = at(a, 13) && r.song ? 'images/' + a[13] + '_' + r.song + '_' + r.df + '.jpg' : null;
     r.lr = Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC);
     r.gi = GRADES.indexOf(r.ng);
-    /* A field the play didn't update: the play's value with the best it was compared with beside it, in gray, when they differ
-       and the client's 自己ベストを併記 was on (as on the client's tab) */
-    var SB = P.showBest !== false;
-    function rank(l) { return Math.min(Math.max(0, P.lampOrder.indexOf(l)), FC); }
-    function withBest(play, best) { return play + '（ベスト ' + best + '）'; }
+    /* A field the play didn't update: the best it was compared with, when it differs from the play's value. Shown beside the value in gray
+       when 自己ベストを併記 is checked (the first state is the client's setting when exported; the viewer's choice is remembered) */
     var bestGrade = r.ef ? r.ng : r.pg;
-    r.lb = SB && !r.f && !r.lf && r.pl != null && rank(r.pl) !== rank(r.nl);
-    r.gb = SB && !r.f && !r.gf && bestGrade != null && bestGrade !== r.ng;
-    r.eb = SB && !r.f && !r.ef && r.pex != null && r.pex !== r.ex;
-    r.mb = SB && !r.f && !r.mf && r.pm != null && r.pm !== r.ms;
-    r.lt = r.lf && !r.f ? lampName(r.pl) + ' → ' + lampName(r.nl) : r.lb ? withBest(lampName(r.nl), lampName(r.pl)) : lampName(r.nl);
-    r.gt = r.gf && !r.f ? r.pg + ' → ' + r.ng : r.gb ? withBest(r.ng || '-', bestGrade) : r.ng || '';
-    r.et = r.ef && !r.f ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : r.eb ? withBest(N(r.ex), r.pex) : N(r.ex);
-    r.mt = r.mf && !r.f ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms) : r.mb ? withBest(N(r.ms), r.pm) : N(r.ms);
+    r.lb = !r.f && !r.lf && r.pl != null && rank(r.pl) !== rank(r.nl) ? lampName(r.pl) : null;
+    r.gb = !r.f && !r.gf && bestGrade != null && bestGrade !== r.ng ? bestGrade : null;
+    r.eb = !r.f && !r.ef && r.pex != null && r.pex !== r.ex ? r.pex : null;
+    r.mb = !r.f && !r.mf && r.pm != null && r.pm !== r.ms ? r.pm : null;
+    r.lt = r.lf && !r.f ? lampName(r.pl) + ' → ' + lampName(r.nl) : lampName(r.nl);
+    r.gt = r.gf && !r.f ? r.pg + ' → ' + r.ng : r.gb != null ? r.ng || '-' : r.ng || '';
+    r.et = r.ef && !r.f ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : N(r.ex);
+    r.mt = r.mf && !r.f ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms) : N(r.ms);
     var kinds = [];
     if (r.lf) { kinds.push('ランプ'); }
     if (r.gf) { kinds.push('DJレベル'); }
@@ -57,14 +65,14 @@
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
     { h: '譜面', key: function (r) { return r.df; }, html: function (r) { return esc(r.df); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
-    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return esc(r.lt); },
-      td: function (r) { return r.lf ? 'upd lamp-' + r.nl : r.lb ? 'kept' : ''; } },
-    { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return esc(r.gt); },
-      td: function (r) { return 'grade' + (r.gf ? ' upd' : r.gb ? ' kept' : ''); } },
-    { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return esc(r.et); },
-      td: function (r) { return 'ex' + (r.ef ? ' upd' : r.eb ? ' kept' : ''); } },
-    { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return esc(r.mt); },
-      td: function (r) { return 'miss' + (r.mf ? ' upd' : r.mb ? ' kept' : ''); } },
+    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return withBestHtml(r.lt, r.lb); },
+      td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
+    { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(r.gt, r.gb); },
+      td: function (r) { return 'grade' + (r.gf ? ' upd' : ''); } },
+    { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return withBestHtml(r.et, r.eb); },
+      td: function (r) { return 'ex' + (r.ef ? ' upd' : ''); } },
+    { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return withBestHtml(r.mt, r.mb); },
+      td: function (r) { return 'miss' + (r.mf ? ' upd' : ''); } },
     { h: '更新内容', key: function (r) { return r.kd; }, html: function (r) { return esc(r.kd); } },
     { h: '比較元', key: function (r) { return r.bs; }, html: function (r) { return esc(r.bs); } },
     { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } }
@@ -210,6 +218,12 @@
   });
   ['pb-side', 'pb-kLamp', 'pb-kGrade', 'pb-kEx', 'pb-kMiss', 'pb-kFirst'].forEach(function (id) { $(id).addEventListener('change', render); });
   $('pb-search').addEventListener('input', render);
+  $('pb-showBest').checked = showBest;
+  $('pb-showBest').addEventListener('change', function () {
+    showBest = this.checked;
+    try { localStorage.setItem(BEST_KEY, showBest ? '1' : '0'); } catch (e) { /* only for this visit */ }
+    renderList(filtered());
+  });
 
   /* Result screen images: the shown rows that have one, in the order shown */
   var lb = { list: [], pos: 0 };
@@ -224,7 +238,7 @@
     if (!r) { return; }
     $('lbImg').src = r.img;
     $('lbImg').alt = r.ti + ' [' + r.df + ']';
-    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　' + r.ti + ' [' + r.df + ']　' + r.lt + '　EX ' + r.et + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
+    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　' + r.ti + ' [' + r.df + ']　' + withBest(r.lt, r.lb) + '　EX ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
     $('lbPrev').disabled = lb.pos === 0;
     $('lbNext').disabled = lb.pos >= lb.list.length - 1;
   }

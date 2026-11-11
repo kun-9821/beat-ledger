@@ -109,7 +109,7 @@ tr.day td {
 }
 tr.dim td { color: var(--muted); }
 td.upd { font-weight: 700; }
-td.kept { color: var(--muted); }
+td .best { color: var(--muted); font-weight: 400; }
 td.ex.upd { background: var(--ex); }
 td.miss.upd { background: var(--miss); }
 td.grade.upd { background: var(--grade); }
