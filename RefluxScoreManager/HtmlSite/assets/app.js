@@ -3,7 +3,7 @@
   'use strict';
   var RSM = window.RSM, $ = RSM.$;
   var M = window.RSM_META || {};
-  var TABS = ['scores', 'pb', 'stats'];
+  var TABS = ['scores', 'pb', 'stats', 'ac'];
   var DEFAULT_TAB = 'pb';
 
   $('title').textContent = M.title || 'INFINITAS スコア';

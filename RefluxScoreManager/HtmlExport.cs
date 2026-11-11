@@ -8,7 +8,8 @@ using System.Text.RegularExpressions;
 namespace Reflux.ScoreManager
 {
     /// <summary>
-    /// Writes a static site of one player: the 曲スコア一覧, 自己ベスト更新 and 統計 tabs in one page (no rivals).
+    /// Writes a static site of one player: the 曲スコア一覧, 自己ベスト更新, 統計 and AC比較 tabs in one page (no rivals).
+    /// The AC比較 data (datac.js, datac-NN.js) is in HtmlExportAc.cs.
     ///   index.html, assets\ (the page's css / js: embedded resources, HtmlSite\)
     ///   data\charts.js  songs, charts and the folders that don't depend on the scores (Lv, series, pack, initial): changes with the game
     ///   data\scores.js  my best of every chart and the clear mark / DJ LEVEL folders: changes after playing
@@ -21,7 +22,7 @@ namespace Reflux.ScoreManager
     /// written again when the image settings (rival name masking, quality) changed, as recorded in site-export.json.
     /// Used from the 自己ベスト更新 tab's button and from the command line (RefluxScoreManager.exe --export-html, see CommandLine).
     /// </summary>
-    public static class HtmlExport
+    public static partial class HtmlExport
     {
         public sealed record Result(int Updates, int Charts, int Images, int ImagesWritten, int ImagesDeleted, int ImagesMissing, string IndexPath);
 
@@ -61,6 +62,8 @@ namespace Reflux.ScoreManager
                 .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
             var groups = db.GetFolderTree("SP");
             var folderCharts = db.GetFolderCharts(groups.SelectMany(g => g.Folders).ToList());
+            var acFiles = new Dictionary<string, string>();
+            var acNames = AcData(db, charts, groups, acFiles);
 
             Directory.CreateDirectory(outDir);
             var imageDir = Path.Combine(outDir, ImageDir);
@@ -98,6 +101,7 @@ namespace Reflux.ScoreManager
                 ["data/charts.js"] = ChartsData(charts, groups, folderCharts),
                 ["data/scores.js"] = ScoresData(charts, groups, folderCharts),
             };
+            foreach (var (path, content) in acFiles) { files[path] = content; }
             /* The page */
             var asm = typeof(HtmlExport).Assembly;
             string index = null;
@@ -132,6 +136,7 @@ namespace Reflux.ScoreManager
             }
             WriteIfChanged(manifestPath, JsonSerializer.Serialize(manifest) + "\n");
             foreach (var old in OldFiles.Select(f => Path.Combine(outDir, f)).Where(File.Exists)) { File.Delete(old); }
+            DeleteOldAcFiles(Path.Combine(outDir, "data"), acNames);
 
             return new Result(updates.Count, charts.Count, images.Count, written, deleted, missing, Path.Combine(outDir, "index.html"));
         }

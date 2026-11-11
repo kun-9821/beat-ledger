@@ -18,7 +18,7 @@ namespace Reflux.ScoreManager
 
         const string Usage =
             "使い方: RefluxScoreManager.exe --export-html [出力先フォルダ] [オプション]\n" +
-            "  曲スコア一覧・自己ベスト更新・統計（1人分。ライバルは含めない）を静的な HTML として書き出します。\n" +
+            "  曲スコア一覧・自己ベスト更新・統計・AC比較（1人分。ライバルは含めない）を静的な HTML として書き出します。\n" +
             "  --export-pb は以前の名前で、同じ動きです。\n" +
             "  出力先を省略すると、前回画面から書き出したフォルダ（client.json の PbHtmlExportDir）。\n" +
             "オプション:\n" +

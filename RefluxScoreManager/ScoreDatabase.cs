@@ -1516,6 +1516,48 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             }
             return rows;
         }
+        /// <summary>One arcade chart of v_ac_chart for the HTML export; FolderIds only for charts INFINITAS doesn't have</summary>
+        public sealed record AcExportRow(string Side, string SongId, string Difficulty, bool InInf, string Title, int SeriesNo, string SeriesName,
+            string AcTitle, string AcMatch, int? AcLevel, int? AcExScore, int? AcMissCount, string AcLamp, string AcDjLevel, List<int> FolderIds);
+
+        /// <summary>
+        /// Every arcade chart of one arcade version (both play sides), with the folders (of <paramref name="folders"/>) each arcade-only chart is in.
+        /// Folders whose condition doesn't work on v_ac_chart are left out
+        /// </summary>
+        public List<AcExportRow> GetAcExportRows(int acVer, IReadOnlyList<FolderInfo> folders)
+        {
+            var ok = new List<FolderInfo>();
+            foreach (var f in folders.Where(f => f.Count >= 0))
+            {
+                try
+                {
+                    using var test = Command($"SELECT 1 FROM v_ac_chart WHERE ({f.Condition}) LIMIT 0");
+                    test.ExecuteNonQuery();
+                    ok.Add(f);
+                }
+                catch (SqliteException) { /* Uses a column only v_chart has */ }
+            }
+            var rows = new List<AcExportRow>();
+            /* The folders only matter for the arcade-only charts: a second query, so the conditions run on those only (half the time) */
+            foreach (var inInf in new[] { 1, 0 })
+            {
+                var flags = inInf == 1 ? "" : string.Concat(ok.Select(f => $", CASE WHEN ({f.Condition}) THEN 1 ELSE 0 END"));
+                using var cmd = Command($@"SELECT play_side, song_id, difficulty, in_inf, title, series_no, series_name, ac_title, ac_match,
+                        ac_level, ac_ex_score, ac_miss_count, ac_lamp, ac_dj_level{flags}
+                    FROM v_ac_chart WHERE ac_ver = $ver AND in_ac = 1 AND in_inf = {inInf} ORDER BY play_side, ac_title, difficulty");
+                Bind(cmd, ("$ver", acVer));
+                using var r = cmd.ExecuteReader();
+                string S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
+                while (r.Read())
+                {
+                    var ids = new List<int>();
+                    if (inInf == 0) { for (int i = 0; i < ok.Count; i++) { if (r.GetInt32(14 + i) == 1) { ids.Add(ok[i].FolderId); } } }
+                    rows.Add(new AcExportRow(r.GetString(0), S(1), r.GetString(2), r.GetInt32(3) == 1, S(4) ?? "", r.IsDBNull(5) ? -1 : r.GetInt32(5), S(6) ?? "",
+                        S(7), S(8), NullableInt(r, 9), NullableInt(r, 10), NullableInt(r, 11), S(12), S(13), ids));
+                }
+            }
+            return rows;
+        }
         #endregion
 
         #region Helpers

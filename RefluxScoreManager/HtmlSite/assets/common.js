@@ -16,6 +16,7 @@
   RSM.chartTypes = C.chartTypes;
   RSM.clearMarks = C.clearMarks;
   RSM.djLevels = C.djLevels;
+  RSM.seriesName = function (no) { return C.series[no] || 'Ver.' + no; };
 
   /* Clear mark → lamp color class */
   var MARK_LAMP = { 'FAILED': 'F', 'ASSIST CLEAR': 'AC', 'EASY CLEAR': 'EC', 'CLEAR': 'NC', 'HARD CLEAR': 'HC', 'EXHARD CLEAR': 'EX', 'FULLCOMBO CLEAR': 'FC', 'PERFECT CLEAR': 'PFC' };
@@ -112,8 +113,9 @@
     return x < y ? -1 : x > y ? 1 : a.typeIdx - b.typeIdx;
   };
 
-  /* Folder tree: groups (click = every chart of the side) with their folders and counts. state = { sel, open } */
-  RSM.folderTree = function (el, side, state, onPick) {
+  /* Folder tree: groups (click = every chart of the side) with their folders and counts. state = { sel, open };
+     count(folder): the number shown (default: the folder's charts of the side) */
+  RSM.folderTree = function (el, side, state, onPick, count) {
     var h = '<ul>';
     RSM.groups.forEach(function (g) {
       var key = 'g' + g.id, open = !!state.open[g.id];
@@ -124,7 +126,7 @@
         g.folders.forEach(function (f) {
           var fk = 'f' + f.id;
           h += '<li><div class="node"><span class="tw leaf"></span><button type="button" class="pick' + (state.sel === fk ? ' sel' : '')
-            + '" data-k="' + fk + '">' + RSM.esc(f.name) + '（' + RSM.folderCharts(f, side).length + '）</button></div></li>';
+            + '" data-k="' + fk + '">' + RSM.esc(f.name) + '（' + (count ? count(f) : RSM.folderCharts(f, side).length) + '）</button></div></li>';
         });
         h += '</ul>';
       }
@@ -136,7 +138,7 @@
       if (!t) { return; }
       if (t.dataset.g) {
         state.open[t.dataset.g] = !state.open[t.dataset.g];
-        RSM.folderTree(el, side, state, onPick);
+        RSM.folderTree(el, side, state, onPick, count);
       } else if (t.dataset.k) {
         onPick(t.dataset.k);
       }
@@ -209,11 +211,14 @@
   };
   RSM.dimRow = function (r) { return RSM.unlocked(r) ? '' : 'dim'; };
 
-  /* Chart list dialog (a statistics cell) */
+  /* Chart list dialog (a statistics cell; the AC比較 lamp table passes its own columns and row class) */
   var dlgState = { sort: -1, desc: false }, dlgRows = [];
   var DLG_COLS = ['title', 'type', 'level', 'series', 'rate', 'mark', 'djLevel', 'ex', 'djp', 'count', 'miss'].map(function (k) { return RSM.col[k]; });
-  function renderDialog() { RSM.table(RSM.$('dlgTable'), DLG_COLS, dlgRows, dlgState, renderDialog, RSM.dimRow); }
-  RSM.showCharts = function (title, rows) {
+  var dlgCols = DLG_COLS, dlgRowClass = RSM.dimRow;
+  function renderDialog() { RSM.table(RSM.$('dlgTable'), dlgCols, dlgRows, dlgState, renderDialog, dlgRowClass); }
+  RSM.showCharts = function (title, rows, cols, rowClass) {
+    dlgCols = cols || DLG_COLS;
+    dlgRowClass = cols ? rowClass : RSM.dimRow;
     dlgRows = rows.slice().sort(RSM.byTitle);
     dlgState = { sort: -1, desc: false };
     RSM.$('dlgTitle').textContent = title + '（' + rows.length + ' 譜面）';

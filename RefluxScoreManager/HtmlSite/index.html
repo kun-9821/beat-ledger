@@ -17,6 +17,7 @@
   <button type="button" data-tab="scores">曲スコア一覧</button>
   <button type="button" data-tab="pb">自己ベスト更新</button>
   <button type="button" data-tab="stats">統計</button>
+  <button type="button" data-tab="ac">AC比較</button>
 </nav>
 
 <section id="tab-scores" class="tab" hidden>
@@ -79,6 +80,31 @@
     曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。</footer>
 </section>
 
+<section id="tab-ac" class="tab" hidden>
+  <div class="filters">
+    <label>AC <select id="ac-ver"></select></label>
+    <span class="seg" id="ac-side"><button type="button" data-v="SP">SP</button><button type="button" data-v="DP">DP</button></span>
+    <label>絞り込み <select id="ac-preset"></select></label>
+    <label><input type="checkbox" id="ac-hidden"> INF の未解禁・非表示（LOCKED・NOT DISPLAYED）の譜面も INF にあるものとして数える</label>
+    <input id="ac-search" type="search" placeholder="曲名で絞り込み">
+    <span class="seg" id="ac-view"><button type="button" data-v="list">譜面一覧（左 INF・右 AC）</button><button type="button" data-v="cross">ランプ対照表</button></span>
+    <span id="ac-info" class="note"></span>
+  </div>
+  <div id="ac-side-summary" class="subsummary"></div>
+  <div class="body">
+    <nav id="ac-tree" class="tree" aria-label="フォルダ"></nav>
+    <section class="listwrap">
+      <table id="ac-list"><thead></thead><tbody></tbody></table>
+      <p id="ac-cross-note" class="caption" hidden>縦: INF のクリアマーク、横: AC のクリアマーク。緑 = INF の方が良い、赤 = AC の方が良い、灰色 = 同じ（PERFECT は FULLCOMBO と同じ扱い）。数値をクリックすると対象の譜面一覧</p>
+      <table id="ac-cross" class="stats" hidden></table>
+      <p id="ac-empty" class="empty" hidden></p>
+    </section>
+  </div>
+  <footer class="summary"><span id="ac-summary"></span><br>
+    フォルダの件数は絞り込みのとおりに数えます（Lv・シリーズは INF の値。AC だけの譜面は AC の値）。クリアマークのフォルダは INF のクリアマークです。INF の PERFECT は FULLCOMBO と同じに比べます（AC の CSV に PERFECT は無い）。
+    AC の EX スコアが空欄の譜面は、そのバージョンでプレーしていない譜面（ランプだけが前作から引き継がれている）です。</footer>
+</section>
+
 <div id="lightbox" class="lightbox" hidden>
   <div class="lb-bar">
     <span id="lbCaption" class="lb-caption"></span>
@@ -99,10 +125,12 @@
 <script src="{{data/charts.js}}"></script>
 <script src="{{data/scores.js}}"></script>
 <script src="{{data/pb.js}}"></script>
+<script src="{{data/ac.js}}"></script>
 <script src="{{assets/common.js}}"></script>
 <script src="{{assets/pb.js}}"></script>
 <script src="{{assets/scores.js}}"></script>
 <script src="{{assets/stats.js}}"></script>
+<script src="{{assets/accompare.js}}"></script>
 <script src="{{assets/app.js}}"></script>
 </body>
 </html>

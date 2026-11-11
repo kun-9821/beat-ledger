@@ -21,6 +21,11 @@
   --lamp-HC: #ffc4c4;
   --lamp-EX: #ffee99;
   --lamp-FC: #b8f0f0;
+  --inf-better: #dcf0dc;
+  --ac-better: #f8dede;
+  --same: #ebebeb;
+  --inf-better-fg: #007800;
+  --ac-better-fg: #be1e1e;
 }
 
 * { box-sizing: border-box; }
@@ -139,6 +144,17 @@ table.stats tr.sec td { background: var(--section); font-weight: 700; }
 table.stats td.num { text-align: right; cursor: pointer; }
 table.stats td.num:hover { background: var(--select); }
 table.stats .total { font-weight: 700; }
+
+/* AC比較 */
+.subsummary { padding: 4px 16px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.subsummary:empty { display: none; }
+td.cmp { color: var(--muted); }
+td.cmp-inf { color: var(--inf-better-fg); font-weight: 600; }
+td.cmp-ac { color: var(--ac-better-fg); font-weight: 600; }
+table.stats td.x-inf { background: var(--inf-better); }
+table.stats td.x-ac { background: var(--ac-better); }
+table.stats td.x-same { background: var(--same); }
+table.stats td.x-inf:hover, table.stats td.x-ac:hover, table.stats td.x-same:hover { background: var(--select); }
 
 .summary { padding: 6px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 

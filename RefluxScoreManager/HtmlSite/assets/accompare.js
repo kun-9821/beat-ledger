@@ -1,0 +1,289 @@
+/* AC比較 tab: the arcade scores (data/ac.js, the charts of each version in data/ac-NN.js, loaded when chosen) beside the INFINITAS charts,
+   as on the client's AC比較 tab: folder tree counted with the chosen filter, the chart list (INF on the left, AC on the right) and the lamp table */
+(function () {
+  'use strict';
+  var RSM = window.RSM, $ = RSM.$, esc = RSM.esc;
+  var A = window.RSM_AC || { lamps: [], matches: [], versions: [] };
+  window.RSM_AC_DATA = window.RSM_AC_DATA || {};
+  var MATCH_JA = { alias: '別名', user: '別名（ユーザー）', normalized: '機械的な正規化', duplicate: '重複（INF の同じ曲に別の AC の曲名）' };
+  /* Lamp code → clear mark, and the clear mark's rank (PERFECT counts as FULL COMBO: the arcade CSV has no PERFECT) */
+  var LAMP_MARK = { NP: 'NO PLAY', F: 'FAILED', AC: 'ASSIST CLEAR', EC: 'EASY CLEAR', NC: 'CLEAR', HC: 'HARD CLEAR', EX: 'EXHARD CLEAR', FC: 'FULLCOMBO CLEAR' };
+  var MARK_RANK = { 'PERFECT CLEAR': 7, 'FULLCOMBO CLEAR': 7, 'EXHARD CLEAR': 6, 'HARD CLEAR': 5, 'CLEAR': 4, 'EASY CLEAR': 3, 'ASSIST CLEAR': 2, 'FAILED': 1 };
+  function at(a, i) { return a && a[i] !== undefined ? a[i] : null; }
+
+  var PRESETS = [
+    { name: 'すべての譜面', f: function (r, inf) { return inf || r.inAc; } },
+    { name: 'INF・AC の両方にある譜面', f: function (r, inf) { return inf && r.inAc; } },
+    { name: 'クリアランプ: INF の方が良い', f: function (r, inf) { return inf && r.inAc && r.infRank > r.acRank; } },
+    { name: 'クリアランプ: AC の方が良い', f: function (r, inf) { return inf && r.inAc && r.acRank > r.infRank; } },
+    { name: 'クリアランプ: 同じ（未プレー同士を除く）', f: function (r, inf) { return inf && r.inAc && r.infRank === r.acRank && r.infRank > 0; } },
+    { name: 'EXスコア: INF の方が上', f: function (r, inf) { return inf && r.inAc && r.ex > 0 && r.acEx > 0 && r.ex > r.acEx; } },
+    { name: 'EXスコア: AC の方が上', f: function (r, inf) { return inf && r.inAc && r.ex > 0 && r.acEx > 0 && r.acEx > r.ex; } },
+    { name: 'INF だけにある譜面', f: function (r, inf) { return inf && !r.inAc; } },
+    { name: 'AC だけにある譜面', f: function (r, inf) { return r.inAc && !inf; } }
+  ];
+
+  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, sel: '', open: {}, sort: -1, desc: false };
+  var cache = {};
+
+  function version(no) { return A.versions.filter(function (v) { return v.no === no; })[0]; }
+  function onInf(r) { return r.inInf && (state.hidden || !r.infHidden); }
+
+  /* Songs of charts.js by id (for arcade-only charts of songs INFINITAS has) */
+  var songs = {};
+  RSM.charts.forEach(function (c) { if (!songs[c.songId]) { songs[c.songId] = c; } });
+
+  /* Rows of one version and side: every INFINITAS chart of the side (with the arcade chart when there is one), then the arcade-only charts */
+  function rowsOf(no, side) {
+    var key = no + side;
+    if (cache[key]) { return cache[key]; }
+    var V = window.RSM_AC_DATA[no], D = V[side], series = V.series || {};
+    var acByChart = {};
+    D.inf.forEach(function (a) { acByChart[a[0]] = a; });
+    function ac(r, a, lvIdx) {
+      var lamp = A.lamps[at(a, lvIdx + 3)] || 'NP';
+      r.inAc = true; r.acLevel = at(a, lvIdx); r.acEx = at(a, lvIdx + 1); r.acMiss = at(a, lvIdx + 2);
+      r.acCm = LAMP_MARK[lamp]; r.acRank = A.lamps.indexOf(lamp); r.acDl = at(a, lvIdx + 4) == null ? null : RSM.djLevels[a[lvIdx + 4]];
+    }
+    var rows = [], byChart = {};
+    RSM.sideCharts(side).forEach(function (c) {
+      var hidden = !RSM.unlocked(c);
+      var r = {
+        i: c.i, k: null, title: c.title, typeIdx: c.typeIdx, type: c.type, seriesNo: c.seriesNo, seriesName: c.seriesName, songKey: c.songId,
+        inInf: true, infHidden: hidden, level: c.level, cm: c.cm, dl: c.dl, ex: c.ex, miss: c.miss, infRank: hidden ? 0 : MARK_RANK[c.cm] || 0,
+        inAc: false, acRank: null, acTitle: null, match: null
+      };
+      var a = acByChart[c.i];
+      if (a) { ac(r, a, 1); r.acTitle = at(a, 6); r.match = A.matches[at(a, 7) || 0]; }
+      rows.push(r);
+      byChart[c.i] = r;
+    });
+    var only = D.only.map(function (a, k) {
+      var song = a[0] != null ? songs[a[0]] : null, typeIdx = a[1];
+      var title = song ? song.title : a[8];
+      var r = {
+        i: null, k: k, title: title, typeIdx: typeIdx, type: RSM.chartTypes[typeIdx], seriesNo: a[7],
+        seriesName: song ? song.seriesName : series[a[7]] || RSM.seriesName(a[7]), songKey: a[0] != null ? a[0] : 'ac:' + a[8],
+        inInf: false, infHidden: false, level: null, cm: null, dl: null, ex: null, miss: null, infRank: 0,
+        acTitle: song ? at(a, 8) : null, match: A.matches[at(a, 9) || 0]
+      };
+      ac(r, a, 2);
+      rows.push(r);
+      return r;
+    });
+    return (cache[key] = { rows: rows, byChart: byChart, only: only, folders: D.folders || {} });
+  }
+
+  /* The rows of a folder key (g<id>: every chart of the side, f<id>: the folder) */
+  function folderRows(data, key) {
+    var f = RSM.findFolder(key);
+    if (!f) { return []; }
+    if (!f.folder) { return data.rows; }
+    var list = [];
+    f.folder.charts.forEach(function (i) { if (data.byChart[i]) { list.push(data.byChart[i]); } });
+    var prev = -1;
+    (data.folders[f.folder.id] || []).forEach(function (t) {
+      if (t > 0) { prev += t; list.push(data.only[prev]); } else { for (var n = 0; n < -t; n++) { list.push(data.only[++prev]); } }
+    });
+    return list;
+  }
+
+  /* "INF 全 N曲 n譜面、AC 全 N曲 n譜面、共通 N曲 n譜面" */
+  function counts(rows) {
+    var infSongs = {}, acSongs = {}, ic = 0, ac = 0, bc = 0;
+    rows.forEach(function (r) {
+      var i = onInf(r);
+      if (i) { infSongs[r.songKey] = 1; ic++; }
+      if (r.inAc) { acSongs[r.songKey] = 1; ac++; }
+      if (i && r.inAc) { bc++; }
+    });
+    var bs = Object.keys(infSongs).filter(function (k) { return acSongs[k]; }).length;
+    return 'INF 全 ' + RSM.n0(Object.keys(infSongs).length) + '曲 ' + RSM.n0(ic) + '譜面　AC 全 ' + RSM.n0(Object.keys(acSongs).length) + '曲 ' + RSM.n0(ac)
+      + '譜面　共通 ' + RSM.n0(bs) + '曲 ' + RSM.n0(bc) + '譜面';
+  }
+
+  function compare(r) {
+    var inf = onInf(r);
+    if (inf && !r.inAc) { return 'INFのみ'; }
+    if (!inf && r.inAc) { return 'ACのみ'; }
+    if (!inf) { return ''; }
+    if (r.infRank > r.acRank) { return 'INF▲'; }
+    if (r.acRank > r.infRank) { return 'AC▲'; }
+    return r.infRank > 0 ? '=' : '';
+  }
+  var COMPARE_KEY = { 'INF▲': 0, '=': 1, 'AC▲': 2, '': 3, 'INFのみ': 4, 'ACのみ': 5 };
+  function exGap(r) { return r.ex > 0 && r.acEx > 0 ? r.ex - r.acEx : null; }
+  function lvDiff(r) { return r.inInf && r.inAc && r.level !== r.acLevel; }
+  function num(v) { return v == null ? '' : v; }
+
+  var COLS = [
+    { h: '曲名', cls: 'title', key: function (r) { return r.title.toLowerCase(); }, html: function (r) { return '<span title="' + esc(r.title) + '">' + esc(r.title) + '</span>'; } },
+    { h: '登場作品', key: function (r) { return r.seriesNo; }, html: function (r) { return esc(r.seriesName); } },
+    { h: '譜面', key: function (r) { return r.typeIdx; }, html: function (r) { return r.type; } },
+    { h: 'INF Lv', cls: 'r', key: function (r) { return r.inInf ? r.level : -1; }, html: function (r) { return r.inInf ? r.level : ''; } },
+    { h: 'INF クリアマーク', key: function (r) { return r.inInf ? RSM.clearMarks.indexOf(r.cm) : -1; }, html: function (r) { return r.inInf ? r.cm : ''; },
+      td: function (r) { return r.inInf ? RSM.markClass(r.cm) : ''; } },
+    { h: 'INF DJ LEVEL', key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? r.dl : ''; } },
+    { h: 'INF EX', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return r.ex > 0 ? r.ex : ''; } },
+    { h: 'INF ミス', cls: 'r', key: function (r) { return r.ex > 0 && r.miss != null ? r.miss : 1e9; }, html: function (r) { return r.ex > 0 ? num(r.miss == null ? '-' : r.miss) : ''; } },
+    { h: '比較', cls: 'c', key: function (r) { return COMPARE_KEY[compare(r)]; }, html: function (r) { return compare(r); },
+      td: function (r) { var c = compare(r); return c === 'INF▲' ? 'cmp-inf' : c === 'AC▲' ? 'cmp-ac' : 'cmp'; } },
+    { h: 'AC クリアマーク', key: function (r) { return r.acRank == null ? -1 : r.acRank; }, html: function (r) { return r.acCm || ''; },
+      td: function (r) { return r.inAc ? RSM.markClass(r.acCm) : ''; } },
+    { h: 'AC DJ LEVEL', key: function (r) { return r.acDl == null ? -1 : RSM.djLevels.indexOf(r.acDl); }, html: function (r) { return r.acDl || ''; } },
+    { h: 'AC EX', cls: 'r', key: function (r) { return r.acEx == null ? -1 : r.acEx; }, html: function (r) { return num(r.acEx); } },
+    { h: 'AC ミス', cls: 'r', key: function (r) { return r.acEx > 0 && r.acMiss != null ? r.acMiss : 1e9; }, html: function (r) { return r.acEx > 0 ? num(r.acMiss == null ? '-' : r.acMiss) : ''; } },
+    { h: 'AC Lv', cls: 'r', key: function (r) { return r.acLevel == null ? -1 : r.acLevel; }, html: function (r) { return num(r.acLevel); } },
+    { h: 'EX差（INF−AC）', cls: 'r', key: function (r) { var g = exGap(r); return g == null ? -1e9 : g; },
+      html: function (r) { var g = exGap(r); return g == null ? '' : g > 0 ? '+' + g : String(g); } },
+    { h: 'Lv違い', cls: 'c', key: function (r) { return lvDiff(r) ? 0 : 1; }, html: function (r) { return lvDiff(r) ? '≠' : ''; } },
+    { h: 'AC の曲名', key: function (r) { return r.acTitle || ''; }, html: function (r) { return esc(r.acTitle || ''); } },
+    { h: '照合', key: function (r) { return r.match || ''; }, html: function (r) { return MATCH_JA[r.match] || ''; } }
+  ];
+  function rowClass(r) { return r.inInf && r.infHidden ? 'dim' : ''; }
+
+  /* Lamp table: INF clear mark (rows) × AC clear mark (columns) */
+  var INF_MARKS = ['PERFECT CLEAR', 'FULLCOMBO CLEAR', 'EXHARD CLEAR', 'HARD CLEAR', 'CLEAR', 'EASY CLEAR', 'ASSIST CLEAR', 'FAILED', 'NO PLAY'];
+  var AC_MARKS = ['FULLCOMBO CLEAR', 'EXHARD CLEAR', 'HARD CLEAR', 'CLEAR', 'EASY CLEAR', 'ASSIST CLEAR', 'FAILED', 'NO PLAY'];
+  var HIDDEN = '未解禁・非表示', NOT_INF = 'INF に無い', NOT_AC = 'AC に無い', TOTAL = '合計';
+  function rank(label) { return label === HIDDEN ? 0 : label === 'NO PLAY' ? 0 : MARK_RANK[label]; }
+  function infLabel(r) { return !r.inInf || (r.infHidden && !state.hidden) ? NOT_INF : r.infHidden ? HIDDEN : r.cm; }
+  function acLabel(r) { return r.inAc ? r.acCm : NOT_AC; }
+
+  var crossCells = null;
+  function renderCross(rows) {
+    var cells = {};
+    rows.forEach(function (r) { var k = infLabel(r) + '\t' + acLabel(r); (cells[k] = cells[k] || []).push(r); });
+    var rowLabels = INF_MARKS.concat([HIDDEN, NOT_INF]).filter(function (l) {
+      return INF_MARKS.indexOf(l) >= 0 || Object.keys(cells).some(function (k) { return k.split('\t')[0] === l; });
+    });
+    var colLabels = AC_MARKS.concat([NOT_AC]);
+    function pick(rl, cl) {
+      var list = [];
+      Object.keys(cells).forEach(function (k) {
+        var p = k.split('\t');
+        if ((rl === TOTAL || p[0] === rl) && (cl === TOTAL || p[1] === cl)) { list = list.concat(cells[k]); }
+      });
+      return list;
+    }
+    crossCells = pick;
+    var h = '<thead><tr><th>INF ＼ AC</th>' + colLabels.concat([TOTAL]).map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    rowLabels.concat([TOTAL]).forEach(function (rl) {
+      h += '<tr' + (rl === TOTAL ? ' class="total"' : '') + '><td>' + esc(rl) + '</td>';
+      colLabels.concat([TOTAL]).forEach(function (cl) {
+        var n = pick(rl, cl).length, cls = 'num';
+        var ir = rank(rl), ar = rank(cl);
+        if (ir != null && ar != null) { cls += ir > ar ? ' x-inf' : ir < ar ? ' x-ac' : ' x-same'; }
+        if (cl === TOTAL) { cls += ' total'; }
+        h += '<td class="' + cls + '" data-r="' + esc(rl) + '" data-c="' + esc(cl) + '">' + RSM.n0(n) + '</td>';
+      });
+      h += '</tr>';
+    });
+    $('ac-cross').innerHTML = h + '</tbody>';
+  }
+  $('ac-cross').addEventListener('click', function (e) {
+    var td = e.target.closest('td.num');
+    if (!td || !crossCells) { return; }
+    var rows = crossCells(td.dataset.r, td.dataset.c);
+    if (rows.length) { RSM.showCharts(state.side + ' INF ' + td.dataset.r + ' × AC ' + td.dataset.c, rows, COLS, rowClass); }
+  });
+
+  function defaultFolder() {
+    var g = RSM.groups[0];
+    if (!g) { return ''; }
+    state.open[g.id] = true;
+    return g.folders.length ? 'f' + g.folders[g.folders.length - 1].id : 'g' + g.id;
+  }
+
+  function fillVersions() {
+    $('ac-ver').innerHTML = A.versions.map(function (v) {
+      return '<option value="' + v.no + '">' + esc(v.name) + '（' + Object.keys(v.files).join('・') + '）</option>';
+    }).join('');
+    $('ac-preset').innerHTML = PRESETS.map(function (p, i) { return '<option value="' + i + '">' + esc(p.name) + '</option>'; }).join('');
+  }
+
+  function showEmpty(text) {
+    $('ac-tree').innerHTML = '';
+    $('ac-list').tHead.innerHTML = '';
+    $('ac-list').tBodies[0].innerHTML = '';
+    $('ac-cross').innerHTML = '';
+    $('ac-empty').hidden = false;
+    $('ac-empty').textContent = text;
+    $('ac-side-summary').textContent = '';
+    $('ac-summary').textContent = '';
+  }
+
+  /* Loads data/ac-NN.js once (a script tag, so it also works from file://) */
+  var loading = {};
+  function load(v, done) {
+    if (window.RSM_AC_DATA[v.no]) { done(); return; }
+    if (loading[v.no]) { return; }
+    loading[v.no] = true;
+    var s = document.createElement('script');
+    s.src = v.file;
+    s.onload = function () { loading[v.no] = false; done(); };
+    s.onerror = function () { loading[v.no] = false; showEmpty(v.name + ' のデータ（' + v.file + '）を読み込めませんでした。'); };
+    document.body.appendChild(s);
+  }
+
+  function render() {
+    RSM.seg($('ac-side'), state.side, function (v) { state.side = v; render(); });
+    RSM.seg($('ac-view'), state.view, function (v) { state.view = v; render(); });
+    var v = version(state.ver);
+    RSM.setHash(['ac', state.ver, state.side, state.view, state.sel]);
+    if (!v) { showEmpty('AC のスコアはありません（クライアントの「AC比較」タブで CSV を取り込むと、ここに出ます）。'); return; }
+    $('ac-ver').value = String(v.no);
+    var file = v.files[state.side];
+    $('ac-info').textContent = Object.keys(v.files).map(function (s) {
+      var f = v.files[s];
+      return s + ': ' + RSM.n0(f.songs) + '曲・最終プレー ' + (f.newestPlay || '-');
+    }).join('　');
+    if (!file) { showEmpty(v.name + ' の ' + state.side + ' の CSV は取り込まれていません。'); return; }
+    if (!window.RSM_AC_DATA[v.no]) { showEmpty('読み込み中…'); load(v, render); return; }
+    var data = rowsOf(v.no, state.side), preset = PRESETS[state.preset];
+    var pass = function (r) { return preset.f(r, onInf(r)); };
+    $('ac-side-summary').textContent = state.side + ' 全体（INF と AC ' + v.name + '）　' + counts(data.rows);
+    RSM.folderTree($('ac-tree'), state.side, state, function (k) { state.sel = k; render(); }, function (f) {
+      return folderRows(data, 'f' + f.id).filter(pass).length;
+    });
+    var all = state.sel ? folderRows(data, state.sel) : [];
+    var text = $('ac-search').value.trim().toLowerCase();
+    var rows = all.filter(pass).filter(function (r) {
+      return !text || r.title.toLowerCase().indexOf(text) >= 0 || (r.acTitle || '').toLowerCase().indexOf(text) >= 0;
+    });
+    var list = state.view === 'list';
+    $('ac-list').hidden = !list;
+    $('ac-cross').hidden = list;
+    $('ac-cross-note').hidden = list;
+    if (list) {
+      RSM.table($('ac-list'), COLS, state.sort < 0 ? rows.slice().sort(RSM.byTitle) : rows, state, render, rowClass);
+    } else {
+      renderCross(rows);
+    }
+    $('ac-empty').hidden = rows.length > 0 || !list;
+    $('ac-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
+    $('ac-summary').textContent = state.sel
+      ? RSM.folderLabel(state.sel) + '　' + counts(all) + '　｜　表示（' + preset.name + (text ? '・「' + text + '」' : '') + '）: ' + RSM.n0(rows.length) + ' 譜面'
+      : '';
+  }
+
+  fillVersions();
+  $('ac-ver').addEventListener('change', function () { state.ver = Number(this.value); render(); });
+  $('ac-preset').addEventListener('change', function () { state.preset = Number(this.value); render(); });
+  $('ac-hidden').addEventListener('change', function () { state.hidden = this.checked; render(); });
+  $('ac-search').addEventListener('input', render);
+
+  /* #ac/33/SP/list/f12 */
+  RSM.tabs.ac = {
+    show: function (args) {
+      var no = Number(args[0]);
+      if (version(no)) { state.ver = no; }
+      if (args[1] === 'SP' || args[1] === 'DP') { state.side = args[1]; }
+      if (args[2] === 'list' || args[2] === 'cross') { state.view = args[2]; }
+      var f = args[3] && RSM.findFolder(args[3]);
+      state.sel = f ? args[3] : state.sel || defaultFolder();
+      if (f) { state.open[f.group.id] = true; }
+      render();
+    }
+  };
+})();
