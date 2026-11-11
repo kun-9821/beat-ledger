@@ -37,6 +37,8 @@ namespace Reflux.ScoreManager
         /// <summary>My clear / play counts kept by the game (null for rivals or before the core read them)</summary>
         public int? ClearCount { get; set; }
         public int? PlayCount { get; set; }
+        /// <summary>Game version (yyyymmddnn) the client first saw the chart in, null for charts it had from the first sync</summary>
+        public string AddedVersion { get; set; }
         /// <summary>Rival views only: my own EX score and clear mark of the chart</summary>
         public int? MyExScore { get; set; }
         public string MyClearMark { get; set; }
@@ -187,7 +189,7 @@ namespace Reflux.ScoreManager
     public sealed class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 12;
+        const int SchemaVersion = 13;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -394,6 +396,20 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
                 /* v12: DOUBLE BATTLE / H-RANDOM plays (the game keeps no best for them) */
                 Exec("ALTER TABLE play ADD COLUMN battle INTEGER; ALTER TABLE play ADD COLUMN hran INTEGER;", tx);
             }
+            if (version >= 1 && version < 13 && !HasColumn("chart", "added_version"))
+            {
+                /* v13: when the client first saw each song and chart (the game has no release dates). Unknown for what was there before */
+                Exec("DROP VIEW IF EXISTS v_ac_chart; DROP VIEW IF EXISTS v_chart; DROP VIEW IF EXISTS v_chart_base;" +
+                     "DROP VIEW IF EXISTS v_rival_chart; DROP VIEW IF EXISTS v_rival_chart_base;" +
+                     "ALTER TABLE song ADD COLUMN added_version TEXT; ALTER TABLE song ADD COLUMN added_at TEXT;" +
+                     "ALTER TABLE chart ADD COLUMN added_version TEXT; ALTER TABLE chart ADD COLUMN added_at TEXT;", tx);
+                /* The 20 LEGGENDARIA charts of 2026111100, found by comparing the exports before and after the update */
+                Exec(@"UPDATE chart SET added_version = '2026111100' WHERE (song_id, difficulty) IN (VALUES
+                    ('15056', 'SPL'), ('16009', 'DPL'), ('19049', 'SPL'), ('19049', 'DPL'), ('22009', 'SPL'), ('22009', 'DPL'),
+                    ('25026', 'SPL'), ('25026', 'DPL'), ('25081', 'SPL'), ('25081', 'DPL'), ('27066', 'SPL'), ('27066', 'DPL'),
+                    ('29001', 'SPL'), ('29001', 'DPL'), ('29044', 'SPL'), ('29044', 'DPL'), ('31053', 'SPL'), ('31053', 'DPL'),
+                    ('80044', 'SPL'), ('80044', 'DPL'))", tx);
+            }
             if (version >= 1)
             {
                 Exec($"PRAGMA user_version = {SchemaVersion}", tx);
@@ -414,7 +430,9 @@ CREATE TABLE IF NOT EXISTS song (
     listed      INTEGER,               -- 0 = not in the game's unlock data (not shown on song select)
     pack_item_id TEXT,                 -- song pack (unlock data music_pack_item_id, I1800001..), null if not sold in a pack
     title_reading  TEXT,               -- title reading in katakana (the game sorts song select lists by it)
-    artist_reading TEXT                -- artist reading in katakana
+    artist_reading TEXT,               -- artist reading in katakana
+    added_version TEXT,                -- game version (yyyymmddnn) the client first saw the song in, null: there from the first sync
+    added_at      TEXT                 -- UTC, ISO 8601, when the client first saw it
 );
 CREATE TABLE IF NOT EXISTS chart (
     song_id     TEXT NOT NULL REFERENCES song(song_id),
@@ -426,6 +444,8 @@ CREATE TABLE IF NOT EXISTS chart (
     bpm         TEXT,
     bpm_min     INTEGER,
     bpm_max     INTEGER,
+    added_version TEXT,                 -- game version (yyyymmddnn) the client first saw the chart in, null: there from the first sync
+    added_at      TEXT,                 -- UTC, ISO 8601, when the client first saw it
     PRIMARY KEY (song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS score (
@@ -543,7 +563,7 @@ SELECT
     COALESCE(se.name, 'Ver.' || s.series_no) AS series_name,
     s.unlock_type, s.label, s.pack_item_id,
     sc.unlocked, sc.lamp, sc.grade, sc.ex_score, sc.miss_count, sc.pgreat, sc.great, sc.bad, sc.poor,
-    sc.clear_count, sc.play_count,
+    sc.clear_count, sc.play_count, c.added_version, c.added_at,
     CASE
         WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN sc.unlocked = 0 THEN 'LOCKED'
@@ -592,7 +612,7 @@ SELECT
     s.unlock_type, s.label, s.pack_item_id,
     1 AS unlocked, rs.lamp, g.grade, rs.ex_score,
     NULL AS miss_count, NULL AS pgreat, NULL AS great, NULL AS bad, NULL AS poor,
-    NULL AS clear_count, NULL AS play_count,
+    NULL AS clear_count, NULL AS play_count, c.added_version, c.added_at,
     CASE
         WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN rs.lamp IS NULL THEN 'NO PLAY'
@@ -728,12 +748,18 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         #endregion
 
         #region Sync from core
-        public void SaveSongsAndCharts(IEnumerable<SongDto> songs, IEnumerable<ChartDto> charts)
+        /// <param name="gameVersion">The core's game version (P2D:J:B:A:yyyymmddnn): songs and charts not in the database yet are recorded
+        /// as added in it, except on the first sync (an empty database), where nothing is known about when they were added</param>
+        public void SaveSongsAndCharts(IEnumerable<SongDto> songs, IEnumerable<ChartDto> charts, string gameVersion)
         {
             var now = DateTime.UtcNow.ToString("o");
             using var tx = conn.BeginTransaction();
-            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at, listed, pack_item_id, title_reading, artist_reading)
-                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now, $listed, $pack, $tr, $ar)
+            bool firstSync;
+            using (var cmd = Command("SELECT NOT EXISTS (SELECT 1 FROM chart)", tx)) { firstSync = Convert.ToInt64(cmd.ExecuteScalar()) == 1; }
+            var addedVersion = firstSync ? null : Names.GameVersionNumber(gameVersion) ?? "";
+            var addedAt = firstSync ? null : now;
+            using (var cmd = Command(@"INSERT INTO song (song_id, title, title2, artist, genre, series_no, unlock_type, label, updated_at, listed, pack_item_id, title_reading, artist_reading, added_version, added_at)
+                VALUES ($id, $t, $t2, $a, $g, $s, $u, $l, $now, $listed, $pack, $tr, $ar, $av, $aa)
                 ON CONFLICT (song_id) DO UPDATE SET title = excluded.title, title2 = excluded.title2, artist = excluded.artist,
                     genre = excluded.genre, series_no = excluded.series_no, unlock_type = excluded.unlock_type,
                     label = excluded.label, updated_at = excluded.updated_at, listed = excluded.listed, pack_item_id = excluded.pack_item_id,
@@ -744,12 +770,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     Bind(cmd, ("$id", s.Id), ("$t", s.Title ?? ""), ("$t2", s.Title2), ("$a", s.Artist), ("$g", s.Genre),
                         ("$s", s.Folder), ("$u", s.UnlockType), ("$l", s.Label), ("$now", now),
                         ("$listed", s.Listed.HasValue ? (s.Listed.Value ? 1 : 0) : (object)null), ("$pack", s.PackItemId),
-                        ("$tr", s.TitleReading), ("$ar", s.ArtistReading));
+                        ("$tr", s.TitleReading), ("$ar", s.ArtistReading), ("$av", addedVersion), ("$aa", addedAt));
                     cmd.ExecuteNonQuery();
                 }
             }
-            using (var cmd = Command(@"INSERT INTO chart (song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_min, bpm_max)
-                VALUES ($id, $d, $side, $type, $lv, $n, $bpm, $min, $max)
+            using (var cmd = Command(@"INSERT INTO chart (song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_min, bpm_max, added_version, added_at)
+                VALUES ($id, $d, $side, $type, $lv, $n, $bpm, $min, $max, $av, $aa)
                 ON CONFLICT (song_id, difficulty) DO UPDATE SET level = excluded.level, notes = excluded.notes,
                     bpm = excluded.bpm, bpm_min = excluded.bpm_min, bpm_max = excluded.bpm_max", tx))
             {
@@ -758,7 +784,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     var (bpm, min, max) = ParseBpm(c.Bpm);
                     Bind(cmd, ("$id", c.SongId), ("$d", c.Difficulty), ("$side", c.Difficulty[..2]),
                         ("$type", Names.ChartTypes.GetValueOrDefault(c.Difficulty[2], c.Difficulty)),
-                        ("$lv", c.Level), ("$n", c.Notes), ("$bpm", bpm), ("$min", min), ("$max", max));
+                        ("$lv", c.Level), ("$n", c.Notes), ("$bpm", bpm), ("$min", min), ("$max", max), ("$av", addedVersion), ("$aa", addedAt));
                     cmd.ExecuteNonQuery();
                 }
             }
@@ -959,7 +985,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
-                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count
+                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version
                 FROM {from} WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -999,6 +1025,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     MyClearMark = r.IsDBNull(26) ? null : r.GetString(26),
                     ClearCount = NullableInt(r, 27),
                     PlayCount = NullableInt(r, 28),
+                    AddedVersion = r.IsDBNull(29) ? null : r.GetString(29),
                 });
             }
             return rows;

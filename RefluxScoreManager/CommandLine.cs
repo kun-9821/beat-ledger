@@ -125,7 +125,7 @@ namespace Reflux.ScoreManager
             if (status.SongsRevision > 0)
             {
                 var songs = await api.GetSongsAsync();
-                db.SaveSongsAndCharts(songs, await api.GetChartsAsync());
+                db.SaveSongsAndCharts(songs, await api.GetChartsAsync(), status.GameVersion);
                 db.SetSynced("songs", DateTime.UtcNow);
                 got.Add($"曲 {songs.Count}");
             }

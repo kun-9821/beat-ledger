@@ -295,6 +295,14 @@ namespace Reflux.ScoreManager
         public static string FormatInfinitasId(string id) =>
             id != null && id.Length == 13 && id[0] == 'C' ? $"C-{id.Substring(1, 4)}-{id.Substring(5, 4)}-{id.Substring(9, 4)}" : id ?? "";
 
+        /// <summary>P2D:J:B:A:2026111100 → 2026111100, null when unknown</summary>
+        public static string GameVersionNumber(string gameVersion) =>
+            string.IsNullOrEmpty(gameVersion) ? null : gameVersion[(gameVersion.LastIndexOf(':') + 1)..];
+
+        /// <summary>Added version 2026111100 → 2026/11/11 (the date of the game update), "" when unknown</summary>
+        public static string AddedDate(string addedVersion) =>
+            addedVersion is { Length: >= 8 } v && v[..8].All(char.IsDigit) ? $"{v[..4]}/{v[4..6]}/{v[6..8]}" : addedVersion == "" ? "?" : "";
+
         public static string AttachStateJa(string state) => state switch
         {
             "waitingForProcess" => "INFINITAS 待機中",

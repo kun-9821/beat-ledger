@@ -380,7 +380,7 @@ namespace Reflux.ScoreManager
                 SetStatus("曲・譜面データを取得中...");
                 var songs = await client.GetSongsAsync();
                 var charts = await client.GetChartsAsync();
-                await Task.Run(() => db.SaveSongsAndCharts(songs, charts));
+                await Task.Run(() => db.SaveSongsAndCharts(songs, charts, status.GameVersion));
                 syncedSongsRevision = status.SongsRevision;
                 db.SetSynced("songs", DateTime.UtcNow);
                 changed = true;

@@ -40,6 +40,7 @@ namespace Reflux.ScoreManager
             C("譜面", 100, HorizontalAlignment.Left, r => r.ChartType, r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
             C("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
             C("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
+            C("追加", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
         };
 
         static readonly Column[] SelfColumns = ChartColumns.Concat(new[]
