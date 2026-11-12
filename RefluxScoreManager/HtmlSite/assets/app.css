@@ -24,6 +24,8 @@
   --inf-better: #dcf0dc;
   --ac-better: #f8dede;
   --same: #ebebeb;
+  --target: #fff4c2;
+  --target-line: #e0a000;
   --inf-better-fg: #007800;
   --ac-better-fg: #be1e1e;
 }
@@ -133,6 +135,20 @@ td.artist { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
   padding: 0 6px; color: var(--accent);
 }
 .shot:hover { background: var(--select); }
+/* 自己ベスト更新: the link button and the picked row (clicked or given in the address) */
+#pb-list tbody tr[data-i] { cursor: pointer; }
+.link {
+  border: 0; background: none; cursor: pointer; padding: 0 2px; font-size: 12px; opacity: .45;
+}
+.link:hover, tr.target .link { opacity: 1; }
+tr.target td { box-shadow: inset 0 2px 0 var(--target-line), inset 0 -2px 0 var(--target-line); }
+tr.target td:not(.upd) { background: var(--target); }
+tr.target td:first-child { box-shadow: inset 0 2px 0 var(--target-line), inset 0 -2px 0 var(--target-line), inset 3px 0 0 var(--target-line); }
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 32px);
+  background: #1f2328; color: #fff; padding: 8px 14px; border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); font-size: 13px;
+}
+.toast[hidden] { display: none; }
 .empty { padding: 16px; color: var(--muted); }
 .caption { margin: 8px 8px 6px; font-weight: 600; }
 
