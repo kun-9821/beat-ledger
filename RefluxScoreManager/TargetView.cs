@@ -128,7 +128,7 @@ namespace Reflux.ScoreManager
         {
             var t = settings.Targets;
             yield return ("DJ LEVEL狙い", $"AAA-{t.Aaa}・AA-{t.Aa}・A-{t.A} 以内");
-            yield return ("クリアランプ狙い（閾値）", $"ミスカウント FC {t.FullCombo}・EXHARD {t.ExHard}・HARD {t.Hard}・CLEAR {t.Clear}・EASY {t.Easy}・ASSIST {t.Assist} 以内");
+            yield return ("クリアランプ狙い（閾値）", $"FC: ComboBreak {t.FullComboCb} 以内またはミスカウント {t.FullComboMiss} 以内、ミスカウント EXHARD {t.ExHard}・HARD {t.Hard}・CLEAR {t.Clear}・EASY {t.Easy}・ASSIST {t.Assist} 以内");
             yield return ("クリアランプ狙い（AC再現）", SelectedVersion is int v ? $"AC {VersionName(v)}" : "AC のスコアが未取り込み");
         }
 
@@ -177,6 +177,7 @@ namespace Reflux.ScoreManager
         {
             new("NEXT", 80, HorizontalAlignment.Left, t => DjLevelBorder.NextText(t.Chart), t => DjLevelBorder.NextKey(t.Chart)),
             new("ミスカウント", 80, HorizontalAlignment.Right, t => Played(t.Chart) ? (t.Chart.MissCount?.ToString() ?? "-") : "", t => t.Chart.MissCount ?? int.MaxValue),
+            new("最少CB", 60, HorizontalAlignment.Right, t => t.Chart.BestComboBreak?.ToString() ?? "", t => t.Chart.BestComboBreak ?? int.MaxValue),
             new("クリア/プレー", 85, HorizontalAlignment.Right, t => t.Chart.PlayCount > 0 ? $"{t.Chart.ClearCount}/{t.Chart.PlayCount}" : "", t => t.Chart.PlayCount ?? -1),
         };
 
@@ -244,6 +245,11 @@ namespace Reflux.ScoreManager
         {
             db = database;
             var charts = db.GetCharts(playSide, null);
+            /* The scores are the core's current player's; combo breaks come from that player's plays */
+            var players = db.GetPlayers();
+            var player = CurrentPlayer.InfinitasId ?? (players.Count == 1 ? players[0] : null);
+            var breaks = player == null ? new Dictionary<(string, string), int>() : db.GetBestComboBreaks(player);
+            foreach (var r in charts) { r.BestComboBreak = breaks.TryGetValue((r.SongId, r.Difficulty), out var cb) ? cb : null; }
             Dictionary<(string, string), AcChartRow> ac = new();
             bool acImported = false;
             if (acVer is int ver)
@@ -266,7 +272,7 @@ namespace Reflux.ScoreManager
 
         static int MissLimit(TargetThresholds t, int rank) => rank switch
         {
-            7 => t.FullCombo, 6 => t.ExHard, 5 => t.Hard, 4 => t.Clear, 3 => t.Easy, _ => t.Assist,
+            7 => t.FullComboMiss, 6 => t.ExHard, 5 => t.Hard, 4 => t.Clear, 3 => t.Easy, _ => t.Assist,
         };
 
         static List<Category> Build(List<ChartRow> charts, TargetThresholds t, Dictionary<(string, string), AcChartRow> ac, string acName)
@@ -289,9 +295,13 @@ namespace Reflux.ScoreManager
             foreach (var (name, _, rank) in LampTargets)
             {
                 int margin = MissLimit(t, rank);
-                var rows = ByMiss(charts.Where(r => Rank(r) >= 1 && Rank(r) < rank && r.MissCount is int m && m <= margin))
+                /* フルコン狙い: the fewest combo breaks of the recorded plays OR the miss count (the game keeps no combo break) */
+                bool fc = rank == 7;
+                var rows = ByMiss(charts.Where(r => Rank(r) >= 1 && Rank(r) < rank &&
+                        (r.MissCount is int m && m <= margin || fc && r.BestComboBreak is int cb && cb <= t.FullComboCb)))
                     .Select(r => new TargetRow(r, null, null, null)).ToList();
-                list.Add(new Category($"lamp{rank}", lamp, $"{name}（ミス {margin} 以内）", Kind.Lamp, rows));
+                var label = fc ? $"{name}（CB {t.FullComboCb}・ミス {margin} 以内）" : $"{name}（ミス {margin} 以内）";
+                list.Add(new Category($"lamp{rank}", lamp, label, Kind.Lamp, rows));
             }
 
             var acGroup = acName == null ? "クリアランプ狙い（AC再現・AC のスコアが未取り込み）" : $"クリアランプ狙い（AC再現・{acName}）";
@@ -421,7 +431,8 @@ namespace Reflux.ScoreManager
                 ("AAA狙い: AAA まで EX", Box(), t => t.Aaa, (t, v) => t.Aaa = v),
                 ("AA狙い: AA まで EX", Box(), t => t.Aa, (t, v) => t.Aa = v),
                 ("A狙い: A まで EX", Box(), t => t.A, (t, v) => t.A = v),
-                ("フルコン狙い: ミスカウント", Box(), t => t.FullCombo, (t, v) => t.FullCombo = v),
+                ("フルコン狙い: ComboBreak（最少）", Box(), t => t.FullComboCb, (t, v) => t.FullComboCb = v),
+                ("　または ミスカウント", Box(), t => t.FullComboMiss, (t, v) => t.FullComboMiss = v),
                 ("ExHard狙い: ミスカウント", Box(), t => t.ExHard, (t, v) => t.ExHard = v),
                 ("Hard狙い: ミスカウント", Box(), t => t.Hard, (t, v) => t.Hard = v),
                 ("クリア狙い: ミスカウント", Box(), t => t.Clear, (t, v) => t.Clear = v),

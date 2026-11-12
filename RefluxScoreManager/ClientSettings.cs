@@ -80,7 +80,9 @@ namespace Reflux.ScoreManager
         public int Aaa { get; set; } = 30;
         public int Aa { get; set; } = 30;
         public int A { get; set; } = 30;
-        public int FullCombo { get; set; } = 4;
+        /// <summary>フルコン狙い: listed when the fewest combo breaks of the player's plays OR the miss count is within its threshold</summary>
+        public int FullComboCb { get; set; } = 4;
+        public int FullComboMiss { get; set; } = 5;
         public int ExHard { get; set; } = 25;
         public int Hard { get; set; } = 65;
         public int Clear { get; set; } = 80;

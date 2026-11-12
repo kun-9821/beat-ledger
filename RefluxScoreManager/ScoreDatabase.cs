@@ -42,6 +42,8 @@ namespace Reflux.ScoreManager
         /// <summary>Rival views only: my own EX score and clear mark of the chart</summary>
         public int? MyExScore { get; set; }
         public string MyClearMark { get; set; }
+        /// <summary>狙い目 only: fewest combo breaks among my recorded plays, null when none has one</summary>
+        public int? BestComboBreak { get; set; }
         /// <summary>Rival comparison only: (EX score, lamp code) by rival index</summary>
         public Dictionary<int, (int ex, string lamp)> Rivals { get; set; }
     }
@@ -1179,6 +1181,23 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var list = new List<string>();
             while (r.Read()) { list.Add(r.GetString(0)); }
             return list;
+        }
+
+        /// <summary>
+        /// Fewest combo breaks by chart among one player's plays. The game keeps no combo break in its best, so only plays Reflux recorded have it.
+        /// Plays ended early, DOUBLE BATTLE and H-RANDOM are left out
+        /// </summary>
+        public Dictionary<(string song, string diff), int> GetBestComboBreaks(string infinitasId)
+        {
+            using var cmd = Command(@"SELECT song_id, difficulty, MIN(combo_break) FROM play
+                WHERE infinitas_id = $id AND combo_break IS NOT NULL AND COALESCE(premature_end, 0) = 0
+                  AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0
+                GROUP BY song_id, difficulty");
+            Bind(cmd, ("$id", infinitasId ?? ""));
+            using var r = cmd.ExecuteReader();
+            var map = new Dictionary<(string, string), int>();
+            while (r.Read()) { map[(r.GetString(0), r.GetString(1))] = r.GetInt32(2); }
+            return map;
         }
 
         /// <summary>Plays, newest first. Every filter is optional</summary>
