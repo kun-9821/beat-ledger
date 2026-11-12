@@ -85,12 +85,14 @@
     <label>AC <select id="ac-ver"></select></label>
     <span class="seg" id="ac-side"><button type="button" data-v="SP">SP</button><button type="button" data-v="DP">DP</button></span>
     <label>絞り込み <select id="ac-preset"></select></label>
+    <label><input type="checkbox" id="ac-played" checked> 片方が NO PLAY の譜面を除く</label>
     <label><input type="checkbox" id="ac-hidden"> INF の未解禁・非表示（LOCKED・NOT DISPLAYED）の譜面も INF にあるものとして数える</label>
     <input id="ac-search" type="search" placeholder="曲名で絞り込み">
     <span class="seg" id="ac-view"><button type="button" data-v="list">譜面一覧（左 INF・右 AC）</button><button type="button" data-v="cross">ランプ対照表</button></span>
     <span id="ac-info" class="note"></span>
   </div>
   <div id="ac-side-summary" class="subsummary"></div>
+  <div id="ac-record" class="subsummary"></div>
   <div class="body">
     <nav id="ac-tree" class="tree" aria-label="フォルダ"></nav>
     <section class="listwrap">

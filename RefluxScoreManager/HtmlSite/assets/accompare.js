@@ -23,7 +23,7 @@
     { name: 'AC だけにある譜面', f: function (r, inf) { return r.inAc && !inf; } }
   ];
 
-  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, sel: '', open: {}, sort: -1, desc: false };
+  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, played: true, sel: '', open: {}, sort: -1, desc: false };
   var cache = {};
 
   function version(no) { return A.versions.filter(function (v) { return v.no === no; })[0]; }
@@ -100,6 +100,22 @@
     var bs = Object.keys(infSongs).filter(function (k) { return acSongs[k]; }).length;
     return 'INF 全 ' + RSM.n0(Object.keys(infSongs).length) + '曲 ' + RSM.n0(ic) + '譜面　AC 全 ' + RSM.n0(Object.keys(acSongs).length) + '曲 ' + RSM.n0(ac)
       + '譜面　共通 ' + RSM.n0(bs) + '曲 ' + RSM.n0(bc) + '譜面';
+  }
+
+  /* "片方が NO PLAY の譜面を除く": a chart on a side must be played there (INF LOCKED / NOT DISPLAYED = NO PLAY) */
+  function played(r) { return !state.played || ((!onInf(r) || r.infRank > 0) && (!r.inAc || r.acRank > 0)); }
+
+  /* Wins / losses / draws of INF against AC over the charts on both sides (whatever the preset); EX only where both have a score */
+  function record(rows) {
+    var l = [0, 0, 0], e = [0, 0, 0];
+    rows.forEach(function (r) {
+      if (!onInf(r) || !r.inAc) { return; }
+      var i = r.infRank || 0, a = r.acRank || 0;
+      if (!state.played || (i > 0 && a > 0)) { l[i > a ? 0 : i < a ? 1 : 2]++; }
+      if (r.ex > 0 && r.acEx > 0) { e[r.ex > r.acEx ? 0 : r.ex < r.acEx ? 1 : 2]++; }
+    });
+    function t(x) { return RSM.n0(x[0]) + '勝 ' + RSM.n0(x[1]) + '敗 ' + RSM.n0(x[2]) + '分'; }
+    return 'クリアランプ ' + t(l) + '　EXスコア ' + t(e);
   }
 
   function compare(r) {
@@ -210,6 +226,7 @@
     $('ac-empty').hidden = false;
     $('ac-empty').textContent = text;
     $('ac-side-summary').textContent = '';
+    $('ac-record').textContent = '';
     $('ac-summary').textContent = '';
   }
 
@@ -241,7 +258,7 @@
     if (!file) { showEmpty(v.name + ' の ' + state.side + ' の CSV は取り込まれていません。'); return; }
     if (!window.RSM_AC_DATA[v.no]) { showEmpty('読み込み中…'); load(v, render); return; }
     var data = rowsOf(v.no, state.side), preset = PRESETS[state.preset];
-    var pass = function (r) { return preset.f(r, onInf(r)); };
+    var pass = function (r) { return preset.f(r, onInf(r)) && played(r); };
     $('ac-side-summary').textContent = state.side + ' 全体（INF と AC ' + v.name + '）　' + counts(data.rows);
     RSM.folderTree($('ac-tree'), state.side, state, function (k) { state.sel = k; render(); }, function (f) {
       return folderRows(data, 'f' + f.id).filter(pass).length;
@@ -262,6 +279,8 @@
     }
     $('ac-empty').hidden = rows.length > 0 || !list;
     $('ac-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
+    $('ac-record').textContent = 'INF の AC に対する勝敗　' + state.side + ' 全体　' + record(data.rows)
+      + (state.sel ? '　｜　' + RSM.folderLabel(state.sel) + '　' + record(all) : '');
     $('ac-summary').textContent = state.sel
       ? RSM.folderLabel(state.sel) + '　' + counts(all) + '　｜　表示（' + preset.name + (text ? '・「' + text + '」' : '') + '）: ' + RSM.n0(rows.length) + ' 譜面'
       : '';
@@ -270,6 +289,7 @@
   fillVersions();
   $('ac-ver').addEventListener('change', function () { state.ver = Number(this.value); render(); });
   $('ac-preset').addEventListener('change', function () { state.preset = Number(this.value); render(); });
+  $('ac-played').addEventListener('change', function () { state.played = this.checked; render(); });
   $('ac-hidden').addEventListener('change', function () { state.hidden = this.checked; render(); });
   $('ac-search').addEventListener('input', render);
 

@@ -286,6 +286,9 @@ namespace Reflux.ScoreManager
             }
             yield return ("照合", settings.AcNormalizeTitles ? "曲名・別名の完全一致と、機械的な正規化" : "曲名・別名の完全一致のみ");
             yield return ("INF の未解禁・非表示", $"SP: {(sp.IncludeHidden ? "含める" : "除く")} / DP: {(dp.IncludeHidden ? "含める" : "除く")}");
+            yield return ("片方が NO PLAY の譜面", $"SP: {(sp.PlayedOnly ? "除く" : "含める")} / DP: {(dp.PlayedOnly ? "除く" : "含める")}");
+            yield return ("INF の AC に対する勝敗 SP", sp.RecordText);
+            yield return ("INF の AC に対する勝敗 DP", dp.RecordText);
         }
     }
 
@@ -301,7 +304,9 @@ namespace Reflux.ScoreManager
         readonly AcCrossTable cross = new() { Dock = DockStyle.Fill };
         readonly ComboBox preset = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
         readonly CheckBox chkHidden = new() { Text = "INF の未解禁・非表示（LOCKED・NOT DISPLAYED）の譜面も INF にあるものとして数える", AutoSize = true, Padding = new Padding(8, 4, 0, 0) };
+        readonly CheckBox chkPlayed = new() { Text = "片方が NO PLAY の譜面を除く", AutoSize = true, Checked = true, Padding = new Padding(8, 4, 0, 0) };
         readonly Label sideSummary = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
+        readonly Label record = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
         readonly Label folderSummary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
         ScoreDatabase db;
         bool firstLoad = true;
@@ -311,6 +316,9 @@ namespace Reflux.ScoreManager
         bool imported;
 
         public bool IncludeHidden => chkHidden.Checked;
+        public bool PlayedOnly => chkPlayed.Checked;
+        /// <summary>The side's wins / losses / draws, for Excel</summary>
+        public string RecordText => HasData ? sideRecord : "";
         bool HasData => db != null && acVer != null && imported;
 
         record Preset(string Name, Func<string, string, string> Sql);
@@ -331,7 +339,12 @@ namespace Reflux.ScoreManager
 
         string InfCond => chkHidden.Checked ? "in_inf = 1" : "in_inf = 1 AND inf_hidden = 0";
         const string AcCond = "in_ac = 1";
-        string Filter => (preset.SelectedItem as Preset ?? Presets[0]).Sql(InfCond, AcCond);
+        /// <summary>
+        /// "片方が NO PLAY の譜面を除く": a chart on a side must be played there (INF LOCKED / NOT DISPLAYED count as NO PLAY).
+        /// A chart only on one side stays when it is played on that side
+        /// </summary>
+        string PlayedCond => chkPlayed.Checked ? $"AND (NOT ({InfCond}) OR inf_rank > 0) AND (NOT ({AcCond}) OR ac_rank > 0)" : "";
+        string Filter => (preset.SelectedItem as Preset ?? Presets[0]).Sql(InfCond, AcCond) + " " + PlayedCond;
 
         public AcCompareView(string playSide)
         {
@@ -341,6 +354,7 @@ namespace Reflux.ScoreManager
             preset.SelectedIndex = 0;
             preset.SelectedIndexChanged += (_, _) => RebuildTree();
             chkHidden.CheckedChanged += (_, _) => Reload();
+            chkPlayed.CheckedChanged += (_, _) => Reload();
             tree.AfterSelect += (_, _) => ShowSelectedFolder();
             list.IncludeHidden = cross.IncludeHidden = () => chkHidden.Checked;
             cross.CellOpened += (title, rows) =>
@@ -369,6 +383,7 @@ namespace Reflux.ScoreManager
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
             top.Controls.Add(new Label { Text = "絞り込み:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
             top.Controls.Add(preset);
+            top.Controls.Add(chkPlayed);
             top.Controls.Add(chkHidden);
 
             var note = new Label
@@ -380,6 +395,7 @@ namespace Reflux.ScoreManager
             };
 
             Controls.Add(split);
+            Controls.Add(record);
             Controls.Add(sideSummary);
             Controls.Add(top);
             Controls.Add(note);
@@ -402,13 +418,18 @@ namespace Reflux.ScoreManager
                 sideSummary.Text = acVer == null
                     ? "AC のスコア CSV を取り込むと、ここに INF と AC の比較が出ます"
                     : $"{acVerName} の {PlaySide} の CSV は取り込まれていません";
+                record.Text = "";
                 RebuildTree();
                 return;
             }
             var all = db.GetAcCharts(PlaySide, acVer.Value, null, "");
             sideSummary.Text = $"{PlaySide} 全体（INF と AC {acVerName}）　" + AcCounts.Of(all, chkHidden.Checked).Text;
+            sideRecord = AcRecord.Of(all, chkHidden.Checked, chkPlayed.Checked).Text;
+            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体　{sideRecord}";
             RebuildTree();
         }
+
+        string sideRecord = "";
 
         void RebuildTree()
         {
@@ -479,18 +500,48 @@ namespace Reflux.ScoreManager
             cross.SetRows(shown);
             var name = (preset.SelectedItem as Preset)?.Name ?? "";
             folderSummary.Text = $"{title}　{AcCounts.Of(folderAll, chkHidden.Checked).Text}　｜　表示（{name}）: {shown.Count:N0} 譜面";
+            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体　{sideRecord}　｜　{title}　{AcRecord.Of(folderAll, chkHidden.Checked, chkPlayed.Checked).Text}";
         }
 
         /// <summary>Every chart of the side (whatever folder or filter is selected), for Excel</summary>
         public ExcelSheet ExportList(string name) => list.ExportSheet(name, AllRows());
 
-        List<AcChartRow> AllRows() => HasData ? db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond)) : new List<AcChartRow>();
+        List<AcChartRow> AllRows() => HasData ? db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond) + " " + PlayedCond) : new List<AcChartRow>();
 
         public ExcelSheet ExportCross(string name)
         {
             var rows = AllRows();
             return AcCrossTable.Sheet(name, rows, chkHidden.Checked);
         }
+    }
+
+    /// <summary>
+    /// Wins / losses / draws of INFINITAS against the arcade over the charts on both sides (whatever the preset).
+    /// Clear lamp: PERFECT = FULLCOMBO; with "片方が NO PLAY の譜面を除く", charts NO PLAY on either side aren't counted.
+    /// EX score: only charts with a score on both sides (an arcade score of 0 = not played in that version)
+    /// </summary>
+    public readonly record struct AcRecord(int LampWin, int LampLose, int LampDraw, int ExWin, int ExLose, int ExDraw)
+    {
+        public static AcRecord Of(IEnumerable<AcChartRow> rows, bool includeHidden, bool playedOnly)
+        {
+            int lw = 0, ll = 0, ld = 0, ew = 0, el = 0, ed = 0;
+            foreach (var r in rows)
+            {
+                if (!AcCounts.OnInf(r, includeHidden) || !r.InAc) { continue; }
+                int inf = r.InfRank ?? 0, ac = r.AcRank ?? 0;
+                if (!playedOnly || (inf > 0 && ac > 0))
+                {
+                    if (inf > ac) { lw++; } else if (inf < ac) { ll++; } else { ld++; }
+                }
+                if (r.ExScore > 0 && r.AcExScore > 0)
+                {
+                    if (r.ExScore > r.AcExScore) { ew++; } else if (r.ExScore < r.AcExScore) { el++; } else { ed++; }
+                }
+            }
+            return new AcRecord(lw, ll, ld, ew, el, ed);
+        }
+
+        public string Text => $"クリアランプ {LampWin:N0}勝 {LampLose:N0}敗 {LampDraw:N0}分　EXスコア {ExWin:N0}勝 {ExLose:N0}敗 {ExDraw:N0}分";
     }
 
     /// <summary>Songs and charts on each side and on both, the way the user asked for: "INF 全 N曲 n譜面、AC 全 N曲 n譜面、共通 N曲 n譜面"</summary>
