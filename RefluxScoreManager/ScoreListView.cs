@@ -48,6 +48,7 @@ namespace Reflux.ScoreManager
             C("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
             C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
+            C("NEXT", 75, HorizontalAlignment.Left, DjLevelBorder.NextText, r => DjLevelBorder.NextKey(r)),
             C("クリア/プレー", 85, HorizontalAlignment.Right, r => r.PlayCount > 0 ? $"{r.ClearCount}/{r.PlayCount}" : "", r => r.PlayCount ?? -1),
             C("PG", 50, HorizontalAlignment.Right, r => Dash(r, r.PGreat), r => r.PGreat ?? -1),
             C("GR", 50, HorizontalAlignment.Right, r => Dash(r, r.Great), r => r.Great ?? -1),

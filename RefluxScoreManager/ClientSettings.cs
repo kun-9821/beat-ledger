@@ -31,6 +31,10 @@ namespace Reflux.ScoreManager
         /// as the export is for publishing
         /// </summary>
         public bool PbHtmlMaskRivalNames { get; set; } = true;
+        /// <summary>狙い目 tab: how close a chart must be to a DJ LEVEL / clear lamp to be listed</summary>
+        public TargetThresholds Targets { get; set; } = new();
+        /// <summary>狙い目 tab: arcade version of the AC再現 lists, null for the newest imported</summary>
+        public int? TargetAcVersion { get; set; }
         /// <summary>DJ NAME by INFINITAS ID, as last read by the core (for the HTML export when the game isn't running)</summary>
         public Dictionary<string, string> DjNames { get; set; } = new();
 
@@ -65,5 +69,22 @@ namespace Reflux.ScoreManager
         {
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
         }
+    }
+
+    /// <summary>
+    /// 狙い目 thresholds (user's defaults, 2026-11-12). DJ LEVEL: EX score short of the level by at most this much.
+    /// Clear lamps: miss count at most this much
+    /// </summary>
+    public class TargetThresholds
+    {
+        public int Aaa { get; set; } = 30;
+        public int Aa { get; set; } = 30;
+        public int A { get; set; } = 30;
+        public int FullCombo { get; set; } = 4;
+        public int ExHard { get; set; } = 25;
+        public int Hard { get; set; } = 65;
+        public int Clear { get; set; } = 80;
+        public int Easy { get; set; } = 100;
+        public int Assist { get; set; } = 150;
     }
 }

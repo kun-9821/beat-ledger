@@ -41,6 +41,7 @@ namespace Reflux.ScoreManager
         readonly PlayHistoryView history = new();
         PbHistoryView pbHistory; /* created with the settings when the tabs are built */
         AcCompareTab acCompare;
+        TargetTab targets;
         MastersView mastersView;
         StatusDto lastStatus;
         bool exporting;
@@ -114,6 +115,10 @@ namespace Reflux.ScoreManager
             pbPage.Controls.Add(pbHistory);
             mainTabs.TabPages.Add(WithExport(pbPage));
             mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats)));
+            targets = new TargetTab(settings) { Dock = DockStyle.Fill };
+            var targetPage = new TabPage("狙い目");
+            targetPage.Controls.Add(targets);
+            mainTabs.TabPages.Add(WithExport(targetPage));
             mainTabs.TabPages.Add(WithExport(SidePage("ライバル比較", spCompare, dpCompare)));
             acCompare = new AcCompareTab(settings) { Dock = DockStyle.Fill };
             acCompare.Status += SetStatus;
@@ -150,7 +155,7 @@ namespace Reflux.ScoreManager
         }
 
         #region Excel export
-        static readonly string[] ExportTabs = { "曲スコア一覧", "自己ベスト更新", "統計", "ライバル比較", "AC比較", "プレー履歴", "マスター" };
+        static readonly string[] ExportTabs = { "曲スコア一覧", "自己ベスト更新", "統計", "狙い目", "ライバル比較", "AC比較", "プレー履歴", "マスター" };
 
         /// <summary>Adds the "export this tab" bar at the top of a main tab page</summary>
         TabPage WithExport(TabPage page)
@@ -169,6 +174,7 @@ namespace Reflux.ScoreManager
                     "プレー履歴" => "全プレイヤー・全期間のプレー（絞り込みに関係なく）",
                     "自己ベスト更新" => "全プレイヤー・全期間の、ランプ・スコア・ミスの更新すべて（初記録を含む。絞り込みに関係なく）",
                     "AC比較" => "SP・DP の全譜面（フォルダ・絞り込みに関係なく）と、全譜面のランプ対照表",
+                    "狙い目" => "SP・DP を1シートずつ、すべての狙い（今の閾値・AC のバージョンで）",
                     _ => "すべての表を1シートずつ",
                 },
             });
@@ -210,6 +216,10 @@ namespace Reflux.ScoreManager
                     book.Info.Add(("対象", "全譜面（フォルダ・絞り込みに関係なく）"));
                     book.Info.AddRange(acCompare.ExportInfo());
                     book.Sheets.AddRange(acCompare.ExportSheets());
+                    break;
+                case "狙い目":
+                    book.Info.AddRange(targets.ExportInfo());
+                    book.Sheets.AddRange(targets.ExportSheets());
                     break;
                 case "プレー履歴":
                     book.Info.Add(("対象", "全プレイヤー・全期間"));
@@ -465,6 +475,7 @@ namespace Reflux.ScoreManager
                 history.Reload(db);
                 pbHistory.Reload(db);
                 acCompare.Reload(db);
+                targets.Reload(db);
             }
             catch (Exception e)
             {

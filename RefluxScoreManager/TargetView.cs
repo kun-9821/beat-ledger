@@ -1,0 +1,459 @@
+namespace Reflux.ScoreManager
+{
+    /// <summary>
+    /// DJ LEVEL borders: level k (E = 2 .. AAA = 8) needs EX score × 9 ≥ max × k (max = notes × 2), the same rule as the v_chart / v_rival_chart views
+    /// </summary>
+    public static class DjLevelBorder
+    {
+        static readonly string[] Levels = { "", "", "E", "D", "C", "B", "A", "AA", "AAA" };
+
+        /// <summary>Lowest EX score of level k</summary>
+        public static int Border(int notes, int k) => (notes * 2 * k + 8) / 9;
+
+        /// <summary>The next DJ LEVEL above the score (MAX above AAA) and the EX score short of it (0 at MAX), null when the notes are unknown</summary>
+        public static (string level, int gap)? Next(int ex, int notes)
+        {
+            if (notes <= 0) { return null; }
+            int max = notes * 2;
+            for (int k = 2; k <= 8; k++)
+            {
+                if (ex * 9 < max * k) { return (Levels[k], Border(notes, k) - ex); }
+            }
+            return ("MAX", Math.Max(0, max - ex));
+        }
+
+        static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED";
+
+        /// <summary>NEXT column: "AAA-12", "MAX-3" above AAA, "-" at MAX, "" when not played</summary>
+        public static string NextText(ChartRow r) =>
+            !Played(r) || r.ExScore is not int ex || Next(ex, r.Notes) is not var (level, gap) ? "" : gap == 0 ? "-" : $"{level}-{gap}";
+
+        /// <summary>Sort key of the NEXT column: the gap, MAX reached and not played last</summary>
+        public static int NextKey(ChartRow r) =>
+            !Played(r) || r.ExScore is not int ex || Next(ex, r.Notes) is not var (_, gap) ? int.MaxValue : gap == 0 ? int.MaxValue - 1 : gap;
+    }
+
+    /// <summary>
+    /// 狙い目 tab: AC version and threshold settings on top, SP / DP sub tabs below (one TargetView each)
+    /// </summary>
+    public sealed class TargetTab : UserControl
+    {
+        readonly ClientSettings settings;
+        readonly ComboBox versionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        readonly TargetView sp = new("SP") { Dock = DockStyle.Fill };
+        readonly TargetView dp = new("DP") { Dock = DockStyle.Fill };
+        ScoreDatabase db;
+        bool filling;
+
+        sealed record VersionItem(int No, string Text)
+        {
+            public override string ToString() => Text;
+        }
+
+        static string VersionName(int no) => Names.DefaultSeries.FirstOrDefault(s => s.no == no).name ?? $"Ver.{no}";
+
+        int? SelectedVersion => (versionBox.SelectedItem as VersionItem)?.No;
+
+        public TargetTab(ClientSettings settings)
+        {
+            this.settings = settings;
+            var btnSettings = new Button { Text = "閾値の設定...", AutoSize = true, Margin = new Padding(16, 3, 3, 3) };
+            btnSettings.Click += (_, _) =>
+            {
+                using var dialog = new TargetSettingsDialog(settings.Targets);
+                if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return; }
+                settings.Targets = dialog.Values;
+                try { settings.Save(); } catch { /* kept until the client is closed */ }
+                ShowAll();
+            };
+            versionBox.SelectedIndexChanged += (_, _) =>
+            {
+                if (filling) { return; }
+                settings.TargetAcVersion = SelectedVersion;
+                try { settings.Save(); } catch { }
+                ShowAll();
+            };
+
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
+            bar.Controls.AddRange(new Control[]
+            {
+                new Label { Text = "AC再現で比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, btnSettings,
+                new Label
+                {
+                    AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = SystemColors.GrayText,
+                    Text = "自分のスコア（コアが読んでいるプレイヤー）から、あと少しで届く譜面を出します。ランプ狙いはプレー済みの譜面だけ。PERFECT は FC と同じ",
+                },
+            });
+
+            var tabs = new TabControl { Dock = DockStyle.Fill };
+            var spPage = new TabPage("SP");
+            spPage.Controls.Add(sp);
+            var dpPage = new TabPage("DP");
+            dpPage.Controls.Add(dp);
+            tabs.TabPages.Add(spPage);
+            tabs.TabPages.Add(dpPage);
+            Controls.Add(tabs);
+            Controls.Add(bar);
+        }
+
+        public void Reload(ScoreDatabase database)
+        {
+            db = database;
+            var imports = db.GetAcImports();
+            filling = true;
+            var keep = SelectedVersion ?? settings.TargetAcVersion;
+            versionBox.BeginUpdate();
+            versionBox.Items.Clear();
+            foreach (var g in imports.GroupBy(i => i.VersionNo).OrderByDescending(g => g.Key))
+            {
+                versionBox.Items.Add(new VersionItem(g.Key, $"{VersionName(g.Key)}（{string.Join("・", g.Select(i => i.Side).OrderByDescending(s => s))}）"));
+            }
+            versionBox.EndUpdate();
+            var items = versionBox.Items.Cast<VersionItem>().ToList();
+            versionBox.SelectedItem = items.FirstOrDefault(i => i.No == keep) ?? items.FirstOrDefault();
+            filling = false;
+            ShowAll();
+        }
+
+        void ShowAll()
+        {
+            if (db == null) { return; }
+            var ver = SelectedVersion;
+            var name = ver == null ? null : VersionName(ver.Value);
+            sp.Reload(db, settings.Targets, ver, name);
+            dp.Reload(db, settings.Targets, ver, name);
+        }
+
+        public IEnumerable<(string, string)> ExportInfo()
+        {
+            var t = settings.Targets;
+            yield return ("DJ LEVEL狙い", $"AAA-{t.Aaa}・AA-{t.Aa}・A-{t.A} 以内");
+            yield return ("クリアランプ狙い（閾値）", $"ミスカウント FC {t.FullCombo}・EXHARD {t.ExHard}・HARD {t.Hard}・CLEAR {t.Clear}・EASY {t.Easy}・ASSIST {t.Assist} 以内");
+            yield return ("クリアランプ狙い（AC再現）", SelectedVersion is int v ? $"AC {VersionName(v)}" : "AC のスコアが未取り込み");
+        }
+
+        public IEnumerable<ExcelSheet> ExportSheets() => new[] { sp.ExportSheet("SP"), dp.ExportSheet("DP") };
+    }
+
+    /// <summary>
+    /// One play side of the 狙い目 tab: the target lists (with their counts) on the left, the charts of the selected one on the right
+    /// </summary>
+    public sealed class TargetView : UserControl
+    {
+        enum Kind { DjLevel, Lamp, AcLamp }
+
+        /// <summary>One chart in a target list; Gap / Target only for DJ LEVEL targets, Ac only for arcade lamp targets</summary>
+        sealed record TargetRow(ChartRow Chart, int? Gap, string Target, AcChartRow Ac);
+
+        sealed record Category(string Key, string Group, string Name, Kind Kind, List<TargetRow> Rows);
+
+        record Column(string Header, int Width, HorizontalAlignment Align, Func<TargetRow, string> Text, Func<TargetRow, IComparable> Key);
+
+        static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED";
+
+        /// <summary>Clear lamp rank 0 (NO PLAY, LOCKED, NOT DISPLAYED), 1 FAILED .. 7 FULL COMBO / PERFECT (as ScoreListView.MyRank)</summary>
+        static int Rank(ChartRow r)
+        {
+            int i = Array.IndexOf(Names.ClearMarks, r.ClearMark);
+            return i < 3 ? 0 : Math.Min(i - 2, 7);
+        }
+
+        static readonly Column[] HeadColumns =
+        {
+            new("曲名", 260, HorizontalAlignment.Left, t => t.Chart.Title, t => t.Chart.Title),
+            new("譜面", 95, HorizontalAlignment.Left, t => t.Chart.ChartType, t => Array.IndexOf(Names.ChartTypeOrder, t.Chart.ChartType)),
+            new("Lv", 40, HorizontalAlignment.Right, t => t.Chart.Level.ToString(), t => t.Chart.Level),
+            new("登場作品", 120, HorizontalAlignment.Left, t => t.Chart.SeriesName, t => t.Chart.SeriesNo),
+            new("クリアレート", 80, HorizontalAlignment.Right, t => t.Chart.ClearRate is double v ? v.ToString("F2") + "%" : "", t => t.Chart.ClearRate ?? -1),
+            new("クリアマーク", 120, HorizontalAlignment.Left, t => t.Chart.ClearMark, t => Array.IndexOf(Names.ClearMarks, t.Chart.ClearMark)),
+            new("DJ LEVEL", 75, HorizontalAlignment.Left, t => t.Chart.DjLevel, t => Array.IndexOf(Names.DjLevels, t.Chart.DjLevel)),
+            new("EXスコア", 70, HorizontalAlignment.Right, t => Played(t.Chart) ? t.Chart.ExScore?.ToString() : "", t => t.Chart.ExScore ?? -1),
+        };
+
+        static readonly Column TargetColumn =
+            new("目標まで", 80, HorizontalAlignment.Left, t => t.Target ?? "", t => t.Gap ?? int.MaxValue);
+
+        static readonly Column[] TailColumns =
+        {
+            new("NEXT", 80, HorizontalAlignment.Left, t => DjLevelBorder.NextText(t.Chart), t => DjLevelBorder.NextKey(t.Chart)),
+            new("ミスカウント", 80, HorizontalAlignment.Right, t => Played(t.Chart) ? (t.Chart.MissCount?.ToString() ?? "-") : "", t => t.Chart.MissCount ?? int.MaxValue),
+            new("クリア/プレー", 85, HorizontalAlignment.Right, t => t.Chart.PlayCount > 0 ? $"{t.Chart.ClearCount}/{t.Chart.PlayCount}" : "", t => t.Chart.PlayCount ?? -1),
+        };
+
+        static readonly Column[] AcColumns =
+        {
+            new("ACのクリアマーク", 120, HorizontalAlignment.Left, t => t.Ac?.AcClearMark ?? "", t => t.Ac?.AcRank ?? -1),
+            new("ACのミスカウント", 100, HorizontalAlignment.Right,
+                t => t.Ac?.AcMissCount is int m && m >= 0 ? m.ToString() : t.Ac == null ? "" : "-", t => t.Ac?.AcMissCount is int m && m >= 0 ? m : int.MaxValue),
+        };
+
+        static Column[] ColumnsOf(Kind kind) => kind switch
+        {
+            Kind.DjLevel => HeadColumns.Append(TargetColumn).Concat(TailColumns).ToArray(),
+            Kind.AcLamp => HeadColumns.Concat(TailColumns).Concat(AcColumns).ToArray(),
+            _ => HeadColumns.Concat(TailColumns).ToArray(),
+        };
+
+        static readonly Column[] ExportColumns = HeadColumns.Append(TargetColumn).Concat(TailColumns).Concat(AcColumns).ToArray();
+
+        readonly string playSide;
+        readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
+        readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true, HideSelection = false };
+        readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
+        List<Category> categories = new();
+        Column[] columns = Array.Empty<Column>();
+        Kind? shownKind;
+        int sortColumn = -1;
+        bool sortDescending;
+        ScoreDatabase db;
+
+        public TargetView(string playSide)
+        {
+            this.playSide = playSide;
+            tree.AfterSelect += (_, _) => ShowSelected();
+            list.ColumnClick += (_, e) =>
+            {
+                sortDescending = sortColumn == e.Column && !sortDescending;
+                sortColumn = e.Column;
+                list.ListViewItemSorter = new RowComparer(columns[sortColumn], sortDescending);
+            };
+            list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenHistory(); e.Handled = true; } };
+            list.DoubleClick += (_, _) => OpenHistory();
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(list, true);
+            TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
+
+            var right = new Panel { Dock = DockStyle.Fill };
+            right.Controls.Add(list);
+            right.Controls.Add(summary);
+            var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
+            split.Panel1.Controls.Add(tree);
+            split.Panel2.Controls.Add(right);
+            Controls.Add(split);
+            HandleCreated += (_, _) => split.SplitterDistance = 300;
+        }
+
+        void OpenHistory()
+        {
+            if (db == null || list.SelectedItems.Count == 0 || list.SelectedItems[0].Tag is not TargetRow t) { return; }
+            using var dialog = new PlayHistoryDialog(db, t.Chart.SongId, t.Chart.Difficulty, t.Chart.Title);
+            dialog.ShowDialog(FindForm());
+        }
+
+        /// <param name="acVer">Arcade version for the AC再現 lists, null when no arcade score is imported</param>
+        public void Reload(ScoreDatabase database, TargetThresholds t, int? acVer, string acName)
+        {
+            db = database;
+            var charts = db.GetCharts(playSide, null);
+            Dictionary<(string, string), AcChartRow> ac = new();
+            bool acImported = false;
+            if (acVer is int ver)
+            {
+                acImported = db.GetAcImports().Any(i => i.VersionNo == ver && i.Side == playSide);
+                /* Two arcade titles can be matched to one song (the extra one is marked duplicate): prefer the real match */
+                ac = db.GetAcCharts(playSide, ver, null, "AND in_inf = 1 AND in_ac = 1")
+                    .GroupBy(a => (a.SongId, a.Difficulty))
+                    .ToDictionary(g => g.Key, g => g.OrderBy(a => a.AcMatch == ScoreDatabase.AcDuplicate).First());
+            }
+            categories = Build(charts, t, ac, acImported ? acName : null);
+            RebuildTree();
+        }
+
+        static readonly (string name, string mark, int rank)[] LampTargets =
+        {
+            ("フルコン狙い", "FULLCOMBO", 7), ("ExHard狙い", "EXHARD", 6), ("Hard狙い", "HARD", 5),
+            ("クリア狙い", "CLEAR", 4), ("Easy狙い", "EASY", 3), ("Assist狙い", "ASSIST", 2),
+        };
+
+        static int MissLimit(TargetThresholds t, int rank) => rank switch
+        {
+            7 => t.FullCombo, 6 => t.ExHard, 5 => t.Hard, 4 => t.Clear, 3 => t.Easy, _ => t.Assist,
+        };
+
+        static List<Category> Build(List<ChartRow> charts, TargetThresholds t, Dictionary<(string, string), AcChartRow> ac, string acName)
+        {
+            var list = new List<Category>();
+            const string dj = "DJ LEVEL狙い";
+            foreach (var (level, k, margin) in new[] { ("AAA", 8, t.Aaa), ("AA", 7, t.Aa), ("A", 6, t.A) })
+            {
+                var rows = charts
+                    .Where(r => Played(r) && r.ExScore is int && r.Notes > 0)
+                    .Select(r => (r, gap: DjLevelBorder.Border(r.Notes, k) - r.ExScore.Value))
+                    .Where(x => x.gap > 0 && x.gap <= margin)
+                    .OrderBy(x => x.gap).ThenBy(x => x.r.Title, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.r.Difficulty)
+                    .Select(x => new TargetRow(x.r, x.gap, $"{level}-{x.gap}", null))
+                    .ToList();
+                list.Add(new Category($"dj{level}", dj, $"{level}狙い（{level}-{margin} 以内）", Kind.DjLevel, rows));
+            }
+
+            const string lamp = "クリアランプ狙い（閾値）";
+            foreach (var (name, _, rank) in LampTargets)
+            {
+                int margin = MissLimit(t, rank);
+                var rows = ByMiss(charts.Where(r => Rank(r) >= 1 && Rank(r) < rank && r.MissCount is int m && m <= margin))
+                    .Select(r => new TargetRow(r, null, null, null)).ToList();
+                list.Add(new Category($"lamp{rank}", lamp, $"{name}（ミス {margin} 以内）", Kind.Lamp, rows));
+            }
+
+            var acGroup = acName == null ? "クリアランプ狙い（AC再現・AC のスコアが未取り込み）" : $"クリアランプ狙い（AC再現・{acName}）";
+            foreach (var (name, mark, rank) in LampTargets)
+            {
+                var rows = ByMiss(charts.Where(r => Rank(r) >= 1 && Rank(r) < rank && ac.TryGetValue((r.SongId, r.Difficulty), out var a) && a.AcRank >= rank))
+                    .Select(r => new TargetRow(r, null, null, ac[(r.SongId, r.Difficulty)])).ToList();
+                list.Add(new Category($"ac{rank}", acGroup, $"{name}（AC で {mark} 以上）", Kind.AcLamp, rows));
+            }
+            return list;
+        }
+
+        /// <summary>Miss count ascending (unknown last), then title</summary>
+        static IEnumerable<ChartRow> ByMiss(IEnumerable<ChartRow> rows) =>
+            rows.OrderBy(r => r.MissCount ?? int.MaxValue).ThenBy(r => r.Title, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Difficulty);
+
+        void RebuildTree()
+        {
+            var selectedKey = tree.SelectedNode?.Name;
+            tree.BeginUpdate();
+            tree.Nodes.Clear();
+            foreach (var g in categories.GroupBy(c => c.Group))
+            {
+                var groupNode = new TreeNode(g.Key) { Name = "g" + g.First().Kind };
+                foreach (var c in g) { groupNode.Nodes.Add(new TreeNode($"{c.Name} ({c.Rows.Count})") { Name = c.Key, Tag = c }); }
+                tree.Nodes.Add(groupNode);
+                groupNode.Expand();
+            }
+            tree.EndUpdate();
+            var toSelect = tree.Nodes.Find(selectedKey ?? "djAAA", true).FirstOrDefault();
+            if (toSelect != null && tree.SelectedNode != toSelect) { tree.SelectedNode = toSelect; }
+            else { ShowSelected(); }
+        }
+
+        void ShowSelected()
+        {
+            if (tree.SelectedNode?.Tag is not Category c)
+            {
+                list.Items.Clear();
+                summary.Text = "左の一覧を選択してください";
+                return;
+            }
+            if (shownKind != c.Kind)
+            {
+                shownKind = c.Kind;
+                columns = ColumnsOf(c.Kind);
+                list.BeginUpdate();
+                list.Items.Clear();
+                list.Columns.Clear();
+                foreach (var col in columns) { list.Columns.Add(col.Header, col.Width, col.Align); }
+                list.EndUpdate();
+            }
+            /* Each list opens in its own order (DJ LEVEL: EX short of the level, lamps: miss count); a click on a header sorts it */
+            sortColumn = -1;
+            list.ListViewItemSorter = null;
+            var scroll = list.TopItem?.Index ?? 0;
+            list.BeginUpdate();
+            list.Items.Clear();
+            list.Items.AddRange(c.Rows.Select(ToItem).ToArray());
+            list.EndUpdate();
+            if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
+            summary.Text = $"{c.Group} / {c.Name}: {c.Rows.Count} 譜面" +
+                           (c.Kind == Kind.DjLevel ? "（目標まで の少ない順）" : "（ミスカウントの少ない順）") + "。ダブルクリック・Enter でプレー履歴";
+        }
+
+        ListViewItem ToItem(TargetRow t)
+        {
+            var item = new ListViewItem(columns[0].Text(t)) { Tag = t };
+            for (int i = 1; i < columns.Length; i++) { item.SubItems.Add(columns[i].Text(t) ?? ""); }
+            return item;
+        }
+
+        /// <summary>Every list of this side in one sheet, the list name in the first columns</summary>
+        public ExcelSheet ExportSheet(string name)
+        {
+            var headers = new[] { "区分", "狙い" }.Concat(ExportColumns.Select(c => c.Header));
+            var numeric = new[] { false, false }.Concat(ExportColumns.Select(c => c.Align == HorizontalAlignment.Right));
+            var rows = categories.SelectMany(c => c.Rows.Select(t => new[] { c.Group, c.Name }.Concat(ExportColumns.Select(col => col.Text(t) ?? "")).ToArray()));
+            return new ExcelSheet(name, headers, numeric, rows.ToList());
+        }
+
+        sealed class RowComparer : System.Collections.IComparer
+        {
+            readonly Column column;
+            readonly bool descending;
+            public RowComparer(Column column, bool descending) { this.column = column; this.descending = descending; }
+            public int Compare(object x, object y)
+            {
+                var a = (TargetRow)((ListViewItem)x).Tag;
+                var b = (TargetRow)((ListViewItem)y).Tag;
+                int c = Comparer<IComparable>.Default.Compare(column.Key(a), column.Key(b));
+                if (c == 0) { c = string.Compare(a.Chart.Title, b.Chart.Title, StringComparison.OrdinalIgnoreCase); }
+                if (c == 0) { c = Array.IndexOf(Names.ChartTypeOrder, a.Chart.ChartType).CompareTo(Array.IndexOf(Names.ChartTypeOrder, b.Chart.ChartType)); }
+                return descending ? -c : c;
+            }
+        }
+    }
+
+    /// <summary>Thresholds of the 狙い目 tab (saved in client.json)</summary>
+    public sealed class TargetSettingsDialog : Form
+    {
+        readonly (string label, NumericUpDown box, Func<TargetThresholds, int> get, Action<TargetThresholds, int> set)[] fields;
+
+        public TargetThresholds Values
+        {
+            get
+            {
+                var t = new TargetThresholds();
+                foreach (var f in fields) { f.set(t, (int)f.box.Value); }
+                return t;
+            }
+        }
+
+        public TargetSettingsDialog(TargetThresholds current)
+        {
+            Text = "狙い目の閾値";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+            static NumericUpDown Box() => new() { Minimum = 0, Maximum = 9999, Width = 70 };
+            fields = new (string, NumericUpDown, Func<TargetThresholds, int>, Action<TargetThresholds, int>)[]
+            {
+                ("AAA狙い: AAA まで EX", Box(), t => t.Aaa, (t, v) => t.Aaa = v),
+                ("AA狙い: AA まで EX", Box(), t => t.Aa, (t, v) => t.Aa = v),
+                ("A狙い: A まで EX", Box(), t => t.A, (t, v) => t.A = v),
+                ("フルコン狙い: ミスカウント", Box(), t => t.FullCombo, (t, v) => t.FullCombo = v),
+                ("ExHard狙い: ミスカウント", Box(), t => t.ExHard, (t, v) => t.ExHard = v),
+                ("Hard狙い: ミスカウント", Box(), t => t.Hard, (t, v) => t.Hard = v),
+                ("クリア狙い: ミスカウント", Box(), t => t.Clear, (t, v) => t.Clear = v),
+                ("Easy狙い: ミスカウント", Box(), t => t.Easy, (t, v) => t.Easy = v),
+                ("Assist狙い: ミスカウント", Box(), t => t.Assist, (t, v) => t.Assist = v),
+            };
+
+            var table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Padding = new Padding(10) };
+            foreach (var f in fields)
+            {
+                f.box.Value = Math.Clamp(f.get(current), 0, 9999);
+                table.Controls.Add(new Label { Text = f.label, AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+                table.Controls.Add(f.box);
+                table.Controls.Add(new Label { Text = "以内", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            }
+
+            var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
+            var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, AutoSize = true };
+            var reset = new Button { Text = "初期値に戻す", AutoSize = true };
+            reset.Click += (_, _) =>
+            {
+                var d = new TargetThresholds();
+                foreach (var f in fields) { f.box.Value = f.get(d); }
+            };
+            var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 0, 10, 10), WrapContents = false };
+            buttons.Controls.AddRange(new Control[] { reset, ok, cancel });
+            var root = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            root.Controls.Add(table);
+            root.Controls.Add(buttons);
+            AcceptButton = ok;
+            CancelButton = cancel;
+            Controls.Add(root);
+        }
+    }
+}
