@@ -53,6 +53,7 @@
     if (r.mf) { kinds.push('ミス'); }
     r.kd = (r.f ? '初記録: ' : '') + kinds.join('・');
     r.day = r.t.slice(0, 10);
+    r.dk = r.day.replace(/-/g, '');
     r.ym = r.t.slice(0, 7);
     r.y = r.t.slice(0, 4);
     /* The row in the address (#pb/2026-11/20261111_10041_SPH) and its image: date, song id, chart (_2, _3 ... for later ones of the same day) */
@@ -82,7 +83,7 @@
     { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } }
   ];
 
-  /* target: the key of the row picked (clicked, or given in the address), shown highlighted */
+  /* target: the key of the row picked (clicked, or given in the address), shown highlighted; or of a day (20261111): its rows */
   var state = { period: '', sort: 0, desc: true, open: {}, target: '' };
   var shown = [];
 
@@ -174,11 +175,13 @@
       if ((n = count(g, 'ef'))) { parts.push('スコア ' + n); }
       if ((n = count(g, 'mf'))) { parts.push('ミス ' + n); }
       var date = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
-      h += '<tr class="day"><td colspan="' + COLS.length + '">' + d.replace(/-/g, '/') + '（' + WD[date.getDay()] + '）　'
-        + g.length + ' 譜面　' + parts.join(' / ') + '</td></tr>';
+      var dk = d.replace(/-/g, '');
+      h += '<tr class="day' + (dk === state.target ? ' target-day' : '') + '" data-d="' + dk + '"><td colspan="' + COLS.length + '">'
+        + '<button type="button" class="link" title="この日の更新へのリンクをコピー">🔗</button> '
+        + d.replace(/-/g, '/') + '（' + WD[date.getDay()] + '）　' + g.length + ' 譜面　' + parts.join(' / ') + '</td></tr>';
       g.forEach(function (r) {
         shown.push(r);
-        h += '<tr data-i="' + r.i + '"' + (r.key === state.target ? ' class="target"' : '') + '>' + COLS.map(function (c) {
+        h += '<tr data-i="' + r.i + '"' + rowClass(r) + '>' + COLS.map(function (c) {
           var cls = [c.cls || '', c.td ? c.td(r) : ''].join(' ').trim();
           return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + c.html(r) + '</td>';
         }).join('') + '</tr>';
@@ -201,17 +204,24 @@
     RSM.setHash(['pb', state.period, state.target]);
   }
 
-  /* Picks a row: highlighted, and in the address so the address bar has the link to it */
-  function pick(r) {
-    state.target = r ? r.key : '';
+  function rowClass(r) {
+    return r.key === state.target ? ' class="target"' : r.dk === state.target ? ' class="target-day"' : '';
+  }
+
+  /* Picks a row or a day (key: the row's key, or the day's 20261111; '' for none): highlighted, and in the address so the
+     address bar has the link to it */
+  function pick(key) {
+    state.target = key;
     Array.prototype.forEach.call($('pb-list').tBodies[0].rows, function (tr) {
-      tr.classList.toggle('target', !!r && tr.dataset.i === String(r.i));
+      var r = tr.dataset.i ? rows[Number(tr.dataset.i)] : null;
+      tr.classList.toggle('target', !!r && !!key && r.key === key);
+      tr.classList.toggle('target-day', !!key && (r ? r.dk : tr.dataset.d) === key);
     });
     RSM.setHash(['pb', state.period, state.target]);
   }
 
-  /* The link to a row: this page with #pb/<month>/<row> */
-  function linkOf(r) { return location.href.split('#')[0] + '#pb/' + r.ym + '/' + r.key; }
+  /* The link to a row or a day: this page with #pb/<month>/<row or day> */
+  function linkOf(ym, key) { return location.href.split('#')[0] + '#pb/' + ym + '/' + key; }
 
   var toastTimer;
   function toast(text) {
@@ -312,17 +322,30 @@
   $('pb-list').tBodies[0].addEventListener('click', function (e) {
     var b = e.target.closest('.shot');
     if (b) { openImage(Number(b.dataset.i)); return; }
+    var day = e.target.closest('tr[data-d]');
+    if (day) {
+      var dk = day.dataset.d, label = dk.slice(0, 4) + '/' + dk.slice(4, 6) + '/' + dk.slice(6);
+      if (e.target.closest('.link')) {
+        pick(dk);
+        copyText(linkOf(dk.slice(0, 4) + '-' + dk.slice(4, 6), dk), function (ok) {
+          toast(ok ? 'リンクをコピーしました: ' + label + ' の更新' : 'コピーできませんでした。アドレス欄の URL がこの日へのリンクです');
+        });
+      } else if (!window.getSelection().toString()) {
+        pick(state.target === dk ? '' : dk);
+      }
+      return;
+    }
     var tr = e.target.closest('tr[data-i]');
     if (!tr) { return; }
     var r = rows[Number(tr.dataset.i)];
     if (e.target.closest('.link')) {
-      pick(r);
-      copyText(linkOf(r), function (ok) {
+      pick(r.key);
+      copyText(linkOf(r.ym, r.key), function (ok) {
         toast(ok ? 'リンクをコピーしました: ' + r.ti + ' [' + r.df + ']' : 'コピーできませんでした。アドレス欄の URL がこの行へのリンクです');
       });
     } else if (!window.getSelection().toString()) {
       /* A click (not selecting text) picks the row, or unpicks it */
-      pick(state.target === r.key ? null : r);
+      pick(state.target === r.key ? '' : r.key);
     }
   });
   $('lbPrev').addEventListener('click', function () { move(-1); });
@@ -336,7 +359,8 @@
     else if (e.key === 'ArrowRight') { move(1); }
   });
 
-  /* #pb/2026-11, #pb/2026-11/202611121206_10041_SPH (a row: shown highlighted in the middle of the list) */
+  /* #pb/2026-11, #pb/2026-11/20261111_10041_SPH (a row: shown highlighted in the middle of the list),
+     #pb/2026-11/20261111 (a day: its rows highlighted, the day at the top) */
   RSM.tabs.pb = {
     show: function (args) {
       /* No period in the address (the tab button): keep the one selected before */
@@ -349,14 +373,24 @@
       /* A link of the first version had the time (202611121206_10041_SPH): the first update of that chart on that day */
       var key = (args[1] || '').replace(/^(\d{8})\d{4}_/, '$1_');
       var r = key ? rows.filter(function (x) { return x.key === key; })[0] : null;
+      var dayRows = /^\d{8}$/.test(key) ? rows.filter(function (x) { return x.dk === key; }) : [];
       if (r) {
         reveal(r);
         state.target = r.key;
+      } else if (dayRows.length) {
+        dayRows.forEach(reveal);
+        state.target = key;
       }
       render();
-      if (r) {
-        var tr = $('pb-list').querySelector('tr.target');
-        if (tr) { tr.scrollIntoView({ block: 'center' }); }
+      var tr = r ? $('pb-list').querySelector('tr.target') : dayRows.length ? $('pb-list').querySelector('tr.day.target-day') : null;
+      if (tr) {
+        tr.scrollIntoView({ block: r ? 'center' : 'start' });
+        if (!r) {
+          /* The day's heading below the table's sticky header */
+          var sc = tr.parentNode;
+          while (sc && sc !== document.body && sc.scrollHeight <= sc.clientHeight) { sc = sc.parentNode; }
+          if (sc) { sc.scrollTop -= $('pb-list').tHead.offsetHeight; }
+        }
       }
     }
   };

@@ -144,6 +144,13 @@ td.artist { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 tr.target td { box-shadow: inset 0 2px 0 var(--target-line), inset 0 -2px 0 var(--target-line); }
 tr.target td:not(.upd) { background: var(--target); }
 tr.target td:first-child { box-shadow: inset 0 2px 0 var(--target-line), inset 0 -2px 0 var(--target-line), inset 3px 0 0 var(--target-line); }
+/* A day picked: its heading and rows, with a bar on the left */
+#pb-list tbody tr.day { cursor: pointer; }
+tr.day .link { font-weight: 400; }
+tr.target-day .link { opacity: 1; }
+tr.target-day td:not(.upd) { background: var(--target); }
+tr.target-day td:first-child { box-shadow: inset 3px 0 0 var(--target-line); }
+tr.day.target-day td { box-shadow: inset 3px 0 0 var(--target-line), inset 0 2px 0 var(--target-line); }
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 32px);
   background: #1f2328; color: #fff; padding: 8px 14px; border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); font-size: 13px;
