@@ -22,17 +22,17 @@
     return esc(text) + (showBest && best != null ? '<span class="best">（ベスト ' + esc(best) + '）</span>' : '');
   }
 
-  /* [local time, chart, flags, lamp before, after, DJ LEVEL before, after, EX before, after, miss before, after, basis, options, image] */
+  /* [local date, chart, flags, lamp before, after, DJ LEVEL before, after, EX before, after, miss before, after, basis, options, image (1),
+      n of the key] — newest first; the site has no play times, the order of the rows is the order of the plays */
   var rows = P.updates.map(function (a, i) {
     var c = typeof a[1] === 'number' ? RSM.charts[a[1]] : null;
     var fb = c ? null : a[1];
     var r = {
-      i: i, t: a[0], ti: c ? c.title : fb[0], df: c ? c.diff : fb[1], lv: c ? c.level : at(fb, 2), song: c ? c.songId : at(fb, 3),
+      i: i, ord: P.updates.length - i, t: a[0], ti: c ? c.title : fb[0], df: c ? c.diff : fb[1], lv: c ? c.level : at(fb, 2), song: c ? c.songId : at(fb, 3),
       f: a[2] & 1, lf: a[2] & 2, gf: a[2] & 4, ef: a[2] & 8, mf: a[2] & 16,
       pl: at(a, 3), nl: at(a, 4), pg: at(a, 5), ng: at(a, 6), pex: at(a, 7), ex: at(a, 8), pm: at(a, 9), ms: at(a, 10),
       bs: P.bases[at(a, 11) || 0] || '', op: P.options[at(a, 12)] || ''
     };
-    r.img = at(a, 13) && r.song ? 'images/' + a[13] + '_' + r.song + '_' + r.df + '.jpg' : null;
     r.lr = Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC);
     r.gi = GRADES.indexOf(r.ng);
     /* A field the play didn't update: the best it was compared with, when it differs from the play's value. Shown beside the value in gray
@@ -55,14 +55,15 @@
     r.day = r.t.slice(0, 10);
     r.ym = r.t.slice(0, 7);
     r.y = r.t.slice(0, 4);
-    /* The row in the address (#pb/2026-11/202611121206_10041_SPH): local time to the minute, song id, chart */
-    r.key = r.t.replace(/\D/g, '') + '_' + (r.song || '') + '_' + r.df;
+    /* The row in the address (#pb/2026-11/20261111_10041_SPH) and its image: date, song id, chart (_2, _3 ... for later ones of the same day) */
+    r.key = r.t.replace(/\D/g, '') + '_' + (r.song || '') + '_' + r.df + (at(a, 14) ? '_' + a[14] : '');
+    r.img = at(a, 13) ? 'images/' + r.key + '.jpg' : null;
     return r;
   });
 
   var COLS = [
-    { h: '時刻', key: function (r) { return r.t; },
-      html: function (r) { return esc(r.t.slice(11)) + ' <button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
+    { h: '', key: function (r) { return r.ord; },
+      html: function (r) { return '<button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
@@ -164,7 +165,7 @@
       g.sort(function (a, b) {
         var x = col.key(a), y = col.key(b);
         var c = x < y ? -1 : x > y ? 1 : 0;
-        if (c === 0) { c = a.t < b.t ? -1 : a.t > b.t ? 1 : 0; }
+        if (c === 0) { c = a.ord - b.ord; }
         return c * dir;
       });
       var parts = [], n;
@@ -345,7 +346,9 @@
         state.open[p.slice(0, 4)] = true;
         state.target = '';
       }
-      var r = args[1] ? rows.filter(function (x) { return x.key === args[1]; })[0] : null;
+      /* A link of the first version had the time (202611121206_10041_SPH): the first update of that chart on that day */
+      var key = (args[1] || '').replace(/^(\d{8})\d{4}_/, '$1_');
+      var r = key ? rows.filter(function (x) { return x.key === key; })[0] : null;
       if (r) {
         reveal(r);
         state.target = r.key;

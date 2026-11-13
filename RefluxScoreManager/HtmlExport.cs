@@ -35,7 +35,7 @@ namespace Reflux.ScoreManager
         /// <summary>Folder groups whose charts don't depend on the scores (into charts.js); the others go to scores.js</summary>
         static readonly int[] StaticGroups = { ScoreDatabase.GroupLevel, ScoreDatabase.GroupSeries, ScoreDatabase.GroupPack, ScoreDatabase.GroupInitial };
         /// <summary>Only files of this form are deleted from images\ (anything else put there is left alone)</summary>
-        static readonly Regex ImageName = new(@"^\d{8}T\d{6}Z_\d+_[A-Z]{3}\.jpg$", RegexOptions.IgnoreCase);
+        static readonly Regex ImageName = new(@"^(\d{8}T\d{6}Z|\d{8})_\d+_[A-Z]{3}(_\d+)?\.jpg$", RegexOptions.IgnoreCase);
         static readonly JsonSerializerOptions Json = new()
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -58,6 +58,7 @@ namespace Reflux.ScoreManager
             var plays = db.GetPlays(playerId, null, null, null, null, null);
             var lastPlay = plays.FirstOrDefault()?.Time;
             var updates = PbUpdates.Compute(plays, baselines).OrderByDescending(u => u.Play.Time).ToList();
+            var keys = PageKeys(updates);
             var charts = db.GetCharts("SP", null).Concat(db.GetCharts("DP", null))
                 .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
             var groups = db.GetFolderTree("SP");
@@ -82,7 +83,7 @@ namespace Reflux.ScoreManager
             }
             catch (JsonException) { refreshImages = true; }
 
-            var (images, written, missing) = await WriteImages(updates, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, log);
+            var (images, written, missing) = await WriteImages(updates, keys, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, log);
             int deleted = 0;
             foreach (var file in Directory.GetFiles(imageDir))
             {
@@ -97,7 +98,7 @@ namespace Reflux.ScoreManager
             /* Data */
             var files = new Dictionary<string, string>
             {
-                ["data/pb.js"] = PbData(updates, images, baselines.takenAt.TryGetValue(playerId, out var at) ? at : null, ChartIndex(charts)),
+                ["data/pb.js"] = PbData(updates, keys, images, baselines.takenAt.TryGetValue(playerId, out var at) ? at : null, ChartIndex(charts)),
                 ["data/charts.js"] = ChartsData(charts, groups, folderCharts),
                 ["data/scores.js"] = ScoresData(charts, groups, folderCharts),
             };
@@ -118,7 +119,7 @@ namespace Reflux.ScoreManager
             var title = $"INFINITAS スコア {(djName != null ? "DJ " + djName + " " : "")}{Names.FormatInfinitasId(playerId)}";
             var meta = new
             {
-                title = "INFINITAS スコア", djName, player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),
+                title = "INFINITAS スコア", djName, player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd"),
             };
             files["data/meta.js"] = "window.RSM_META = " + JsonSerializer.Serialize(meta, Json) + ";\n";
             /* {{path}} → path?v=<hash of the content>, {{title}} → the title */
@@ -163,13 +164,32 @@ namespace Reflux.ScoreManager
         static Dictionary<(string, string), int> ChartIndex(List<ChartRow> charts) =>
             charts.Select((c, i) => (c, i)).ToDictionary(x => (x.c.SongId, x.c.Difficulty), x => x.i);
 
-        /// <summary>window.RSM_PB: the updates (codes; the texts are made by the page as on the tab)</summary>
-        static string PbData(List<PbUpdate> updates, Dictionary<PbUpdate, string> images, DateTime? baseline, Dictionary<(string, string), int> chartIndex)
+        /// <summary>
+        /// The page's name of each update, without the time of day (the site shows no play times, only the days):
+        /// yyyyMMdd (local)_song id_difficulty, with _2, _3 ... for the later updates of the same chart on the same day.
+        /// Used in the address (#pb/2026-11/20261111_10041_SPH) and as the image name (images/20261111_10041_SPH.jpg)
+        /// </summary>
+        static Dictionary<PbUpdate, (string key, int n)> PageKeys(List<PbUpdate> updates)
+        {
+            var keys = new Dictionary<PbUpdate, (string, int)>();
+            var count = new Dictionary<string, int>();
+            foreach (var u in updates.OrderBy(u => u.Play.Time))
+            {
+                var key = $"{u.Local:yyyyMMdd}_{u.Play.SongId}_{u.Play.Difficulty}";
+                int n = count[key] = count.GetValueOrDefault(key) + 1;
+                keys[u] = (n > 1 ? $"{key}_{n}" : key, n);
+            }
+            return keys;
+        }
+
+        /// <summary>window.RSM_PB: the updates (codes; the texts are made by the page as on the tab), newest first, without the time of day</summary>
+        static string PbData(List<PbUpdate> updates, Dictionary<PbUpdate, (string key, int n)> keys, Dictionary<PbUpdate, string> images, DateTime? baseline,
+            Dictionary<(string, string), int> chartIndex)
         {
             var options = updates.Select(u => u.Play.Options ?? "").Distinct().OrderBy(o => o, StringComparer.Ordinal).ToList();
             var bases = new[] { "", "ゲーム", "基準", "履歴" };
             var sb = new StringBuilder("window.RSM_PB = {\n");
-            sb.Append("\"baseline\": ").Append(Line(baseline?.ToLocalTime().ToString("yyyy/MM/dd HH:mm"))).Append(",\n");
+            sb.Append("\"baseline\": ").Append(Line(baseline?.ToLocalTime().ToString("yyyy/MM/dd"))).Append(",\n");
             sb.Append("\"showBest\": ").Append(PbUpdates.ShowBest ? "true" : "false").Append(",\n");
             sb.Append("\"lampOrder\": ").Append(Line(PbUpdates.LampOrderCodes)).Append(",\n");
             sb.Append("\"lampNames\": ").Append(Line(PbUpdates.LampOrderCodes.ToDictionary(c => c, PbUpdates.LampName))).Append(",\n");
@@ -181,12 +201,13 @@ namespace Reflux.ScoreManager
                 int flags = (u.First ? 1 : 0) | (u.Lamp ? 2 : 0) | (u.Grade ? 4 : 0) | (u.Ex ? 8 : 0) | (u.Miss ? 16 : 0);
                 /* The chart by its index in charts.js; a chart missing there by its title, difficulty, level and song id */
                 object chart = chartIndex.TryGetValue((p.SongId, p.Difficulty), out var ci) ? ci : new object[] { p.Title, p.Difficulty, p.Level, p.SongId };
-                /* The image is images/<key>_<song id>_<difficulty>.jpg: only the time part of the key */
-                var image = images.TryGetValue(u, out var name) ? name[..name.IndexOf('_')] : null;
-                /* [local time, chart, flags (1 first, 2 lamp, 4 DJ LEVEL, 8 EX, 16 miss), lamp before, after, DJ LEVEL before, after,
-                    EX before, after, miss before, after, compared with (bases), options, image] */
-                return Row(u.Local.ToString("yyyy-MM-dd HH:mm"), chart, flags, u.PrevLamp, u.NewLamp, u.PrevGrade, u.NewGrade ?? p.Grade,
-                    u.PrevEx, p.ExScore, u.PrevMiss, p.MissCount, Math.Max(0, Array.IndexOf(bases, u.Basis)), options.IndexOf(p.Options ?? ""), image);
+                /* [local date, chart, flags (1 first, 2 lamp, 4 DJ LEVEL, 8 EX, 16 miss), lamp before, after, DJ LEVEL before, after,
+                    EX before, after, miss before, after, compared with (bases), options, 1 when there is an image (images/<page key>.jpg),
+                    n of the page key when not 1]. The order of the rows is the order of the plays (the page sorts a day by it) */
+                var (_, n) = keys[u];
+                return Row(u.Local.ToString("yyyy-MM-dd"), chart, flags, u.PrevLamp, u.NewLamp, u.PrevGrade, u.NewGrade ?? p.Grade,
+                    u.PrevEx, p.ExScore, u.PrevMiss, p.MissCount, Math.Max(0, Array.IndexOf(bases, u.Basis)), options.IndexOf(p.Options ?? ""),
+                    images.ContainsKey(u) ? 1 : null, n > 1 ? n : null);
             }).ToList(), last: true);
             return sb.Append("};\n").ToString();
         }
@@ -313,17 +334,24 @@ namespace Reflux.ScoreManager
 
         #region Images
         /// <summary>Images of the updates: kept when already there, else made from the screenshot (local cache or the core)</summary>
-        static async Task<(Dictionary<PbUpdate, string> images, int written, int missing)> WriteImages(List<PbUpdate> updates, string imageDir,
-            bool refresh, bool mask, Action<string> log)
+        static async Task<(Dictionary<PbUpdate, string> images, int written, int missing)> WriteImages(List<PbUpdate> updates,
+            Dictionary<PbUpdate, (string key, int n)> keys, string imageDir, bool refresh, bool mask, Action<string> log)
         {
             var images = new Dictionary<PbUpdate, string>();
             int written = 0, missing = 0;
             bool coreFailed = false;
             foreach (var u in updates)
             {
-                var name = ScreenshotStore.KeyOf(u.Play) + ".jpg";
+                var name = keys[u].key + ".jpg";
                 var dest = Path.Combine(imageDir, name);
                 bool exists = File.Exists(dest);
+                /* An image of the first versions, named by the UTC play time: renamed (the site shows no play times) */
+                var old = Path.Combine(imageDir, ScreenshotStore.KeyOf(u.Play) + ".jpg");
+                if (!exists && File.Exists(old))
+                {
+                    File.Move(old, dest);
+                    exists = true;
+                }
                 if (exists && !refresh)
                 {
                     images[u] = name;
