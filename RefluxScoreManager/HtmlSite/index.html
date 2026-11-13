@@ -37,7 +37,10 @@
 
 <section id="tab-pb" class="tab" hidden>
   <div class="filters">
-    <label>種別 <select id="pb-side"><option value="">SP+DP</option><option>SP</option><option>DP</option></select></label>
+    <select id="pb-period" class="narrow-only" aria-label="期間"></select>
+    <label><span class="wide-only">種別 </span><select id="pb-side" aria-label="種別"><option value="">SP+DP</option><option>SP</option><option>DP</option></select></label>
+    <button type="button" id="pb-more" class="narrow-only more" aria-expanded="false">絞り込み ▼</button>
+    <div class="extra">
     <input id="pb-search" type="search" placeholder="曲名で絞り込み">
     <span class="kinds">更新:
       <label class="k-lamp"><input type="checkbox" id="pb-kLamp" checked> クリアランプ</label>
@@ -48,6 +51,7 @@
     <label><input type="checkbox" id="pb-kFirst"> 初記録も含める</label>
     <label title="そのプレーで更新しなかった欄に、比べた自己ベストを灰色で並べます"><input type="checkbox" id="pb-showBest"> 自己ベストを併記</label>
     <span id="pb-baseline" class="note"></span>
+    </div>
   </div>
   <div class="body">
     <nav id="pb-tree" class="tree" aria-label="期間"></nav>

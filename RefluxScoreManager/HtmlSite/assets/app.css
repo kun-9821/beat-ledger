@@ -72,6 +72,13 @@ body {
 .k-grade { background: var(--grade); }
 .k-ex { background: var(--ex); }
 .k-miss { background: var(--miss); }
+/* Narrow screens (phones): the period as a pull-down and the other filters folded under a button; wide: the tree and every filter */
+.narrow-only { display: none; }
+.extra { display: contents; }
+.more {
+  font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--fg); padding: 3px 10px; border-radius: 4px; cursor: pointer;
+}
+.more.changed { background: var(--select); font-weight: 600; }
 
 .seg { display: inline-flex; flex-wrap: wrap; }
 .seg button {
@@ -212,4 +219,15 @@ table.stats td.x-inf:hover, table.stats td.x-ac:hover, table.stats td.x-same:hov
   .body { flex-direction: column; }
   .tree { flex: none; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
   .filters input[type=search] { width: 100%; }
+  .head { padding-top: 6px; }
+  .head h1 { font-size: 17px; }
+  .dj { font-size: 15px; }
+  .narrow-only { display: inline-block; }
+  .wide-only { display: none; }
+  /* The filters as wide as the screen (the table is wider and scrolls) */
+  #tab-pb .filters { max-width: 100vw; gap: 6px 8px; }
+  #pb-period { flex: 1 1 0; min-width: 0; }
+  #tab-pb .tree { display: none; }
+  #tab-pb .extra { display: none; flex-wrap: wrap; gap: 6px 14px; align-items: center; width: 100%; }
+  #tab-pb .filters.open .extra { display: flex; }
 }

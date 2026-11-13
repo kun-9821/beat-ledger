@@ -134,6 +134,22 @@
       h += '</li>';
     });
     $('pb-tree').innerHTML = h + '</ul></li></ul>';
+    /* The same periods as a pull-down for narrow screens */
+    var o = '<option value="">すべて（' + list.length + '）</option>';
+    order.forEach(function (y) {
+      o += '<option value="' + y + '">' + y + '年（' + years[y].n + '）</option>';
+      Object.keys(years[y].months).sort().reverse().forEach(function (ym) {
+        o += '<option value="' + ym + '">　' + y + '年' + Number(ym.slice(5)) + '月（' + years[y].months[ym] + '）</option>';
+      });
+    });
+    $('pb-period').innerHTML = o;
+    $('pb-period').value = state.period;
+    /* The folded filters' button tells how many differ from the defaults */
+    var n = ($('pb-search').value.trim() ? 1 : 0) + ($('pb-kFirst').checked ? 1 : 0)
+      + ['pb-kLamp', 'pb-kGrade', 'pb-kEx', 'pb-kMiss'].filter(function (id) { return !$(id).checked; }).length;
+    var open = $('pb-more').getAttribute('aria-expanded') === 'true';
+    $('pb-more').textContent = '絞り込み' + (n ? '（' + n + '）' : '') + (open ? ' ▲' : ' ▼');
+    $('pb-more').classList.toggle('changed', n > 0);
   }
 
   function renderHead() {
@@ -275,6 +291,18 @@
       state.target = '';
       render();
     }
+  });
+  $('pb-period').addEventListener('change', function () {
+    state.period = this.value;
+    if (state.period) { state.open[state.period.slice(0, 4)] = true; }
+    state.target = '';
+    render();
+  });
+  $('pb-more').addEventListener('click', function () {
+    var open = this.getAttribute('aria-expanded') !== 'true';
+    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+    this.closest('.filters').classList.toggle('open', open);
+    renderTree(filtered());
   });
   $('pb-list').tHead.addEventListener('click', function (e) {
     var th = e.target.closest('th');
