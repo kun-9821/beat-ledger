@@ -7,6 +7,21 @@ namespace Reflux.ScoreManager
         readonly System.Windows.Forms.Timer pollTimer = new();
         ApiClient api;
         bool polling;
+        /// <summary>
+        /// One user of the database at a time where a sync writes it on the thread pool: the sync's writes, and the exports that read
+        /// it (a command on the UI thread while a write's transaction is open fails: "Execute requires the command to have a transaction")
+        /// </summary>
+        readonly SemaphoreSlim dbLock = new(1, 1);
+
+        async Task<T> WithDb<T>(Func<Task<T>> work)
+        {
+            await dbLock.WaitAsync();
+            try { return await work(); }
+            finally { dbLock.Release(); }
+        }
+
+        Task<T> WriteDb<T>(Func<T> write) => WithDb(() => Task.Run(write));
+        Task WriteDb(Action write) => WriteDb(() => { write(); return 0; });
 
         /* Last synced revisions, revisions are only comparable within the same core instance */
         string syncedInstance;
@@ -22,7 +37,7 @@ namespace Reflux.ScoreManager
         readonly Button btnRetry = new() { Text = "INF再アタッチ", AutoSize = true, Enabled = false };
         readonly Button btnResync = new() { Text = "全データ再取得", AutoSize = true, Enabled = false };
         readonly Button btnExportAll = new() { Text = "全タブをExcelに書き出し...", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
-        readonly Button btnExportHtml = new() { Text = "HTMLに書き出し...", AutoSize = true };
+        readonly Button btnExportHtml = new() { Text = "HTMLエクスポート...", AutoSize = true };
 
         readonly Label lblApi = ValueLabel();
         readonly Label lblAttach = ValueLabel();
@@ -145,8 +160,8 @@ namespace Reflux.ScoreManager
                 btnExportHtml.Enabled = false;
                 try
                 {
-                    var path = await pbHistory.ExportHtml(m => SetStatus($"HTML に書き出し中: {m}"));
-                    SetStatus(path != null ? $"HTML に書き出しました: {path}" : "");
+                    var path = await pbHistory.ExportHtml(m => SetStatus($"HTMLエクスポート中: {m}"), run => WithDb(run));
+                    SetStatus(path != null ? $"HTMLエクスポートしました: {path}" : "");
                 }
                 finally { btnExportHtml.Enabled = true; }
             };
@@ -288,7 +303,7 @@ namespace Reflux.ScoreManager
                 foreach (var tab in tabs)
                 {
                     SetStatus($"Excel に書き出し中: {tab}...");
-                    var book = await BuildBook(tab);
+                    var book = await WithDb(() => BuildBook(tab));
                     var path = pathOf(tab);
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     await Task.Run(() => ExcelExport.Write(book, path));
@@ -406,7 +421,7 @@ namespace Reflux.ScoreManager
                 SetStatus("曲・譜面データを取得中...");
                 var songs = await client.GetSongsAsync();
                 var charts = await client.GetChartsAsync();
-                await Task.Run(() => db.SaveSongsAndCharts(songs, charts, status.GameVersion));
+                await WriteDb(() => db.SaveSongsAndCharts(songs, charts, status.GameVersion));
                 syncedSongsRevision = status.SongsRevision;
                 db.SetSynced("songs", DateTime.UtcNow);
                 changed = true;
@@ -415,7 +430,7 @@ namespace Reflux.ScoreManager
             if (status.ScoresRevision > 0 && (newInstance || changed || status.ScoresRevision != syncedScoresRevision))
             {
                 var scores = await client.GetScoresAsync();
-                await Task.Run(() => db.SaveScores(scores));
+                await WriteDb(() => db.SaveScores(scores));
                 syncedScoresRevision = status.ScoresRevision;
                 db.SetSynced("scores", DateTime.UtcNow);
                 changed = true;
@@ -424,7 +439,7 @@ namespace Reflux.ScoreManager
             if (status.ClearRatesRevision > 0 && (newInstance || changed || status.ClearRatesRevision != syncedClearRatesRevision))
             {
                 var rates = await client.GetClearRatesAsync();
-                await Task.Run(() => db.SaveClearRates(rates));
+                await WriteDb(() => db.SaveClearRates(rates));
                 syncedClearRatesRevision = status.ClearRatesRevision;
                 db.SetSynced("clearRates", DateTime.UtcNow);
                 changed = true;
@@ -433,7 +448,7 @@ namespace Reflux.ScoreManager
             {
                 var rivals = await client.GetRivalsAsync();
                 var rivalScores = await client.GetRivalScoresAsync();
-                await Task.Run(() => db.SaveRivals(rivals, rivalScores));
+                await WriteDb(() => db.SaveRivals(rivals, rivalScores));
                 syncedRivalsRevision = status.RivalsRevision;
                 db.SetSynced("rivals", DateTime.UtcNow);
                 changed = true;
@@ -452,7 +467,7 @@ namespace Reflux.ScoreManager
                 /* Plays are only added; fetch what is newer than the newest stored one. The core serves them from plays.jsonl,
                    so this also works while INFINITAS isn't running (look at the evening's plays after closing the game) */
                 var plays = await client.GetPlaysAsync(db.LastPlayTime());
-                var added = await Task.Run(() => db.SavePlays(plays));
+                var added = await WriteDb(() => db.SavePlays(plays));
                 syncedSessionPlays = status.SessionPlays;
                 syncedPlaysInstance = status.InstanceId;
                 db.SetSynced("plays", DateTime.UtcNow);

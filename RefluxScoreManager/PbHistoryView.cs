@@ -316,15 +316,16 @@ namespace Reflux.ScoreManager
 
         /// <summary>
         /// The selected player's updates as a static HTML site with the score list, the statistics and the AC comparison (HtmlExport).
-        /// Started by the main window's button; progress goes to the status. The index.html written, null when not exported
+        /// Started by the main window's button; progress goes to the status. withDb runs the export while no sync writes the database.
+        /// The index.html written, null when not exported
         /// </summary>
-        public async Task<string> ExportHtml(Action<string> progress)
+        public async Task<string> ExportHtml(Action<string> progress, Func<Func<Task<HtmlExport.Result>>, Task<HtmlExport.Result>> withDb)
         {
             if (db == null) { return null; }
             var id = BaselinePlayer();
             if (id == null)
             {
-                MessageBox.Show(FindForm(), "書き出すプレイヤーを「自己ベスト更新」タブの「プレイヤー」で選んでください。", "HTML に書き出し", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(FindForm(), "書き出すプレイヤーを「自己ベスト更新」タブの「プレイヤー」で選んでください。", "HTMLエクスポート", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;
             }
             using var dialog = new FolderBrowserDialog
@@ -338,10 +339,11 @@ namespace Reflux.ScoreManager
             try { settings.Save(); } catch { /* only the default of the next export */ }
             try
             {
-                var r = await HtmlExport.RunAsync(db, id, settings, dialog.SelectedPath, false, progress);
+                progress("同期の書き込みが終わるのを待っています...");
+                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.SelectedPath, false, progress));
                 FillList();
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
-                if (MessageBox.Show(FindForm(), msg, "HTML に書き出し", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                if (MessageBox.Show(FindForm(), msg, "HTMLエクスポート", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                 {
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.IndexPath) { UseShellExecute = true });
                 }
@@ -349,7 +351,7 @@ namespace Reflux.ScoreManager
             }
             catch (Exception e)
             {
-                MessageBox.Show(FindForm(), $"書き出せませんでした: {e.Message}", "HTML に書き出し", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(FindForm(), $"書き出せませんでした: {e.Message}", "HTMLエクスポート", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return null;
             }
         }
