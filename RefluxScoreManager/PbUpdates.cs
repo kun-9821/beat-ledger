@@ -126,8 +126,11 @@ namespace Reflux.ScoreManager
             var result = new List<PbUpdate>();
             foreach (var p in plays.OrderBy(p => p.Time))
             {
-                /* DOUBLE BATTLE / H-RANDOM: the game keeps no best for them, so they are not personal bests (play history only) */
-                if (p.PrematureEnd || p.Battle || p.Hran) { continue; }
+                /* DOUBLE BATTLE / H-RANDOM: the game keeps no best for them, so they are not personal bests (play history only).
+                   A play ended before the end (closed on the HARD gauge, DEAD on the result screen) still counts: the game keeps its EX
+                   score and FAILED lamp. It has no miss count, so the miss count isn't compared. (A quick retry isn't recorded at all:
+                   no result screen, and the game keeps nothing of it) */
+                if (p.Battle || p.Hran) { continue; }
                 var key = (p.InfinitasId, p.SongId, p.Difficulty);
                 var lamp = PlayLamp(p);
                 bool known = best.TryGetValue(key, out var b);
