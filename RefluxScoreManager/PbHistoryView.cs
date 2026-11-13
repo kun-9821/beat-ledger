@@ -65,7 +65,6 @@ namespace Reflux.ScoreManager
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
         readonly Button btnBaseline = new() { Text = "基準を取り込む...", AutoSize = true, Margin = new Padding(16, 2, 3, 2) };
         readonly Label baselineInfo = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(2, 7, 0, 0) };
-        readonly Button btnHtml = new() { Text = "HTMLに書き出し...", AutoSize = true, Margin = new Padding(16, 2, 3, 2) };
         readonly ClientSettings settings;
         readonly Font boldFont;
         ScoreDatabase db;
@@ -141,13 +140,6 @@ namespace Reflux.ScoreManager
             top.Controls.Add(btnBaseline);
             top.Controls.Add(baselineInfo);
             btnBaseline.Click += (_, _) => ImportBaseline();
-            top.Controls.Add(btnHtml);
-            new ToolTip().SetToolTip(btnHtml,
-                "選んでいるプレイヤー1人分の自己ベスト更新（全期間）と、曲スコア一覧・統計（自分のスコア。ライバルは含めない）を、\n" +
-                "ブラウザで見られる HTML にフォルダへ書き出します。\n" +
-                "リザルト画像は更新のあったプレーの分だけ、まだ無いものだけ書きます。\n" +
-                "コマンドラインからも実行できます: RefluxScoreManager.exe --export-html <フォルダ>");
-            btnHtml.Click += async (_, _) => await ExportHtml();
             player.SelectedIndexChanged += (_, _) => Reload();
             side.SelectedIndexChanged += (_, _) => Refill();
             search.TextChanged += (_, _) => Refill();
@@ -322,15 +314,18 @@ namespace Reflux.ScoreManager
             }
         }
 
-        /// <summary>The selected player's updates as a static HTML site with the score list and the statistics (HtmlExport)</summary>
-        async Task ExportHtml()
+        /// <summary>
+        /// The selected player's updates as a static HTML site with the score list, the statistics and the AC comparison (HtmlExport).
+        /// Started by the main window's button; progress goes to the status. The index.html written, null when not exported
+        /// </summary>
+        public async Task<string> ExportHtml(Action<string> progress)
         {
-            if (db == null) { return; }
+            if (db == null) { return null; }
             var id = BaselinePlayer();
             if (id == null)
             {
-                MessageBox.Show(FindForm(), "書き出すプレイヤーを「プレイヤー」で選んでください。", "HTML に書き出し", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                MessageBox.Show(FindForm(), "書き出すプレイヤーを「自己ベスト更新」タブの「プレイヤー」で選んでください。", "HTML に書き出し", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return null;
             }
             using var dialog = new FolderBrowserDialog
             {
@@ -338,25 +333,25 @@ namespace Reflux.ScoreManager
                 UseDescriptionForTitle = true,
                 SelectedPath = settings.PbHtmlExportDir ?? "",
             };
-            if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return; }
+            if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return null; }
             settings.PbHtmlExportDir = dialog.SelectedPath;
             try { settings.Save(); } catch { /* only the default of the next export */ }
-            btnHtml.Enabled = false;
             try
             {
-                var r = await HtmlExport.RunAsync(db, id, settings, dialog.SelectedPath, false, m => summary.Text = m);
+                var r = await HtmlExport.RunAsync(db, id, settings, dialog.SelectedPath, false, progress);
                 FillList();
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
                 if (MessageBox.Show(FindForm(), msg, "HTML に書き出し", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                 {
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.IndexPath) { UseShellExecute = true });
                 }
+                return r.IndexPath;
             }
             catch (Exception e)
             {
                 MessageBox.Show(FindForm(), $"書き出せませんでした: {e.Message}", "HTML に書き出し", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return null;
             }
-            finally { btnHtml.Enabled = true; }
         }
 
         PbUpdate Selected => list.SelectedItems.Count == 0 ? null : list.SelectedItems[0].Tag as PbUpdate;

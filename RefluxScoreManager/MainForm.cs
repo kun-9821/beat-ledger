@@ -22,6 +22,7 @@ namespace Reflux.ScoreManager
         readonly Button btnRetry = new() { Text = "INF再アタッチ", AutoSize = true, Enabled = false };
         readonly Button btnResync = new() { Text = "全データ再取得", AutoSize = true, Enabled = false };
         readonly Button btnExportAll = new() { Text = "全タブをExcelに書き出し...", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
+        readonly Button btnExportHtml = new() { Text = "HTMLに書き出し...", AutoSize = true };
 
         readonly Label lblApi = ValueLabel();
         readonly Label lblAttach = ValueLabel();
@@ -91,7 +92,7 @@ namespace Reflux.ScoreManager
             connBar.Controls.AddRange(new Control[]
             {
                 NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey,
-                btnConnect, btnRetry, btnResync, btnExportAll,
+                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml,
             });
 
             var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 4, 6, 4), WrapContents = true };
@@ -134,6 +135,21 @@ namespace Reflux.ScoreManager
             mastersPage.Controls.Add(mastersView);
             mainTabs.TabPages.Add(WithExport(mastersPage));
             btnExportAll.Click += async (_, _) => await ExportAll();
+            new ToolTip().SetToolTip(btnExportHtml,
+                "「自己ベスト更新」タブで選んでいるプレイヤー1人分の、曲スコア一覧・自己ベスト更新（全期間）・統計・AC比較を、\n" +
+                "ブラウザで見られる HTML にフォルダへ書き出します（ライバルの情報は含めません）。\n" +
+                "リザルト画像は更新のあったプレーの分だけ、まだ無いものだけ書きます。\n" +
+                "コマンドラインからも実行できます: RefluxScoreManager.exe --export-html <フォルダ>");
+            btnExportHtml.Click += async (_, _) =>
+            {
+                btnExportHtml.Enabled = false;
+                try
+                {
+                    var path = await pbHistory.ExportHtml(m => SetStatus($"HTML に書き出し中: {m}"));
+                    SetStatus(path != null ? $"HTML に書き出しました: {path}" : "");
+                }
+                finally { btnExportHtml.Enabled = true; }
+            };
             var settingsView = new CoreSettingsView(() => api);
             var settingsPage = new TabPage("コア設定");
             settingsPage.Controls.Add(settingsView);
