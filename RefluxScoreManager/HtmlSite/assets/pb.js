@@ -402,6 +402,11 @@
       var key = (args[1] || '').replace(/^(\d{8})\d{4}_/, '$1_');
       var r = key ? rows.filter(function (x) { return x.key === key; })[0] : null;
       var dayRows = /^\d{8}$/.test(key) ? rows.filter(function (x) { return x.dk === key; }) : [];
+      if (r || dayRows.length) {
+        /* A link opens with the filters as the page starts (every kind, no first records); reveal turns on what the row needs */
+        ['pb-kLamp', 'pb-kGrade', 'pb-kEx', 'pb-kMiss'].forEach(function (id) { $(id).checked = true; });
+        $('pb-kFirst').checked = false;
+      }
       if (r) {
         reveal(r);
         state.target = r.key;
