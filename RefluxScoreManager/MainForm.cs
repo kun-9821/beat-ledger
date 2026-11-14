@@ -432,7 +432,7 @@ namespace Reflux.ScoreManager
             if (status.ScoresRevision > 0 && (newInstance || changed || status.ScoresRevision != syncedScoresRevision))
             {
                 var scores = await client.GetScoresAsync();
-                await WriteDb(() => db.SaveScores(scores));
+                await WriteDb(() => db.SaveScores(scores, status.InfinitasId));
                 syncedScoresRevision = status.ScoresRevision;
                 db.SetSynced("scores", DateTime.UtcNow);
                 changed = true;

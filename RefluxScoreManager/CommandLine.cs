@@ -132,7 +132,7 @@ namespace Reflux.ScoreManager
             if (status.ScoresRevision > 0)
             {
                 var scores = await api.GetScoresAsync();
-                db.SaveScores(scores);
+                db.SaveScores(scores, status.InfinitasId);
                 db.SetSynced("scores", DateTime.UtcNow);
                 got.Add($"スコア {scores.Count}");
             }

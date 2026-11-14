@@ -20,16 +20,29 @@ namespace Reflux.ScoreManager
         List<RivalInfo> rivals = new();
         readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
         int? SelectedRival => player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
+        /* As of a past day: the day (null = now) and the player whose history it is */
+        readonly DateTimePicker asOfPicker = new() { Format = DateTimePickerFormat.Short, Width = 110 };
+        readonly Button asOfNow = new() { Text = "現在", AutoSize = true };
+        readonly Label asOfNote = new() { AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText };
+        DateTime? asOfDay;
+        string historyPlayer;
+        bool settingPicker;
+        /// <summary>The past day shown, null for now (always now for a rival: there is no history of rivals)</summary>
+        AsOf CurrentAsOf => asOfDay is DateTime d && SelectedRival == null && historyPlayer != null
+            ? new AsOf(historyPlayer, d.AddDays(1).ToUniversalTime(), d) : null;
+        /// <summary>"2026/11/04 終了時点" for the window / Excel, null for now</summary>
+        public string AsOfLabel => CurrentAsOf is AsOf a ? $"{a.Day:yyyy/MM/dd} 終了時点" : null;
         public string PlayerLabel => player.SelectedItem?.ToString() ?? "";
         public bool IncludeLocked => chkIncludeLocked.Checked;
 
         /// <summary>The four tables of this side as shown, for Excel (sheet names start with prefix)</summary>
         public IEnumerable<ExcelSheet> ExportSheets(string prefix)
         {
-            yield return overall.ExportSheet(prefix + "全体", null);
-            yield return byLevel.ExportSheet(prefix + "Lv別", null);
-            yield return bySeries.ExportSheet(prefix + "シリーズ別", null);
-            yield return byFolder.ExportSheet(prefix + "フォルダ×譜面種別", folderTitle.Text);
+            var at = AsOfLabel;
+            yield return overall.ExportSheet(prefix + "全体", at);
+            yield return byLevel.ExportSheet(prefix + "Lv別", at);
+            yield return bySeries.ExportSheet(prefix + "シリーズ別", at);
+            yield return byFolder.ExportSheet(prefix + "フォルダ×譜面種別", at == null ? folderTitle.Text : $"{folderTitle.Text}（{at}）");
         }
         readonly CheckBox chkIncludeLocked = new()
         {
@@ -84,10 +97,39 @@ namespace Reflux.ScoreManager
             });
             player.Items.Add("自分");
             player.SelectedIndex = 0;
-            player.SelectedIndexChanged += (_, _) => { if (db != null) { LoadRows(); } };
+            player.SelectedIndexChanged += (_, _) => { if (db != null) { UpdateAsOfControls(); LoadRows(); } };
+
+            /* Arrow keys step the day one by one: count once the day has stayed for a moment */
+            var asOfDelay = new System.Windows.Forms.Timer { Interval = 350 };
+            asOfDelay.Tick += (_, _) =>
+            {
+                asOfDelay.Stop();
+                asOfDay = asOfPicker.Value.Date >= DateTime.Today ? null : asOfPicker.Value.Date;
+                UpdateAsOfControls();
+                if (db != null) { LoadRows(); }
+            };
+            asOfPicker.ValueChanged += (_, _) =>
+            {
+                if (settingPicker) { return; }
+                asOfDelay.Stop();
+                asOfDelay.Start();
+            };
+            asOfNow.Click += (_, _) =>
+            {
+                if (asOfDay == null) { return; }
+                asOfDay = null;
+                UpdateAsOfControls();
+                if (db != null) { LoadRows(); }
+            };
+            var asOfBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            asOfBar.Controls.Add(new Label { Text = "時点:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            asOfBar.Controls.Add(asOfPicker);
+            asOfBar.Controls.Add(asOfNow);
+            asOfBar.Controls.Add(asOfNote);
 
             Controls.Add(tabs);
             Controls.Add(chkIncludeLocked);
+            Controls.Add(asOfBar);
             Controls.Add(top);
             Controls.Add(note);
         }
@@ -122,12 +164,41 @@ namespace Reflux.ScoreManager
                 var again = rivals.FirstOrDefault(r => r.Index == keep);
                 player.SelectedItem = again != null ? again : player.Items[0];
             }
+            historyPlayer = db.HistoryPlayer(CurrentPlayer.InfinitasId);
+            UpdateAsOfControls();
             LoadRows();
+        }
+
+        /// <summary>The day picker: from the first day of the player's history to today; disabled for a rival or without history</summary>
+        void UpdateAsOfControls()
+        {
+            var start = historyPlayer == null ? null : db?.HistoryStart(historyPlayer);
+            settingPicker = true;
+            try
+            {
+                asOfPicker.MaxDate = DateTime.Today;
+                asOfPicker.MinDate = start?.ToLocalTime().Date ?? DateTime.Today;
+                if (asOfDay < asOfPicker.MinDate) { asOfDay = asOfPicker.MinDate; }
+                if (asOfDay >= DateTime.Today) { asOfDay = null; }
+                asOfPicker.Value = asOfDay ?? DateTime.Today;
+            }
+            finally
+            {
+                settingPicker = false;
+            }
+            bool rival = SelectedRival != null;
+            asOfPicker.Enabled = start != null && !rival;
+            asOfNow.Enabled = asOfDay != null && !rival;
+            asOfNote.ForeColor = asOfDay != null && !rival ? Color.FromArgb(192, 80, 0) : SystemColors.GrayText;
+            asOfNote.Text = rival ? "ライバルは現在の値だけ（過去の記録はありません）"
+                : start == null ? "自己ベストの履歴がまだありません（コアからスコアを同期すると記録が始まります）"
+                : asOfDay is DateTime d ? $"{d:yyyy/MM/dd} 終了時点の自己ベストで集計中（プレー回数は「-」、全国クリアレートは現在の値）"
+                : $"現在の自己ベスト。過去の日付を選ぶとその日の終了時点で集計します（{start.Value.ToLocalTime():yyyy/MM/dd} から）";
         }
 
         void LoadRows()
         {
-            allRows = db.GetCharts(playSide, null, SelectedRival);
+            allRows = db.GetCharts(playSide, null, SelectedRival, CurrentAsOf);
             chartTypes = StatsCalculator.ChartTypesOf(allRows);
             RenderTables();
             ReloadTree();
@@ -156,7 +227,7 @@ namespace Reflux.ScoreManager
 
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            foreach (var g in db.GetFolderTree(playSide, SelectedRival))
+            foreach (var g in db.GetFolderTree(playSide, SelectedRival, asOf: CurrentAsOf))
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
                 foreach (var f in g.Folders)
@@ -197,12 +268,12 @@ namespace Reflux.ScoreManager
             if (node.Tag is FolderInfo f)
             {
                 if (f.Count < 0) { byFolder.SetTable(null); folderTitle.Text = $"条件式エラー: {f.Condition}"; return; }
-                rows = db.GetCharts(playSide, f.Condition, SelectedRival);
+                rows = db.GetCharts(playSide, f.Condition, SelectedRival, CurrentAsOf);
                 folderTitle.Text = $"{node.Parent.Text} / {f.Name}: {rows.Count} 譜面";
             }
             else
             {
-                rows = db.GetCharts(playSide, null, SelectedRival);
+                rows = db.GetCharts(playSide, null, SelectedRival, CurrentAsOf);
                 folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
             }
             byFolder.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked)));

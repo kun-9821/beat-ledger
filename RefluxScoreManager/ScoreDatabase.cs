@@ -190,12 +190,13 @@ namespace Reflux.ScoreManager
     ///   folder       – folders; condition is an SQL expression evaluated against the v_chart view
     ///   clear_rate   – clear rate per chart among every player (server statistics read from game memory)
     ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart
+    ///   score_history – each player's best per chart from the time it changed (the statistics as of a past day, ScoreHistory.cs)
     ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
     /// </summary>
-    public sealed class ScoreDatabase : IDisposable
+    public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 13;
+        const int SchemaVersion = 14;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -337,6 +338,18 @@ CREATE TABLE IF NOT EXISTS score_baseline (
     PRIMARY KEY (infinitas_id, song_id, difficulty)
 );
 CREATE INDEX IF NOT EXISTS play_chart ON play (song_id, difficulty);
+CREATE TABLE IF NOT EXISTS score_history (
+    infinitas_id TEXT NOT NULL,
+    song_id      TEXT NOT NULL,
+    difficulty   TEXT NOT NULL,
+    valid_from   TEXT NOT NULL,       -- UTC (yyyy-MM-ddTHH:mm:ss.fffZ): the chart's best from this time until the next row
+    unlocked     INTEGER,
+    lamp         TEXT NOT NULL,       -- NP F AC EC NC HC EX FC PFC (as in score)
+    ex_score     INTEGER NOT NULL,
+    miss_count   INTEGER,
+    source       TEXT NOT NULL,       -- baseline / snapshot (first time seen) / play (a play's time) / sync (when the client saw it) / unlock
+    PRIMARY KEY (infinitas_id, song_id, difficulty, valid_from)
+);
 CREATE TABLE IF NOT EXISTS sync_info (
     name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, plays
     synced_at  TEXT NOT NULL       -- UTC, ISO 8601
@@ -563,39 +576,7 @@ ON CONFLICT (group_id) DO UPDATE SET sort_order = excluded.sort_order;", tx);
 DROP VIEW IF EXISTS v_chart;
 DROP VIEW IF EXISTS v_chart_base;
 CREATE VIEW v_chart_base AS
-SELECT
-    c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
-    s.title, s.title2, s.artist, s.genre, s.series_no,
-    COALESCE(se.name, 'Ver.' || s.series_no) AS series_name,
-    s.unlock_type, s.label, s.pack_item_id,
-    sc.unlocked, sc.lamp, sc.grade, sc.ex_score, sc.miss_count, sc.pgreat, sc.great, sc.bad, sc.poor,
-    sc.clear_count, sc.play_count, c.added_version, c.added_at,
-    CASE
-        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
-        WHEN sc.unlocked = 0 THEN 'LOCKED'
-        WHEN sc.lamp IS NULL THEN 'NO PLAY'
-        {lampCase}
-        ELSE 'NO PLAY'
-    END AS clear_mark,
-    CASE
-        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
-        WHEN sc.unlocked = 0 THEN 'LOCKED'
-        WHEN sc.grade IS NULL OR sc.grade = 'NP' THEN 'NO PLAY'
-        WHEN c.notes > 0 AND sc.ex_score >= c.notes * 2 THEN 'MAX'
-        ELSE sc.grade
-    END AS dj_level,
-    CASE WHEN sc.ex_score > 0 THEN
-        sc.ex_score * (100
-            + CASE sc.lamp WHEN 'EC' THEN 5 WHEN 'NC' THEN 10 WHEN 'HC' THEN 20 WHEN 'EX' THEN 25
-                           WHEN 'FC' THEN 30 WHEN 'PFC' THEN 30 ELSE 0 END
-            + CASE sc.grade WHEN 'A' THEN 10 WHEN 'AA' THEN 15 WHEN 'AAA' THEN 20 ELSE 0 END) / 10000.0
-    END AS dj_point,
-    cr.rate AS clear_rate
-FROM chart c
-JOIN song s ON s.song_id = c.song_id
-LEFT JOIN score sc ON sc.song_id = c.song_id AND sc.difficulty = c.difficulty
-LEFT JOIN series se ON se.series_no = s.series_no
-LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty;
+{ChartBaseSelect(lampCase, "LEFT JOIN score sc")}
 
 CREATE VIEW v_chart AS
 SELECT b.*,
@@ -679,6 +660,44 @@ FROM v_rival_chart_base b
 WINDOW w AS (PARTITION BY b.rival_idx, b.song_id, b.play_side);");
             CreateAcView();
         }
+
+        /// <summary>
+        /// The select of v_chart_base. scoreJoin joins the scores as sc: the score table (every chart), or for the statistics as of a past day
+        /// the TEMP table score_at (inner join: only the charts there were then)
+        /// </summary>
+        static string ChartBaseSelect(string lampCase, string scoreJoin) => $@"SELECT
+    c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
+    s.title, s.title2, s.artist, s.genre, s.series_no,
+    COALESCE(se.name, 'Ver.' || s.series_no) AS series_name,
+    s.unlock_type, s.label, s.pack_item_id,
+    sc.unlocked, sc.lamp, sc.grade, sc.ex_score, sc.miss_count, sc.pgreat, sc.great, sc.bad, sc.poor,
+    sc.clear_count, sc.play_count, c.added_version, c.added_at,
+    CASE
+        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
+        WHEN sc.unlocked = 0 THEN 'LOCKED'
+        WHEN sc.lamp IS NULL THEN 'NO PLAY'
+        {lampCase}
+        ELSE 'NO PLAY'
+    END AS clear_mark,
+    CASE
+        WHEN s.listed = 0 THEN 'NOT DISPLAYED'
+        WHEN sc.unlocked = 0 THEN 'LOCKED'
+        WHEN sc.grade IS NULL OR sc.grade = 'NP' THEN 'NO PLAY'
+        WHEN c.notes > 0 AND sc.ex_score >= c.notes * 2 THEN 'MAX'
+        ELSE sc.grade
+    END AS dj_level,
+    CASE WHEN sc.ex_score > 0 THEN
+        sc.ex_score * (100
+            + CASE sc.lamp WHEN 'EC' THEN 5 WHEN 'NC' THEN 10 WHEN 'HC' THEN 20 WHEN 'EX' THEN 25
+                           WHEN 'FC' THEN 30 WHEN 'PFC' THEN 30 ELSE 0 END
+            + CASE sc.grade WHEN 'A' THEN 10 WHEN 'AA' THEN 15 WHEN 'AAA' THEN 20 ELSE 0 END) / 10000.0
+    END AS dj_point,
+    cr.rate AS clear_rate
+FROM chart c
+JOIN song s ON s.song_id = c.song_id
+{scoreJoin} ON sc.song_id = c.song_id AND sc.difficulty = c.difficulty
+LEFT JOIN series se ON se.series_no = s.series_no
+LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty;";
 
         /// <summary>
         /// Condition on v_chart: my result against one rival on the chart. Charts where either side is NO PLAY (or LOCKED / NOT DISPLAYED for me)
@@ -827,7 +846,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             tx.Commit();
         }
 
-        public void SaveScores(IEnumerable<ScoreDto> scores)
+        /// <param name="infinitasId">The core's player: the changed bests are added to score_history (null: not recorded)</param>
+        public void SaveScores(IReadOnlyCollection<ScoreDto> scores, string infinitasId)
         {
             var now = DateTime.UtcNow.ToString("o");
             using var tx = conn.BeginTransaction();
@@ -845,7 +865,10 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ("$bad", s.Bad), ("$poor", s.Poor), ("$now", now), ("$cc", s.ClearCount), ("$pc", s.PlayCount));
                 cmd.ExecuteNonQuery();
             }
+            RecordHistory(scores, infinitasId, tx);
+            RefineHistoryTimes(tx);
             tx.Commit();
+            asOfFilled = null;
         }
 
         /// <summary>Replace all rivals and their scores (the core sends the whole set)</summary>
@@ -912,9 +935,10 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         #region Queries
         /// <param name="condition">Extra SQL expression on the view every counted chart must meet (e.g. a rival comparison filter), null for none</param>
         /// <param name="lamps">Also the folder lamps (FolderInfo.Lamp / DjRank)</param>
-        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false)
+        /// <param name="asOf">Statistics as of a past day (my scores only), null for now</param>
+        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false, AsOf asOf = null)
         {
-            var (from, filter) = Source(rival);
+            var (from, filter) = Source(rival, asOf);
             if (condition != null) { filter += $" AND ({condition})"; }
             return GetFolderTree(playSide, from, filter, rival, lamps);
         }
@@ -1039,11 +1063,21 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         static (string from, string filter) Source(int? rival) =>
             rival == null ? ("v_chart", "") : ("v_rival_chart", "AND rival_idx = $rival");
 
+        /// <summary>As Source, or the TEMP view v_chart_at (same columns as v_chart) filled for a past day</summary>
+        (string from, string filter) Source(int? rival, AsOf asOf)
+        {
+            if (asOf == null) { return Source(rival); }
+            FillAsOf(asOf);
+            return ("v_chart_at", "");
+        }
+
         /// <param name="condition">SQL expression on v_chart, null for all charts</param>
         /// <param name="rival">Rival index of the play side, null for my own scores</param>
-        public List<ChartRow> GetCharts(string playSide, string condition, int? rival = null)
+        /// <param name="asOf">My scores as of a past day (rival is then ignored), null for now</param>
+        public List<ChartRow> GetCharts(string playSide, string condition, int? rival = null, AsOf asOf = null)
         {
-            var (from, filter) = Source(rival);
+            if (asOf != null) { rival = null; }
+            var (from, filter) = Source(rival, asOf);
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
@@ -1165,7 +1199,9 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0));
                 added += cmd.ExecuteNonQuery();
             }
+            if (added > 0) { RefineHistoryTimes(tx); }
             tx.Commit();
+            asOfFilled = null;
             return added;
         }
 
