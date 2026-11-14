@@ -168,7 +168,7 @@ namespace Reflux.ScoreManager
         public int Count { get; set; }
         /// <summary>Folder lamp: the lowest clear lamp rank of its charts (0 NO PLAY .. 7 FULL COMBO / PERFECT), null when not counted or no chart counts</summary>
         public int? Lamp { get; set; }
-        /// <summary>Folder DJ LEVEL: the lowest of its charts (0 NO PLAY, 1 F .. 8 AAA, 9 MAX), null like Lamp</summary>
+        /// <summary>Folder DJ LEVEL: the lowest of its charts (0 NO PLAY, 1 F .. 8 AAA, 9 AAA past MAX-, 10 MAX), null like Lamp</summary>
         public int? DjRank { get; set; }
     }
 
@@ -948,9 +948,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             "CASE clear_mark WHEN 'FAILED' THEN 1 WHEN 'ASSIST CLEAR' THEN 2 WHEN 'EASY CLEAR' THEN 3 WHEN 'CLEAR' THEN 4 WHEN 'HARD CLEAR' THEN 5" +
             " WHEN 'EXHARD CLEAR' THEN 6 WHEN 'FULLCOMBO CLEAR' THEN 7 WHEN 'PERFECT CLEAR' THEN 7 ELSE 0 END";
 
-        /// <summary>DJ LEVEL → folder rank: 0 NO PLAY, 1 F .. 8 AAA, 9 MAX (the index in Names.DjLevels after NOT DISPLAYED, LOCKED, NO PLAY)</summary>
+        /// <summary>
+        /// DJ LEVEL → folder rank: 0 NO PLAY, 1 F .. 7 AA, 8 AAA, 9 AAA past the half way to MAX ("MAX-", EX ≥ 17/18 of the maximum), 10 MAX
+        /// </summary>
         static readonly string DjRankOfLevel =
-            "CASE dj_level " + string.Concat(Names.DjLevels.Skip(3).Select((l, i) => $"WHEN '{l}' THEN {i + 1} ")) + "ELSE 0 END";
+            "CASE dj_level " + string.Concat(Names.DjLevels.Skip(3).Take(7).Select((l, i) => $"WHEN '{l}' THEN {i + 1} ")) +
+            "WHEN 'AAA' THEN CASE WHEN notes > 0 AND ex_score * 18 >= notes * 2 * 17 THEN 9 ELSE 8 END WHEN 'MAX' THEN 10 ELSE 0 END";
 
         /// <summary>The charts a folder lamp counts: not LOCKED / NOT DISPLAYED (like the game, and the statistics without 未解禁を含める)</summary>
         const string LampCounts = "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";

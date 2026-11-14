@@ -79,7 +79,7 @@ namespace Reflux.ScoreManager
             C("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
             C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
-            C("NEXT", 75, HorizontalAlignment.Left, DjLevelBorder.NextText, r => DjLevelBorder.NextKey(r)),
+            C(DjLevelBorder.Header, 80, HorizontalAlignment.Left, DjLevelBorder.Text, r => DjLevelBorder.Key(r)),
             C("クリア/プレー", 85, HorizontalAlignment.Right, r => r.PlayCount > 0 ? $"{r.ClearCount}/{r.PlayCount}" : "", r => r.PlayCount ?? -1),
             C("PG", 50, HorizontalAlignment.Right, r => Dash(r, r.PGreat), r => r.PGreat ?? -1),
             C("GR", 50, HorizontalAlignment.Right, r => Dash(r, r.Great), r => r.Great ?? -1),
@@ -519,7 +519,7 @@ namespace Reflux.ScoreManager
             lamps.Set(node, f.Lamp, f.DjRank, onlyLit);
             node.ToolTipText = f.Lamp == null
                 ? "フォルダランプ: なし（解禁済みの譜面が無い）"
-                : $"フォルダランプ: {FolderLamps.LampNames[f.Lamp.Value]}　DJ LEVEL: {FolderLamps.DjLevelName(f.DjRank ?? 0)}（未解禁・非表示の譜面を除く）";
+                : $"フォルダランプ: {FolderLamps.LampNames[f.Lamp.Value]}　DJ LEVEL: {FolderLamps.DjLevelTip(f.DjRank ?? 0)}（未解禁・非表示の譜面を除く）";
         }
 
         void ShowSelectedFolder()
@@ -589,7 +589,13 @@ namespace Reflux.ScoreManager
             var item = new ListViewItem(columns[0].Text(r)) { Tag = r };
             for (int i = 1; i < columns.Length; i++)
             {
-                item.SubItems.Add(columns[i].Text(r) ?? "");
+                var sub = item.SubItems.Add(columns[i].Text(r) ?? "");
+                if (columns[i].Header == "DJ LEVEL" && DjLevelBorder.IsMaxMinus(r))
+                {
+                    /* AAA past the half way to MAX ("MAX-") */
+                    item.UseItemStyleForSubItems = false;
+                    sub.ForeColor = DjLevelBorder.MaxMinusColor;
+                }
             }
             return item;
         }

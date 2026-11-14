@@ -21,8 +21,17 @@ namespace Reflux.ScoreManager
             "NO PLAY", "FAILED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR",
         };
 
-        /// <summary>DJ LEVEL of a folder rank (0 NO PLAY, 1 F .. 8 AAA, 9 MAX)</summary>
-        public static string DjLevelName(int rank) => rank <= 0 ? "NO PLAY" : Names.DjLevels[rank + 2];
+        /// <summary>DJ LEVEL of a folder rank (0 NO PLAY, 1 F .. 8 AAA, 9 AAA past MAX-, 10 MAX)</summary>
+        public static string DjLevelName(int rank) => rank switch
+        {
+            <= 0 => "NO PLAY",
+            9 => "AAA",
+            >= 10 => "MAX",
+            _ => Names.DjLevels[rank + 2],
+        };
+
+        /// <summary>DJ LEVEL of a folder rank for the tooltip (AAA past MAX- told apart)</summary>
+        public static string DjLevelTip(int rank) => rank == 9 ? "AAA（MAX-）" : DjLevelName(rank);
 
         const int Frames = 30;
         const int FrameMs = 66; /* one cycle 2 s */
@@ -234,7 +243,8 @@ namespace Reflux.ScoreManager
             var text = DjLevelName(rank);
             var color = rank switch
             {
-                9 => Color.FromArgb(230, 120, 0),   /* MAX */
+                10 => Color.FromArgb(225, 50, 120), /* MAX: reddish pink */
+                9 => DjLevelBorder.MaxMinusColor,   /* AAA past MAX-: orange, as in the chart lists */
                 8 => Color.FromArgb(200, 150, 0),   /* AAA: gold */
                 7 => Color.FromArgb(110, 120, 140), /* AA: silver */
                 6 => Color.FromArgb(40, 140, 80),   /* A */

@@ -24,13 +24,38 @@ namespace Reflux.ScoreManager
 
         static bool Played(ChartRow r) => r.ClearMark != "NO PLAY" && r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED";
 
-        /// <summary>NEXT column: "AAA-12", "MAX-3" above AAA, "-" at MAX, "" when not played</summary>
-        public static string NextText(ChartRow r) =>
-            !Played(r) || r.ExScore is not int ex || Next(ex, r.Notes) is not var (level, gap) ? "" : gap == 0 ? "-" : $"{level}-{gap}";
+        /// <summary>Header of the column with Text / Key (the game's "AA+100" / "AAA-50")</summary>
+        public const string Header = "DJ LEVEL±";
 
-        /// <summary>Sort key of the NEXT column: the gap, MAX reached and not played last</summary>
-        public static int NextKey(ChartRow r) =>
+        /// <summary>
+        /// Like the game: the DJ LEVEL the score is nearer to, with the EX score above it ("AA+100") or short of it ("AAA-50").
+        /// The half way point between two levels goes to the upper one ("MAX-" from 17/18 of the maximum). F is from 0, E from 2/9.
+        /// "-" at MAX, "" when not played or the notes are unknown
+        /// </summary>
+        public static string Text(ChartRow r)
+        {
+            if (!Played(r) || r.ExScore is not int ex || r.Notes <= 0) { return ""; }
+            int max = r.Notes * 2;
+            if (ex >= max) { return "-"; }
+            int k = 8;
+            while (k >= 2 && ex * 9 < max * k) { k--; } /* current level k (2 E .. 8 AAA), below 2 is F */
+            int low = k >= 2 ? k : 0;   /* level borders in ninths: F 0, E 2 .. AAA 8, MAX 9 */
+            int high = k >= 2 ? k + 1 : 2;
+            string Name(int ninths) => ninths == 0 ? "F" : ninths == 9 ? "MAX" : Levels[ninths];
+            int Ex(int ninths) => ninths == 9 ? max : ninths == 0 ? 0 : Border(r.Notes, ninths);
+            return ex * 18 >= max * (low + high) ? $"{Name(high)}-{Ex(high) - ex}" : $"{Name(low)}+{ex - Ex(low)}";
+        }
+
+        /// <summary>Sort key: the EX score short of the next DJ LEVEL, MAX reached and not played last</summary>
+        public static int Key(ChartRow r) =>
             !Played(r) || r.ExScore is not int ex || Next(ex, r.Notes) is not var (_, gap) ? int.MaxValue : gap == 0 ? int.MaxValue - 1 : gap;
+
+        /// <summary>AAA past the half way to MAX ("MAX-"), shown in its own color</summary>
+        public static bool IsMaxMinus(ChartRow r) =>
+            r.DjLevel == "AAA" && r.ExScore is int ex && r.Notes > 0 && ex * 18 >= r.Notes * 2 * 17;
+
+        /// <summary>Text color of an AAA past "MAX-" (the folder lamp uses the same)</summary>
+        public static readonly Color MaxMinusColor = Color.FromArgb(230, 120, 0);
     }
 
     /// <summary>
@@ -175,7 +200,7 @@ namespace Reflux.ScoreManager
 
         static readonly Column[] TailColumns =
         {
-            new("NEXT", 80, HorizontalAlignment.Left, t => DjLevelBorder.NextText(t.Chart), t => DjLevelBorder.NextKey(t.Chart)),
+            new(DjLevelBorder.Header, 80, HorizontalAlignment.Left, t => DjLevelBorder.Text(t.Chart), t => DjLevelBorder.Key(t.Chart)),
             new("ミスカウント", 80, HorizontalAlignment.Right, t => Played(t.Chart) ? (t.Chart.MissCount?.ToString() ?? "-") : "", t => t.Chart.MissCount ?? int.MaxValue),
             new("最少CB", 60, HorizontalAlignment.Right, t => t.Chart.BestComboBreak?.ToString() ?? "", t => t.Chart.BestComboBreak ?? int.MaxValue),
             new("クリア/プレー", 85, HorizontalAlignment.Right, t => t.Chart.PlayCount > 0 ? $"{t.Chart.ClearCount}/{t.Chart.PlayCount}" : "", t => t.Chart.PlayCount ?? -1),
@@ -370,7 +395,15 @@ namespace Reflux.ScoreManager
         ListViewItem ToItem(TargetRow t)
         {
             var item = new ListViewItem(columns[0].Text(t)) { Tag = t };
-            for (int i = 1; i < columns.Length; i++) { item.SubItems.Add(columns[i].Text(t) ?? ""); }
+            for (int i = 1; i < columns.Length; i++)
+            {
+                var sub = item.SubItems.Add(columns[i].Text(t) ?? "");
+                if (columns[i].Header == "DJ LEVEL" && DjLevelBorder.IsMaxMinus(t.Chart))
+                {
+                    item.UseItemStyleForSubItems = false;
+                    sub.ForeColor = DjLevelBorder.MaxMinusColor;
+                }
+            }
             return item;
         }
 
