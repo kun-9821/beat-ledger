@@ -94,7 +94,7 @@ namespace Reflux.ScoreManager
         int Px(float v) => (int)Math.Round(v * Scale);
         int Height => Px(16);
         int BarWidth => Px(10);
-        int Width => BarWidth + (showDj ? Px(25) : 0);
+        int Width => BarWidth + (showDj ? Px(26) : 0);
         int Gap => Px(2);
 
         /// <summary>Ideographic spaces (U+3000) at least as wide as the lamp area</summary>
@@ -240,11 +240,18 @@ namespace Reflux.ScoreManager
                 6 => Color.FromArgb(40, 140, 80),   /* A */
                 _ => Color.FromArgb(130, 130, 130),
             };
-            using var font = new Font("Segoe UI", Px(9.5f), FontStyle.Bold, GraphicsUnit.Pixel);
+            using var font = new Font("Segoe UI", Px(10f), FontStyle.Bold, GraphicsUnit.Pixel);
             using var brush = new SolidBrush(color);
-            var area = new RectangleF(BarWidth, 0, Width - BarWidth, Height);
-            using var format = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
-            g.DrawString(text, font, brush, area, format);
+            /* Measured without padding; squeezed horizontally when wider than the area (AAA / MAX were cut to 2 letters) */
+            var format = StringFormat.GenericTypographic;
+            var size = g.MeasureString(text, font, PointF.Empty, format);
+            float room = Width - BarWidth - Px(1);
+            float squeeze = Math.Min(1f, room / size.Width);
+            var state = g.Save();
+            g.TranslateTransform(BarWidth, (Height - size.Height) / 2);
+            g.ScaleTransform(squeeze, 1);
+            g.DrawString(text, font, brush, 0, 0, format);
+            g.Restore(state);
         }
 
         static readonly Color[] RainbowColors =
