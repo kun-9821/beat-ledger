@@ -919,6 +919,16 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return GetFolderTree(playSide, from, filter, rival, lamps);
         }
 
+        /// <summary>Every chart of the side as one folder (count and, with lamps, the folder lamp), for the 全曲 node of the tree</summary>
+        public FolderInfo GetAllFolder(string name, string playSide, int? rival = null, string condition = null, bool lamps = false)
+        {
+            var (from, filter) = Source(rival);
+            if (condition != null) { filter += $" AND ({condition})"; }
+            var all = new FolderInfo { FolderId = 0, Name = name, Condition = "1 = 1" };
+            CountFolders(new List<FolderInfo> { all }, playSide, from, filter, rival, lamps);
+            return all;
+        }
+
         /// <summary>
         /// Condition on the player's view (v_chart / v_rival_chart) for the charts a scope shows:
         /// "all" every chart (null), "top" each song's highest chart of the side (LEGGENDARIA if it has one, else ANOTHER ...), or one difficulty ("SPA")

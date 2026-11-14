@@ -476,6 +476,14 @@ namespace Reflux.ScoreManager
             tree.BeginUpdate();
             tree.Nodes.Clear();
             lamps?.Begin();
+            if (lamps != null)
+            {
+                /* 全曲 at the top: every chart of the scope, the lamp space only when it has a lamp (the group nodes have none) */
+                var all = db.GetAllFolder("全曲", playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: true);
+                var allNode = new TreeNode($"{all.Name} ({all.Count})") { Name = "all", Tag = all };
+                SetLamp(allNode, all, onlyLit: true);
+                tree.Nodes.Add(allNode);
+            }
             foreach (var g in db.GetFolderTree(playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: lamps != null))
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}", Tag = null };
@@ -483,13 +491,7 @@ namespace Reflux.ScoreManager
                 {
                     var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
                     var node = new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f };
-                    if (lamps != null)
-                    {
-                        lamps.Set(node, f.Lamp, f.DjRank);
-                        node.ToolTipText = f.Lamp == null
-                            ? "フォルダランプ: なし（解禁済みの譜面が無い）"
-                            : $"フォルダランプ: {FolderLamps.LampNames[f.Lamp.Value]}　DJ LEVEL: {FolderLamps.DjLevelName(f.DjRank ?? 0)}（未解禁・非表示の譜面を除く）";
-                    }
+                    SetLamp(node, f);
                     groupNode.Nodes.Add(node);
                 }
                 tree.Nodes.Add(groupNode);
@@ -511,6 +513,15 @@ namespace Reflux.ScoreManager
             }
         }
 
+        void SetLamp(TreeNode node, FolderInfo f, bool onlyLit = false)
+        {
+            if (lamps == null) { return; }
+            lamps.Set(node, f.Lamp, f.DjRank, onlyLit);
+            node.ToolTipText = f.Lamp == null
+                ? "フォルダランプ: なし（解禁済みの譜面が無い）"
+                : $"フォルダランプ: {FolderLamps.LampNames[f.Lamp.Value]}　DJ LEVEL: {FolderLamps.DjLevelName(f.DjRank ?? 0)}（未解禁・非表示の譜面を除く）";
+        }
+
         void ShowSelectedFolder()
         {
             if (db == null) { return; }
@@ -524,7 +535,7 @@ namespace Reflux.ScoreManager
             {
                 if (f.Count < 0) { list.Items.Clear(); summary.Text = $"条件式エラー: {f.Condition}"; return; }
                 folderCondition = f.Condition;
-                title = $"{node.Parent.Text} / {f.Name}";
+                title = node.Parent == null ? f.Name : $"{node.Parent.Text} / {f.Name}";
             }
             else if (node != null)
             {

@@ -70,11 +70,16 @@ namespace Reflux.ScoreManager
         /// <summary>Start a new tree</summary>
         public void Begin() => nodes.Clear();
 
-        /// <summary>A folder node and its lamp (null for none): its text gets the leading spaces for the lamp</summary>
-        public void Set(TreeNode node, int? lamp, int? dj)
+        /// <summary>
+        /// A folder node and its lamp (null for none): its text gets the leading spaces for the lamp.
+        /// onlyLit: no space when there is nothing to show (the top level 全曲 node, aligned with the group nodes then)
+        /// </summary>
+        public void Set(TreeNode node, int? lamp, int? dj, bool onlyLit = false)
         {
+            var combo = (lamp ?? 0, showDj ? dj ?? 0 : 0);
+            if (onlyLit && combo.Item1 <= 0 && combo.Item2 <= 0) { return; }
             var label = node.Text;
-            nodes[node] = ((lamp ?? 0, showDj ? dj ?? 0 : 0), label);
+            nodes[node] = (combo, label);
             node.Text = Pad + label;
         }
 
