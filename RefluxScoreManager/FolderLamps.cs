@@ -7,10 +7,11 @@ namespace Reflux.ScoreManager
 {
     /// <summary>
     /// Folder lamps of a TreeView, like the game's song select: a colored bar for the folder's clear lamp (the lowest of its charts)
-    /// and optionally its DJ LEVEL, drawn in code as the node images. FAILED blinks, EXHARD pulses and FULL COMBO's rainbow flows
-    /// when animated: every frame is in the ImageList from the start and a timer switches the image index of the animated nodes
-    /// (replacing an image in the ImageList afterwards loses its alpha and the colors turn pale).
-    /// Usage: Begin(), Set() for each folder node, End().
+    /// and optionally its DJ LEVEL, drawn in code. FAILED blinks, EXHARD pulses and FULL COMBO's rainbow flows when animated.
+    /// No ImageList: it would reserve the image width on every node, the group nodes too. Instead the folder nodes' text starts with
+    /// spaces as wide as the lamp and the tree draws their text itself (OwnerDrawText) with the lamp in that place; the other nodes
+    /// are drawn as usual. The animation repaints only the lamps of the visible animated nodes.
+    /// Usage: Begin(), Set() for each folder node (prefixes its text), End().
     /// </summary>
     sealed class FolderLamps : IDisposable
     {
@@ -28,11 +29,9 @@ namespace Reflux.ScoreManager
 
         readonly TreeView tree;
         readonly System.Windows.Forms.Timer timer = new() { Interval = FrameMs };
-        readonly List<(TreeNode node, (int lamp, int dj) combo)> nodes = new();
-        /* First image index of each lamp / DJ LEVEL (animated ones have Frames images in a row) */
-        readonly Dictionary<(int lamp, int dj), int> first = new();
+        /* Folder nodes: lamp / DJ LEVEL (0, 0 for none) and the text without the leading spaces */
+        readonly Dictionary<TreeNode, ((int lamp, int dj) combo, string label)> nodes = new();
         readonly Dictionary<(int lamp, int dj, int frame, bool showDj, float scale), Bitmap> cache = new();
-        ImageList images;
         bool showDj = true;
         bool animate = true;
         int shownFrame;
@@ -40,12 +39,14 @@ namespace Reflux.ScoreManager
         public FolderLamps(TreeView tree)
         {
             this.tree = tree;
+            tree.DrawMode = TreeViewDrawMode.OwnerDrawText;
+            tree.DrawNode += DrawNode;
             timer.Tick += (_, _) => Tick();
             tree.HandleCreated += (_, _) => EnableDoubleBuffer();
             if (tree.IsHandleCreated) { EnableDoubleBuffer(); }
         }
 
-        /// <summary>Show the DJ LEVEL beside the lamp (the images get wider). Takes effect from the next Begin() .. End()</summary>
+        /// <summary>Show the DJ LEVEL beside the lamp (the lamp area gets wider). Takes effect from the next Begin() .. End()</summary>
         public bool ShowDjLevel
         {
             get => showDj;
@@ -62,42 +63,26 @@ namespace Reflux.ScoreManager
                 animate = value;
                 shownFrame = -1;
                 Tick();
-                timer.Enabled = animate && nodes.Any(n => Animated(n.combo.lamp));
+                timer.Enabled = animate && nodes.Values.Any(n => Animated(n.combo.lamp));
             }
         }
 
-        /// <summary>Start a new tree (the group nodes and folders without a lamp show the blank image 0)</summary>
+        /// <summary>Start a new tree</summary>
         public void Begin() => nodes.Clear();
 
-        /// <summary>A folder node's lamp; the images are set by End()</summary>
+        /// <summary>A folder node and its lamp (null for none): its text gets the leading spaces for the lamp</summary>
         public void Set(TreeNode node, int? lamp, int? dj)
         {
-            var combo = (lamp ?? 0, showDj ? dj ?? 0 : 0);
-            if (combo.Item1 <= 0 && combo.Item2 <= 0) { return; }
-            nodes.Add((node, combo));
+            var label = node.Text;
+            nodes[node] = ((lamp ?? 0, showDj ? dj ?? 0 : 0), label);
+            node.Text = Pad + label;
         }
 
-        /// <summary>Make the ImageList for the nodes set since Begin(), set their images and start or stop the animation</summary>
+        /// <summary>Start or stop the animation for the nodes set since Begin()</summary>
         public void End()
         {
-            var old = images;
-            images = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(Width, Height) };
-            images.Images.Add(Blank());
-            first.Clear();
-            foreach (var combo in nodes.Select(n => n.combo).Distinct())
-            {
-                first[combo] = images.Images.Count;
-                int frames = Animated(combo.lamp) ? Frames : 1;
-                for (int f = 0; f < frames; f++) { images.Images.Add(Image(combo, f)); }
-            }
-            tree.ImageList = images;
-            old?.Dispose();
             shownFrame = CurrentFrame;
-            foreach (var (node, combo) in nodes)
-            {
-                node.ImageIndex = node.SelectedImageIndex = first[combo] + (Animated(combo.lamp) ? shownFrame : 0);
-            }
-            timer.Enabled = animate && nodes.Any(n => Animated(n.combo.lamp));
+            timer.Enabled = animate && nodes.Values.Any(n => Animated(n.combo.lamp));
         }
 
         float Scale => tree.DeviceDpi / 96f;
@@ -105,26 +90,67 @@ namespace Reflux.ScoreManager
         int Height => Px(16);
         int BarWidth => Px(10);
         int Width => BarWidth + (showDj ? Px(25) : 0);
+        int Gap => Px(2);
+
+        /// <summary>Ideographic spaces (U+3000) at least as wide as the lamp area</summary>
+        string Pad
+        {
+            get
+            {
+                const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+                int space = Math.Max(1, TextRenderer.MeasureText("　　", tree.Font, Size.Empty, flags).Width
+                                        - TextRenderer.MeasureText("　", tree.Font, Size.Empty, flags).Width);
+                return new string('　', (Width + Gap + space - 1) / space);
+            }
+        }
 
         static bool Animated(int lamp) => lamp == 1 || lamp == 6 || lamp == 7;
 
         int CurrentFrame => animate ? (int)(Environment.TickCount64 / FrameMs % Frames) : 0;
 
+        void DrawNode(object sender, DrawTreeNodeEventArgs e)
+        {
+            if (!nodes.TryGetValue(e.Node, out var n) || e.Bounds.IsEmpty)
+            {
+                e.DrawDefault = true; /* group nodes */
+                return;
+            }
+            var b = e.Bounds;
+            bool selected = (e.State & TreeNodeStates.Selected) != 0;
+            bool focused = tree.Focused;
+            var back = selected ? (focused ? SystemColors.Highlight : SystemColors.Control) : tree.BackColor;
+            var fore = selected && focused ? SystemColors.HighlightText : tree.ForeColor;
+            using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
+            if (n.combo.lamp > 0 || n.combo.dj > 0)
+            {
+                e.Graphics.DrawImage(Image(n.combo, shownFrame < 0 ? 0 : shownFrame), b.Left, b.Top + (b.Height - Height) / 2);
+            }
+            var text = new Rectangle(b.Left + Width + Gap, b.Top, Math.Max(0, b.Width - Width - Gap), b.Height);
+            TextRenderer.DrawText(e.Graphics, n.label, tree.Font, text, fore,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        }
+
         void Tick()
         {
-            if (images == null || !tree.IsHandleCreated || (animate && !tree.Visible)) { return; }
+            if (!tree.IsHandleCreated || (animate && !tree.Visible)) { return; }
             int frame = CurrentFrame;
             if (frame == shownFrame) { return; }
             shownFrame = frame;
-            foreach (var (node, combo) in nodes)
+            /* Repaint only the lamps of the visible animated nodes */
+            for (var node = tree.TopNode; node != null; node = node.NextVisibleNode)
             {
-                if (Animated(combo.lamp)) { node.ImageIndex = node.SelectedImageIndex = first[combo] + frame; }
+                var b = node.Bounds;
+                if (b.Top > tree.ClientSize.Height) { break; }
+                if (nodes.TryGetValue(node, out var n) && Animated(n.combo.lamp))
+                {
+                    tree.Invalidate(new Rectangle(b.Left, b.Top, Width, b.Height));
+                }
             }
         }
 
         Bitmap Blank() => new(Width, Height, PixelFormat.Format32bppArgb);
 
-        /// <summary>The image of a lamp / DJ LEVEL at an animation frame (cached for the next tree; the ImageList copies it)</summary>
+        /// <summary>The image of a lamp / DJ LEVEL at an animation frame (cached)</summary>
         Bitmap Image((int lamp, int dj) c, int frame)
         {
             if (!Animated(c.lamp)) { frame = 0; }
@@ -245,7 +271,7 @@ namespace Reflux.ScoreManager
             return path;
         }
 
-        /* TVS_EX_DOUBLEBUFFER: no flicker when the animated images are repainted */
+        /* TVS_EX_DOUBLEBUFFER: no flicker when the animated lamps are repainted */
         [DllImport("user32.dll")]
         static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
         const int TVM_SETEXTENDEDSTYLE = 0x1100 + 44;
@@ -257,7 +283,6 @@ namespace Reflux.ScoreManager
         public void Dispose()
         {
             timer.Dispose();
-            images?.Dispose();
             foreach (var b in cache.Values) { b.Dispose(); }
             cache.Clear();
         }
