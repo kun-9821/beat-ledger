@@ -406,7 +406,10 @@
         reveal(r);
         state.target = r.key;
       } else if (dayRows.length) {
-        dayRows.forEach(reveal);
+        /* A day: its updates other than the first records (as the page opens: 初記録も含める stays off), all of them when
+           the day has only first records */
+        var updates = dayRows.filter(function (x) { return !x.f; });
+        (updates.length ? updates : dayRows).forEach(reveal);
         state.target = key;
       }
       render();
