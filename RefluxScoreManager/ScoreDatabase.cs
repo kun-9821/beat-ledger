@@ -166,6 +166,10 @@ namespace Reflux.ScoreManager
         public string Name { get; set; }
         public string Condition { get; set; }
         public int Count { get; set; }
+        /// <summary>Folder lamp: the lowest clear lamp rank of its charts (0 NO PLAY .. 7 FULL COMBO / PERFECT), null when not counted or no chart counts</summary>
+        public int? Lamp { get; set; }
+        /// <summary>Folder DJ LEVEL: the lowest of its charts (0 NO PLAY, 1 F .. 8 AAA, 9 MAX), null like Lamp</summary>
+        public int? DjRank { get; set; }
     }
 
     public class FolderGroupInfo
@@ -907,15 +911,42 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         #region Queries
         /// <param name="condition">Extra SQL expression on the view every counted chart must meet (e.g. a rival comparison filter), null for none</param>
-        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null)
+        /// <param name="lamps">Also the folder lamps (FolderInfo.Lamp / DjRank)</param>
+        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false)
         {
             var (from, filter) = Source(rival);
             if (condition != null) { filter += $" AND ({condition})"; }
-            return GetFolderTree(playSide, from, filter, rival);
+            return GetFolderTree(playSide, from, filter, rival, lamps);
         }
 
+        /// <summary>
+        /// Condition on the player's view (v_chart / v_rival_chart) for the charts a scope shows:
+        /// "all" every chart (null), "top" each song's highest chart of the side (LEGGENDARIA if it has one, else ANOTHER ...), or one difficulty ("SPA")
+        /// </summary>
+        public static string ChartScopeCondition(string scope, int? rival)
+        {
+            if (scope == null || scope == "all") { return null; }
+            if (scope != "top") { return $"difficulty = '{scope}'"; }
+            var (from, _) = Source(rival);
+            /* The order B N H A L is the 3rd letter of the difficulty. chart has only the charts that exist */
+            return $"difficulty = (SELECT c2.difficulty FROM chart c2 WHERE c2.song_id = {from}.song_id AND c2.play_side = {from}.play_side" +
+                   " ORDER BY instr('BNHAL', substr(c2.difficulty, 3, 1)) DESC LIMIT 1)";
+        }
+
+        /// <summary>Clear mark → folder lamp rank: 0 NO PLAY, 1 FAILED .. 7 FULL COMBO (PERFECT counts as FULL COMBO, as everywhere else)</summary>
+        static readonly string LampRankOfMark =
+            "CASE clear_mark WHEN 'FAILED' THEN 1 WHEN 'ASSIST CLEAR' THEN 2 WHEN 'EASY CLEAR' THEN 3 WHEN 'CLEAR' THEN 4 WHEN 'HARD CLEAR' THEN 5" +
+            " WHEN 'EXHARD CLEAR' THEN 6 WHEN 'FULLCOMBO CLEAR' THEN 7 WHEN 'PERFECT CLEAR' THEN 7 ELSE 0 END";
+
+        /// <summary>DJ LEVEL → folder rank: 0 NO PLAY, 1 F .. 8 AAA, 9 MAX (the index in Names.DjLevels after NOT DISPLAYED, LOCKED, NO PLAY)</summary>
+        static readonly string DjRankOfLevel =
+            "CASE dj_level " + string.Concat(Names.DjLevels.Skip(3).Select((l, i) => $"WHEN '{l}' THEN {i + 1} ")) + "ELSE 0 END";
+
+        /// <summary>The charts a folder lamp counts: not LOCKED / NOT DISPLAYED (like the game, and the statistics without 未解禁を含める)</summary>
+        const string LampCounts = "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";
+
         /// <param name="filter">"AND ..." on the view, or ""</param>
-        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival)
+        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false)
         {
             var groups = new List<FolderGroupInfo>();
             using (var cmd = Command("SELECT group_id, name FROM folder_group ORDER BY sort_order"))
@@ -935,25 +966,39 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     }
                 }
             }
-            CountFolders(groups.SelectMany(g => g.Folders).ToList(), playSide, from, filter, rival);
+            CountFolders(groups.SelectMany(g => g.Folders).ToList(), playSide, from, filter, rival, lamps);
             return groups;
         }
 
         /// <summary>
         /// Count every folder in one scan of the view (one query per folder took seconds per tree with real data).
         /// Falls back to one query per folder when a condition is broken, which then gets -1.
+        /// With lamps, also the lowest clear lamp and DJ LEVEL of each folder's charts (LOCKED / NOT DISPLAYED aside) in the same scan.
         /// </summary>
-        void CountFolders(List<FolderInfo> folders, string playSide, string from, string filter, int? rival)
+        void CountFolders(List<FolderInfo> folders, string playSide, string from, string filter, int? rival, bool lamps)
         {
             if (folders.Count == 0) { return; }
+            string Columns(string condition) =>
+                $"COALESCE(SUM(CASE WHEN ({condition}) THEN 1 ELSE 0 END), 0)" + (lamps
+                    ? $", MIN(CASE WHEN ({condition}) AND {LampCounts} THEN {LampRankOfMark} END)" +
+                      $", MIN(CASE WHEN ({condition}) AND {LampCounts} THEN {DjRankOfLevel} END)"
+                    : "");
+            int width = lamps ? 3 : 1;
+            void Read(FolderInfo f, SqliteDataReader r, int at)
+            {
+                f.Count = r.GetInt32(at);
+                if (!lamps) { return; }
+                f.Lamp = r.IsDBNull(at + 1) ? null : r.GetInt32(at + 1);
+                f.DjRank = r.IsDBNull(at + 2) ? null : r.GetInt32(at + 2);
+            }
             try
             {
-                var sums = string.Join(", ", folders.Select(f => $"COALESCE(SUM(CASE WHEN ({f.Condition}) THEN 1 ELSE 0 END), 0)"));
+                var sums = string.Join(", ", folders.Select(f => Columns(f.Condition)));
                 using var cmd = Command($"SELECT {sums} FROM {from} WHERE play_side = $side {filter}");
                 Bind(cmd, ("$side", playSide), ("$rival", rival));
                 using var r = cmd.ExecuteReader();
                 r.Read();
-                for (int i = 0; i < folders.Count; i++) { folders[i].Count = r.GetInt32(i); }
+                for (int i = 0; i < folders.Count; i++) { Read(folders[i], r, i * width); }
                 return;
             }
             catch (SqliteException)
@@ -964,9 +1009,11 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             {
                 try
                 {
-                    using var cmd = Command($"SELECT COUNT(*) FROM {from} WHERE play_side = $side {filter} AND ({f.Condition})");
+                    using var cmd = Command($"SELECT {Columns(f.Condition)} FROM {from} WHERE play_side = $side {filter}");
                     Bind(cmd, ("$side", playSide), ("$rival", rival));
-                    f.Count = Convert.ToInt32(cmd.ExecuteScalar());
+                    using var r = cmd.ExecuteReader();
+                    r.Read();
+                    Read(f, r, 0);
                 }
                 catch (SqliteException)
                 {

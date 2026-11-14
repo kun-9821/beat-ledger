@@ -59,7 +59,9 @@
 
 SP / DP のサブタブ。左にフォルダのツリー、右に選んだフォルダの譜面。
 
-- **表示**: 「自分」かライバル（その面の5人）。ライバルを選ぶと、件数・一覧がライバルの値になる（ミスカウント・判定の内訳は無い）
+- **表示**: 「自分」かライバル（その面の5人）。ライバルを選ぶと、件数・フォルダランプ・一覧がライバルの値になる（ミスカウント・判定の内訳は無い）
+- **譜面**（表示と同じ行のボタン。サブタブにすると縦が深くなるため）: 全譜面・最上位譜面・SPB・SPN・SPH・SPA・SPL（DP は DPB が無い）。フォルダの件数・フォルダランプ・一覧・Excel の書き出しがこの範囲になる。最上位譜面は曲ごとにいちばん上の譜面（LEGGENDARIA があれば L、無ければ A、…。存在する譜面だけの chart 表で決める）。条件は `ScoreDatabase.ChartScopeCondition`。覚えない（起動時は全譜面）
+- **フォルダランプ**（2026-11-14、ゲームの選曲画面のフォルダのランプと同じ考え方）: フォルダの名前の左に、譜面の範囲の中でいちばん低いクリアランプの色の帯と、いちばん低い DJ LEVEL。未解禁（LOCKED）・NOT DISPLAYED の譜面は数えない（1つも無ければ出さない）。NO PLAY が1つでもあればランプは無し。PERFECT は FC と同じ。色は FAILED 赤（点滅）・ASSIST 紫・EASY 緑・CLEAR 青・HARD 白・EXHARD 黄（明滅）・FC 虹（流れる）。DJ LEVEL は AAA 金・AA 銀・A 緑・それ以下は灰色（MAX もある）。チェック「DJ LEVEL」「光らせる」（`client.json` の `FolderDjLevelLamp` / `FolderLampAnimation`）。ノードにマウスを乗せると名前で出る。集計は件数と同じクエリで数える（`CountFolders`）。画像はコードで描く（`FolderLamps.cs`。アニメの全フレームを ImageList に入れておき、ノードの画像番号を切り替える）。ライバル比較タブには無い
 - **フォルダ**: Lv別・シリーズ別（バージョン）・楽曲パック・曲名の頭文字・クリアマーク別・DJ LEVEL別。グループを選ぶとその面の全譜面。抽出条件は `folder.condition`（`v_chart` への SQL）
 - **列（自分）**: 曲名・アーティスト・BPM・登場作品・譜面・Lv・クリアレート・追加・クリアマーク・DJ LEVEL・EXスコア・NEXT・クリア/プレー・PG・GR・ミスカウント・BAD・POOR・DJ POINT・曲DJP
   - 追加: その譜面を初めて見たゲームのバージョンの日付（分からなければ空欄）
@@ -183,7 +185,7 @@ KONAMI のサイトからダウンロードした AC のスコア CSV を取り�
 
 | タブ | シート |
 |---|---|
-| 曲スコア一覧・ライバル比較 | SP・DP の全譜面（フォルダの選択に関係なく） |
+| 曲スコア一覧・ライバル比較 | SP・DP の全譜面（フォルダの選択に関係なく。曲スコア一覧は「譜面」で選んでいる範囲） |
 | 自己ベスト更新 | 全プレイヤー・全期間の更新すべて（初記録を含む） |
 | 統計 | SP・DP の4つの表を今の表示のまま |
 | 狙い目 | SP・DP のすべての狙い（今の閾値・AC のバージョン） |
@@ -204,6 +206,8 @@ KONAMI のサイトからダウンロードした AC のスコア CSV を取り�
 | `AcNormalizeTitles` | false | AC の曲名を機械的に正規化しても照合する |
 | `AcVersion` | null | AC比較で比べる AC のバージョン（null は最新） |
 | `PbDanAboveAssist` | true | 段位Gクリアを ASSIST CLEAR の上に置く |
+| `FolderDjLevelLamp` | true | 曲スコア一覧のフォルダランプに DJ LEVEL も出す |
+| `FolderLampAnimation` | true | 曲スコア一覧のフォルダランプを光らせる（FAILED・EXHARD・FC） |
 | `PbShowBest` | true | 自己ベスト更新で、更新しなかった欄に自己ベストを併記（HTML の初期状態も） |
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |

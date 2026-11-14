@@ -24,6 +24,37 @@ namespace Reflux.ScoreManager
         bool sortDescending;
         List<RivalInfo> rivals = new();
         Column[] columns;
+        /* Normal mode: which charts are shown (all, each song's highest, one difficulty) and the folder lamps of the tree */
+        string scope = "all";
+        readonly FolderLamps lamps;
+        readonly CheckBox chkDjLevel = new() { Text = "DJ LEVEL", AutoSize = true, Checked = true, Padding = new Padding(8, 4, 0, 0) };
+        readonly CheckBox chkAnimate = new() { Text = "光らせる", AutoSize = true, Checked = true, Padding = new Padding(0, 4, 0, 0) };
+        ClientSettings settings;
+
+        /// <summary>Settings of the folder lamps (the checks are saved to client.json)</summary>
+        public void UseSettings(ClientSettings value)
+        {
+            settings = value;
+            chkDjLevel.Checked = value.FolderDjLevelLamp;
+            chkAnimate.Checked = value.FolderLampAnimation;
+        }
+
+        /// <summary>Chart scopes of the buttons: key for ScoreDatabase.ChartScopeCondition, caption, tooltip</summary>
+        IEnumerable<(string key, string text, string tip)> Scopes()
+        {
+            yield return ("all", "全譜面", "すべての譜面");
+            yield return ("top", "最上位譜面", "曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）。ゲームのフォルダランプの「全曲」に当たります");
+            foreach (var t in "BNHAL")
+            {
+                if (playSide == "DP" && t == 'B') { continue; } /* DP has no BEGINNER */
+                yield return ($"{playSide}{t}", $"{playSide}{t}", $"{Names.ChartTypes[t]} だけ");
+            }
+        }
+
+        string ScopeText => Scopes().First(s => s.key == scope).text;
+
+        /// <summary>Condition of the chart scope on the player's view, null for every chart (compare mode always)</summary>
+        string ScopeCondition => compare ? null : ScoreDatabase.ChartScopeCondition(scope, SelectedRival);
 
         /* Column definition: header, width, value for display, key for sorting */
         record Column(string Header, int Width, HorizontalAlignment Align, Func<ChartRow, string> Text, Func<ChartRow, IComparable> Key);
@@ -239,8 +270,13 @@ namespace Reflux.ScoreManager
             this.playSide = playSide;
             this.compare = compare;
 
-            tree = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
+            tree = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true, ShowNodeToolTips = !compare };
             tree.AfterSelect += (_, _) => ShowSelectedFolder();
+            if (!compare)
+            {
+                lamps = new FolderLamps(tree);
+                Disposed += (_, _) => lamps.Dispose();
+            }
 
             list = new ListView
             {
@@ -324,13 +360,47 @@ namespace Reflux.ScoreManager
             }
             else
             {
+                var tip = new ToolTip();
                 top.Controls.Add(new Label { Text = "表示:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+                player.Width = 220;
                 top.Controls.Add(player);
-                top.Controls.Add(new Label
+                tip.SetToolTip(player, "ライバルを選ぶと、フォルダの件数・ランプ・一覧がライバルの値になります（ライバルはミスカウント・判定の内訳なし）");
+
+                /* Chart scope: buttons in the same row (no third level of tabs) */
+                top.Controls.Add(new Label { Text = "譜面:", AutoSize = true, Padding = new Padding(16, 6, 0, 0) });
+                foreach (var (key, text, scopeTip) in Scopes())
                 {
-                    AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText,
-                    Text = "ライバルを選ぶと、フォルダの件数・一覧がライバルの値になります（ライバルはミスカウント・判定の内訳なし）",
-                });
+                    var button = new RadioButton
+                    {
+                        Text = text, Tag = key, Appearance = Appearance.Button, AutoSize = true, Checked = key == scope,
+                        TextAlign = ContentAlignment.MiddleCenter, Margin = new Padding(0, 2, 0, 2), MinimumSize = new Size(44, 0),
+                    };
+                    tip.SetToolTip(button, scopeTip);
+                    button.CheckedChanged += (_, _) =>
+                    {
+                        if (!button.Checked) { return; }
+                        scope = (string)button.Tag;
+                        if (db != null) { RebuildTree(); }
+                    };
+                    top.Controls.Add(button);
+                }
+
+                top.Controls.Add(new Label { Text = "フォルダランプ:", AutoSize = true, Padding = new Padding(16, 6, 0, 0) });
+                top.Controls.Add(chkDjLevel);
+                top.Controls.Add(chkAnimate);
+                tip.SetToolTip(chkDjLevel, "フォルダのクリアランプの横に、フォルダの DJ LEVEL（いちばん低い譜面のもの）を出します");
+                tip.SetToolTip(chkAnimate, "FAILED・EXHARD・FULLCOMBO のランプを点滅・虹色に光らせます");
+                chkDjLevel.CheckedChanged += (_, _) =>
+                {
+                    lamps.ShowDjLevel = chkDjLevel.Checked;
+                    SaveSettings(s => s.FolderDjLevelLamp = chkDjLevel.Checked);
+                    if (db != null) { RebuildTree(); }
+                };
+                chkAnimate.CheckedChanged += (_, _) =>
+                {
+                    lamps.Animate = chkAnimate.Checked;
+                    SaveSettings(s => s.FolderLampAnimation = chkAnimate.Checked);
+                };
                 player.Items.Add("自分");
                 player.SelectedIndex = 0;
                 player.SelectedIndexChanged += (_, _) =>
@@ -340,6 +410,13 @@ namespace Reflux.ScoreManager
                 };
             }
             Controls.Add(top);
+        }
+
+        void SaveSettings(Action<ClientSettings> change)
+        {
+            if (settings == null) { return; }
+            change(settings);
+            try { settings.Save(); } catch { /* kept until the client is closed */ }
         }
 
         void SetColumns(Column[] cols)
@@ -398,17 +475,27 @@ namespace Reflux.ScoreManager
 
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            foreach (var g in db.GetFolderTree(playSide, SelectedRival, OutcomeFilter))
+            lamps?.Begin();
+            foreach (var g in db.GetFolderTree(playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: lamps != null))
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}", Tag = null };
                 foreach (var f in g.Folders)
                 {
                     var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
-                    groupNode.Nodes.Add(new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f });
+                    var node = new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f };
+                    if (lamps != null)
+                    {
+                        lamps.Set(node, f.Lamp, f.DjRank);
+                        node.ToolTipText = f.Lamp == null
+                            ? "フォルダランプ: なし（解禁済みの譜面が無い）"
+                            : $"フォルダランプ: {FolderLamps.LampNames[f.Lamp.Value]}　DJ LEVEL: {FolderLamps.DjLevelName(f.DjRank ?? 0)}（未解禁・非表示の譜面を除く）";
+                    }
+                    groupNode.Nodes.Add(node);
                 }
                 tree.Nodes.Add(groupNode);
                 if (expanded.Contains(groupNode.Name)) { groupNode.Expand(); }
             }
+            lamps?.End();
             tree.EndUpdate();
 
             var toSelect = selectedKey == null ? null : tree.Nodes.Find(selectedKey, true).FirstOrDefault();
@@ -448,7 +535,7 @@ namespace Reflux.ScoreManager
             {
                 return;
             }
-            rows = db.GetCharts(playSide, And(folderCondition, filter), rival);
+            rows = db.GetCharts(playSide, And(And(folderCondition, filter), ScopeCondition), rival);
             if (compare)
             {
                 AttachRivals(rows);
@@ -469,17 +556,18 @@ namespace Reflux.ScoreManager
             list.EndUpdate();
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.DjName}］" : "";
-            summary.Text = $"{who}{title}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "");
+            var scopeText = compare || scope == "all" ? "" : $"［{ScopeText}］";
+            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "");
         }
 
         /// <summary>Who is shown (self or the selected rival), for the export information</summary>
-        public string PlayerLabel => player.SelectedItem?.ToString() ?? "";
+        public string PlayerLabel => (player.SelectedItem?.ToString() ?? "") + (compare || scope == "all" ? "" : $"（{ScopeText}）");
 
-        /// <summary>Every chart of this side (whatever folder is selected) with the columns shown, for Excel</summary>
+        /// <summary>Every chart of this side in the chart scope (whatever folder is selected) with the columns shown, for Excel</summary>
         public ExcelSheet ExportSheet(string name)
         {
             if (db == null) { return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>()); }
-            var rows = db.GetCharts(playSide, null, SelectedRival);
+            var rows = db.GetCharts(playSide, ScopeCondition, SelectedRival);
             if (compare) { AttachRivals(rows); }
             return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right),
                 rows.Select(r => columns.Select(c => c.Text(r) ?? "").ToArray()));

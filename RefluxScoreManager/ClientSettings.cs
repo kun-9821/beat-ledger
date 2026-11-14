@@ -22,6 +22,10 @@ namespace Reflux.ScoreManager
         public bool PbDanAboveAssist { get; set; } = true;
         /// <summary>自己ベスト更新: the fields a play didn't update show the best beside the play's value (in gray)</summary>
         public bool PbShowBest { get; set; } = true;
+        /// <summary>曲スコア一覧: the folder tree shows each folder's DJ LEVEL (the lowest of its charts) beside the clear lamp</summary>
+        public bool FolderDjLevelLamp { get; set; } = true;
+        /// <summary>曲スコア一覧: the folder lamps of FAILED / EXHARD / FULL COMBO flash like in the game</summary>
+        public bool FolderLampAnimation { get; set; } = true;
         /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
         public bool MaskRivalNames { get; set; } = true;
         /// <summary>自己ベスト更新 HTML export: the last folder (the default of the command line --export-pb too)</summary>
