@@ -109,6 +109,36 @@ body {
 .tree .pick:hover { background: var(--day); }
 .tree .pick.sel { background: var(--select); font-weight: 600; }
 
+/* Folder lamps (曲スコア一覧, like the client's FolderLamps): a bar for the clear lamp and the DJ LEVEL */
+.lampopts { white-space: nowrap; }
+.fl { display: inline-flex; align-items: center; width: 40px; margin-right: 3px; vertical-align: middle; }
+.fl.nodj { width: 13px; }
+.fl .bar { flex: none; width: 7px; height: 15px; margin: 0 4px 0 1px; border-radius: 3px; box-sizing: border-box; }
+.fl .bar.l1 { background: #dc1e2d; border: 1px solid #820f19; animation: fl-blink 2s steps(1) infinite; }
+.fl .bar.l2 { background: #a050d2; border: 1px solid #5f2887; }
+.fl .bar.l3 { background: #46b93c; border: 1px solid #23731e; }
+.fl .bar.l4 { background: #2882f0; border: 1px solid #144b96; }
+.fl .bar.l5 { background: #fff; border: 1px solid #787878; }
+.fl .bar.l6 { background: #ffd200; border: 1px solid #a07d00; animation: fl-pulse 2s ease-in-out infinite; }
+.fl .bar.l7 {
+  border: 1px solid #6e6e6e; background-size: 100% 26px;
+  background-image: linear-gradient(180deg, #ff3c3c, #ffaa28, #fae628, #3cd25a, #28c8e6, #466eff, #c850f0, #ff3c3c);
+  animation: fl-rainbow 2s linear infinite;
+}
+.fl b { font: 700 11px/1 "Segoe UI", sans-serif; letter-spacing: -0.4px; color: #828282; }
+.fl b.d6 { color: #288c50; }
+.fl b.d7 { color: #6e788c; }
+.fl b.d8 { color: #c89600; }
+.fl b.d9 { color: #e67800; }
+.fl b.d10 { color: #e13278; }
+.tree.still .fl .bar { animation: none; }
+@keyframes fl-blink { 50% { background: #461414; } }
+@keyframes fl-pulse { 50% { background: #fff6c0; } }
+@keyframes fl-rainbow { from { background-position: 0 0; } to { background-position: 0 -26px; } }
+@media (prefers-reduced-motion: reduce) { .fl .bar { animation: none; } }
+/* AAA past the half way to MAX ("MAX-") */
+td.maxm { color: #e67800; }
+
 .listwrap { flex: 1; overflow: auto; min-width: 0; }
 table { border-collapse: collapse; width: max-content; min-width: 100%; }
 th, td { border: 1px solid var(--line); padding: 3px 6px; white-space: nowrap; }

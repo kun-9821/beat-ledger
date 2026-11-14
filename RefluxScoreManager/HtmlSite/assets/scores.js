@@ -1,10 +1,70 @@
-/* 曲スコア一覧 tab: the folder tree of a play side on the left, the charts of the selected folder on the right (my scores only) */
+/* 曲スコア一覧 tab: the folder tree of a play side on the left, the charts of the selected folder on the right (my scores only).
+   Like the client: the chart scope (all / each song's highest / one difficulty), 全曲 on top, and the folder lamps
+   (the lowest clear lamp and DJ LEVEL of the folder's charts in the scope, LOCKED / NOT DISPLAYED aside) */
 (function () {
   'use strict';
   var RSM = window.RSM, $ = RSM.$;
-  var COLS = ['title', 'artist', 'bpm', 'series', 'type', 'level', 'rate', 'mark', 'djLevel', 'ex', 'count', 'pg', 'gr', 'miss', 'bad', 'poor', 'djp', 'sdjp']
+  var COLS = ['title', 'artist', 'bpm', 'series', 'type', 'level', 'rate', 'mark', 'djLevel', 'ex', 'djpm', 'count', 'pg', 'gr', 'miss', 'bad', 'poor', 'djp', 'sdjp']
     .map(function (k) { return RSM.col[k]; });
-  var state = { side: 'SP', sel: '', open: {}, sort: -1, desc: false };
+  var state = { side: 'SP', scope: 'all', sel: '', open: {}, sort: -1, desc: false };
+
+  /* The folder lamp options, remembered by the viewer's browser */
+  var DJ_KEY = 'rsm.folderDjLevel', ANIM_KEY = 'rsm.folderLampAnimation';
+  function load(key) { try { return localStorage.getItem(key) !== '0'; } catch (e) { return true; } }
+  function save(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* only for this visit */ } }
+  var showDj = load(DJ_KEY), animate = load(ANIM_KEY);
+
+  /* Chart scopes of a side: key, caption, tooltip */
+  function scopes(side) {
+    var list = [['all', '全譜面', 'すべての譜面'],
+      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）']];
+    'BNHAL'.split('').forEach(function (t, i) {
+      if (side === 'DP' && t === 'B') { return; } /* DP has no BEGINNER */
+      list.push([side + t, side + t, RSM.chartTypes[i] + ' だけ']);
+    });
+    return list;
+  }
+
+  /* Each song's highest chart type per side */
+  var topType = {};
+  RSM.charts.forEach(function (r) {
+    var k = r.songId + r.side;
+    if (topType[k] == null || r.typeIdx > topType[k]) { topType[k] = r.typeIdx; }
+  });
+  function inScope(r) {
+    return state.scope === 'all' ? true : state.scope === 'top' ? r.typeIdx === topType[r.songId + r.side] : r.diff === state.scope;
+  }
+
+  /* Folder lamp: lowest rank of the charts (clear lamp 0 NO PLAY .. 7 FULL COMBO, DJ LEVEL 0 NO PLAY, 1 F .. 8 AAA, 9 MAX-, 10 MAX) */
+  var LAMP_RANK = { 'FAILED': 1, 'ASSIST CLEAR': 2, 'EASY CLEAR': 3, 'CLEAR': 4, 'HARD CLEAR': 5, 'EXHARD CLEAR': 6, 'FULLCOMBO CLEAR': 7, 'PERFECT CLEAR': 7 };
+  var DJ_RANK = { 'F': 1, 'E': 2, 'D': 3, 'C': 4, 'B': 5, 'A': 6, 'AA': 7, 'AAA': 8, 'MAX': 10 };
+  var LAMP_NAMES = ['NO PLAY', 'FAILED', 'ASSIST CLEAR', 'EASY CLEAR', 'CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR'];
+  var DJ_NAMES = ['NO PLAY', 'F', 'E', 'D', 'C', 'B', 'A', 'AA', 'AAA', 'AAA', 'MAX'];
+  function lampOf(charts) {
+    var lamp = null, dj = null;
+    charts.forEach(function (r) {
+      if (!RSM.unlocked(r)) { return; }
+      var l = LAMP_RANK[r.cm] || 0, d = r.dl === 'AAA' && RSM.maxMinus(r) ? 9 : DJ_RANK[r.dl] || 0;
+      lamp = lamp == null ? l : Math.min(lamp, l);
+      dj = dj == null ? d : Math.min(dj, d);
+    });
+    return { lamp: lamp || 0, dj: showDj ? dj || 0 : 0, counted: lamp != null };
+  }
+  /* The lamp area before a folder's name (always, to keep the names in line); for 全曲 only when lit */
+  function lampHtml(charts, onlyLit) {
+    var v = lampOf(charts);
+    if (onlyLit && !v.lamp && !v.dj) { return ''; }
+    var tip = v.counted ? 'フォルダランプ: ' + LAMP_NAMES[v.lamp] + '　DJ LEVEL: ' + (v.dj === 9 ? 'AAA（MAX-）' : DJ_NAMES[v.dj]) + '（未解禁・非表示の譜面を除く）'
+      : 'フォルダランプ: なし（解禁済みの譜面が無い）';
+    return '<span class="fl' + (showDj ? '' : ' nodj') + '" title="' + tip + '">'
+      + (v.lamp ? '<i class="bar l' + v.lamp + '"></i>' : '<i class="bar"></i>')
+      + (v.dj ? '<b class="d' + v.dj + '">' + DJ_NAMES[v.dj] + '</b>' : '') + '</span>';
+  }
+
+  function scopeCharts(key) {
+    var list = key === 'all' ? RSM.sideCharts(state.side) : RSM.chartsOf(key, state.side);
+    return state.scope === 'all' ? list : list.filter(inScope);
+  }
 
   /* First view: the last folder of the first group (the highest level) */
   function defaultFolder() {
@@ -14,32 +74,61 @@
     return g.folders.length ? 'f' + g.folders[g.folders.length - 1].id : 'g' + g.id;
   }
 
+  function scopeLabel() {
+    var s = scopes(state.side).filter(function (x) { return x[0] === state.scope; })[0];
+    return s ? s[1] : '';
+  }
+
   function render() {
-    RSM.seg($('sl-side'), state.side, function (v) { state.side = v; render(); });
-    RSM.folderTree($('sl-tree'), state.side, state, function (k) { state.sel = k; render(); });
-    var all = RSM.chartsOf(state.sel, state.side);
+    RSM.seg($('sl-side'), state.side, function (v) {
+      /* SPA → DPA; DP has no BEGINNER */
+      if (state.scope.length === 3) { state.scope = v + state.scope.charAt(2); }
+      if (state.scope === 'DPB') { state.scope = 'all'; }
+      state.side = v;
+      render();
+    });
+    $('sl-scope').innerHTML = scopes(state.side).map(function (s) {
+      return '<button type="button" data-v="' + s[0] + '" title="' + s[2] + '">' + s[1] + '</button>';
+    }).join('');
+    RSM.seg($('sl-scope'), state.scope, function (v) { state.scope = v; render(); });
+    $('sl-tree').classList.toggle('still', !animate);
+    RSM.folderTree($('sl-tree'), state.side, state, function (k) { state.sel = k; render(); },
+      function (f) { return scopeCharts('f' + f.id).length; },
+      {
+        top: { key: 'all', label: '全曲（' + scopeCharts('all').length + '）' },
+        lamp: function (f) { return f ? lampHtml(scopeCharts('f' + f.id), false) : lampHtml(scopeCharts('all'), true); }
+      });
+    var all = state.sel ? scopeCharts(state.sel) : [];
     var text = $('sl-search').value.trim().toLowerCase();
     var rows = text ? all.filter(function (r) { return r.title.toLowerCase().indexOf(text) >= 0 || r.artist.toLowerCase().indexOf(text) >= 0; }) : all;
     if (state.sort < 0) { rows = rows.slice().sort(RSM.byTitle); }
     RSM.table($('sl-list'), COLS, rows, state, render, RSM.dimRow);
     $('sl-empty').hidden = rows.length > 0;
     $('sl-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
+    var label = state.sel === 'all' ? '全曲' : RSM.folderLabel(state.sel);
     $('sl-summary').textContent = state.sel
-      ? state.side + ' ' + RSM.folderLabel(state.sel) + ': ' + rows.length + ' 譜面' + (text ? '（' + all.length + ' 譜面のうち「' + text + '」を含むもの）' : '')
+      ? state.side + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］') + ': ' + rows.length + ' 譜面'
+        + (text ? '（' + all.length + ' 譜面のうち「' + text + '」を含むもの）' : '')
         + '　DJ POINT の * は曲の DJ POINT になっている譜面'
       : '';
-    RSM.setHash(['scores', state.side, state.sel]);
+    RSM.setHash(['scores', state.side, state.sel, state.scope === 'all' ? '' : state.scope]);
   }
 
   $('sl-search').addEventListener('input', render);
+  $('sl-dj').checked = showDj;
+  $('sl-anim').checked = animate;
+  $('sl-dj').addEventListener('change', function () { showDj = this.checked; save(DJ_KEY, showDj); render(); });
+  $('sl-anim').addEventListener('change', function () { animate = this.checked; save(ANIM_KEY, animate); render(); });
 
-  /* #scores/SP/f12 */
+  /* #scores/SP/f12, #scores/SP/f12/SPA (the chart scope), #scores/DP/all/top */
   RSM.tabs.scores = {
     show: function (args) {
       if (args[0] === 'SP' || args[0] === 'DP') { state.side = args[0]; }
-      var f = args[1] && RSM.findFolder(args[1]);
-      state.sel = f ? args[1] : state.sel || defaultFolder();
+      var f = args[1] && args[1] !== 'all' && RSM.findFolder(args[1]);
+      state.sel = args[1] === 'all' ? 'all' : f ? args[1] : state.sel || defaultFolder();
       if (f) { state.open[f.group.id] = true; }
+      var scope = args[2];
+      if (scope && scopes(state.side).some(function (s) { return s[0] === scope; })) { state.scope = scope; }
       render();
     }
   };

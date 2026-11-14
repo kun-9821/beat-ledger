@@ -114,9 +114,14 @@
   };
 
   /* Folder tree: groups (click = every chart of the side) with their folders and counts. state = { sel, open };
-     count(folder): the number shown (default: the folder's charts of the side) */
-  RSM.folderTree = function (el, side, state, onPick, count) {
+     count(folder): the number shown (default: the folder's charts of the side).
+     opts (曲スコア一覧): top = { key, label } a node above the groups, lamp(folder or null for top) = html put before the name */
+  RSM.folderTree = function (el, side, state, onPick, count, opts) {
     var h = '<ul>';
+    if (opts && opts.top) {
+      h += '<li><div class="node"><span class="tw leaf"></span><button type="button" class="pick' + (state.sel === opts.top.key ? ' sel' : '')
+        + '" data-k="' + opts.top.key + '">' + (opts.lamp ? opts.lamp(null) : '') + RSM.esc(opts.top.label) + '</button></div></li>';
+    }
     RSM.groups.forEach(function (g) {
       var key = 'g' + g.id, open = !!state.open[g.id];
       h += '<li><div class="node"><button type="button" class="tw" data-g="' + g.id + '">' + (open ? '▼' : '▶') + '</button>'
@@ -126,7 +131,7 @@
         g.folders.forEach(function (f) {
           var fk = 'f' + f.id;
           h += '<li><div class="node"><span class="tw leaf"></span><button type="button" class="pick' + (state.sel === fk ? ' sel' : '')
-            + '" data-k="' + fk + '">' + RSM.esc(f.name) + '（' + (count ? count(f) : RSM.folderCharts(f, side).length) + '）</button></div></li>';
+            + '" data-k="' + fk + '">' + (opts && opts.lamp ? opts.lamp(f) : '') + RSM.esc(f.name) + '（' + (count ? count(f) : RSM.folderCharts(f, side).length) + '）</button></div></li>';
         });
         h += '</ul>';
       }
@@ -138,7 +143,7 @@
       if (!t) { return; }
       if (t.dataset.g) {
         state.open[t.dataset.g] = !state.open[t.dataset.g];
-        RSM.folderTree(el, side, state, onPick, count);
+        RSM.folderTree(el, side, state, onPick, count, opts);
       } else if (t.dataset.k) {
         onPick(t.dataset.k);
       }
@@ -186,6 +191,29 @@
     };
   };
 
+  /* DJ LEVEL borders (DjLevelBorder in the client): level k (2 E .. 8 AAA) from EX × 9 ≥ max × k, F from 0, MAX = max */
+  var LEVEL_NAMES = ['F', '', 'E', 'D', 'C', 'B', 'A', 'AA', 'AAA', 'MAX'];
+  function border(notes, k) { return k === 0 ? 0 : k === 9 ? notes * 2 : Math.floor((notes * 2 * k + 8) / 9); }
+  /* AAA past the half way to MAX ("MAX-") */
+  RSM.maxMinus = function (r) { return r.dl === 'AAA' && r.ex != null && r.notes > 0 && r.ex * 18 >= r.notes * 2 * 17; };
+  /* Like the game: the nearer DJ LEVEL with the EX score above it ("AA+100") or short of it ("AAA-50"), "-" at MAX */
+  RSM.djPlusMinus = function (r) {
+    if (!RSM.played(r) || r.ex == null || r.notes <= 0) { return ''; }
+    var max = r.notes * 2, ex = r.ex;
+    if (ex >= max) { return '-'; }
+    var k = 8;
+    while (k >= 2 && ex * 9 < max * k) { k--; }
+    var low = k >= 2 ? k : 0, high = k >= 2 ? k + 1 : 2;
+    return ex * 18 >= max * (low + high) ? LEVEL_NAMES[high] + '-' + (border(r.notes, high) - ex) : LEVEL_NAMES[low] + '+' + (ex - border(r.notes, low));
+  };
+  /* Sort key: the EX score short of the next DJ LEVEL, MAX and not played last */
+  function nextGap(r) {
+    if (!RSM.played(r) || r.ex == null || r.notes <= 0) { return 1e9; }
+    var max = r.notes * 2;
+    for (var k = 2; k <= 8; k++) { if (r.ex * 9 < max * k) { return border(r.notes, k) - r.ex; } }
+    return r.ex >= max ? 1e9 - 1 : max - r.ex;
+  }
+
   /* Columns of a chart (the score list and the chart list dialog) */
   function dash(r, v) { return RSM.played(r) ? (v == null ? '-' : v) : ''; }
   function djp(v, best) { return v == null ? '' : v.toFixed(2) + (best ? '*' : ''); }
@@ -198,7 +226,8 @@
     level: { h: 'Lv', cls: 'r', key: function (r) { return r.level; }, html: function (r) { return r.level; } },
     rate: { h: 'クリアレート', cls: 'r', key: function (r) { return r.rate == null ? -1 : r.rate; }, html: function (r) { return r.rate == null ? '' : r.rate.toFixed(2) + '%'; } },
     mark: { h: 'クリアマーク', key: function (r) { return RSM.clearMarks.indexOf(r.cm); }, html: function (r) { return r.cm; }, td: function (r) { return RSM.markClass(r.cm); } },
-    djLevel: { h: 'DJ LEVEL', key: function (r) { return RSM.djLevels.indexOf(r.dl); }, html: function (r) { return r.dl; } },
+    djLevel: { h: 'DJ LEVEL', key: function (r) { return RSM.djLevels.indexOf(r.dl); }, html: function (r) { return r.dl; }, td: function (r) { return RSM.maxMinus(r) ? 'maxm' : ''; } },
+    djpm: { h: 'DJ LEVEL±', key: nextGap, html: RSM.djPlusMinus },
     ex: { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return RSM.played(r) && r.ex != null ? r.ex : ''; } },
     count: { h: 'クリア/プレー', cls: 'r', key: function (r) { return r.pc == null ? -1 : r.pc; }, html: function (r) { return r.pc > 0 ? r.cc + '/' + r.pc : ''; } },
     pg: { h: 'PG', cls: 'r', key: function (r) { return r.pg == null ? -1 : r.pg; }, html: function (r) { return dash(r, r.pg); } },

@@ -23,7 +23,12 @@
 <section id="tab-scores" class="tab" hidden>
   <div class="filters">
     <span class="seg" id="sl-side"><button type="button" data-v="SP">SP</button><button type="button" data-v="DP">DP</button></span>
+    <span class="seg" id="sl-scope" aria-label="譜面"></span>
     <input id="sl-search" type="search" placeholder="曲名・アーティストで絞り込み">
+    <span class="lampopts">フォルダランプ:
+      <label title="フォルダのクリアランプの横に、フォルダの DJ LEVEL（いちばん低い譜面のもの）を出します"><input type="checkbox" id="sl-dj" checked> DJ LEVEL</label>
+      <label title="FAILED・EXHARD・FULLCOMBO のランプを点滅・虹色に光らせます"><input type="checkbox" id="sl-anim" checked> 光らせる</label>
+    </span>
   </div>
   <div class="body">
     <nav id="sl-tree" class="tree" aria-label="フォルダ"></nav>
