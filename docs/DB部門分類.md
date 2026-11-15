@@ -40,4 +40,4 @@ AUTO SCRATCH ありの乱の組み合わせ（21通り）:
 - BATTLE: プレー設定 +0x28（1 = DB）
 - H-RANDOM: プレー設定 +0x2C（1 = オン）。左右別ではなく全体のオン・オフで、オンにすると S-RANDOM の側が H-RANDOM になる（ユーザー談）。乱の種類（+0x00 / +0x14）は S-RANDOM（3）のまま。DP の両 H-RAN でも 2P 側の領域（+0x74）は 0 だった
 - 左右の乱: 1P の `style`（+0x00）と `style2`（+0x14）と思われる。2P 側の領域（+0x48〜）の値は DB では画面のオプションと合わないことがあった
-- SYNC・SYMM のときの値は未確認（DB でプレーするときに確かめる）
+- SYNC: 左右とも乱の種類 5（`SYNCHRONIZE RANDOM`）で、API・記録にも正しく出た（2026-11-15、Back Into The Light SPA）。SYMM は未確認（6 と思われる）
