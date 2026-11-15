@@ -1,37 +1,43 @@
 # DOUBLE BATTLE の部門分類
 
 DOUBLE BATTLE（DB）のプレーを、オプションの組み合わせでどの部門の自己ベストとして扱うかの表。
-Reflux / Score Manager だけで管理する（ゲームは DB のスコアを保存しない）。
+Reflux / Score Manager だけで管理する（ゲームは DB のスコアを保存しない）。2026-11-15 にユーザーが決めた。
 
-## 書き方
+## 部門
 
-- 1行 = 1つのパターン。オプションの列に ○ を付ける
-- 左・右の乱の列は、○ を付けたもののどれでもよい（例: 右の「正規」「RAN」に ○ なら、右は正規か RANDOM）。左右を入れ替えたものも同じパターンとみなす（分けたい場合は備考に書く）
-- アシストの列は ○ = 付ける、× = 付けない、空欄 = 問わない
-- 1〜5 行目は、これまでに伺った内容で埋めた案。直してかまわない。足りない行は 6 行目以降に
+左右を入れ替えたものは同じ組み合わせとみなす。
 
-略号: 正規 = OFF、RAN = RANDOM、R-RAN = R-RANDOM、S-RAN = S-RANDOM、H-RAN = H-RANDOM、MIR = MIRROR、SYNC = SYNCHRONIZE RANDOM、SYMM = SYMMETRY RANDOM（SYNC・SYMM は左右共通。DB で選べるかは未確認）、A-SCR = AUTO SCRATCH、LEGACY = LEGACY NOTE
+| # | 部門 | 条件 |
+|---|---|---|
+| 1 | 皿有DB | AUTO SCRATCH なし（乱は問わない） |
+| 2 | AS-DB固定 | AUTO SCRATCH あり、片方でも固定（正規・MIRROR）。SYNC・SYMM も仮にここ |
+| 3 | AS-DBR | AUTO SCRATCH あり、両方 R-RANDOM 以上で、下の 4・5 以外 |
+| 4 | AS-DBHR | AUTO SCRATCH あり、両方 H-RANDOM |
+| 5 | AS-DBSR | AUTO SCRATCH あり、両方 S-RANDOM |
 
-| # | 名前 | 左 正規 | 左 RAN | 左 R-RAN | 左 S-RAN | 左 H-RAN | 左 MIR | 右 正規 | 右 RAN | 右 R-RAN | 右 S-RAN | 右 H-RAN | 右 MIR | SYNC | SYMM | A-SCR | 5KEYS | LEGACY | KEY ASSIST | ANY KEY | 分類 | 備考 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | DB | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | × |  |  |  |  | DB | A-SCR なしは乱を問わずすべて |
-| 2 | DBM | ○ |  |  |  |  |  |  |  |  |  |  | ○ |  |  | ○ |  |  |  |  | DBM | 片方 MIRROR、もう片方は正規 |
-| 3 | DBM |  | ○ |  |  |  |  |  |  |  |  |  | ○ |  |  | ○ |  |  |  |  | DBM | 片方 MIRROR、もう片方は RANDOM |
-| 4 | DBR |  | ○ |  |  |  |  |  | ○ |  | ○ | ○ |  |  |  | ○ |  |  |  |  | DBR | 両方 RANDOM（片方は S-RAN・H-RAN でもよい） |
-| 5 | DBSR |  |  |  | ○ |  |  |  |  |  | ○ |  |  |  |  | ○ |  |  |  |  | DBSR | 両方 S-RANDOM |
-| 6 | DBHR |  |  |  |  | ○ |  |  |  |  |  | ○ |  |  |  | ○ |  |  |  |  | DBHR | 両方 H-RANDOM |
-| 7 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 8 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 9 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 10 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 11 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 12 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+AUTO SCRATCH ありの乱の組み合わせ（21通り）:
 
-表のどの行にも当たらない組み合わせの扱い（DB に入れる・別の部門・部門なし）:
+| 左 \ 右 | 正規 | MIR | RAN | R-RAN | S-RAN | H-RAN |
+|---|---|---|---|---|---|---|
+| 正規 | 固定 | 固定 | 固定 | 固定 | 固定 | 固定 |
+| MIR | | 固定 | 固定 | 固定 | 固定 | 固定 |
+| RAN | | | DBR | DBR | DBR | DBR |
+| R-RAN | | | | DBR | DBR | DBR |
+| S-RAN | | | | | DBSR | （起きない） |
+| H-RAN | | | | | | DBHR |
+
+- S-RAN と H-RAN の組み合わせは起きない（H-RANDOM は左右共通のスイッチで、オンにすると S-RANDOM の側が H-RANDOM になる）
+- SYNC（SYNCHRONIZE RANDOM）・SYMM（SYMMETRY RANDOM）は DB で選べる。考え方では DBR だが、左右が同じか対称だと見た目の難しさがかなり下がるので、仮に AS-DB固定に入れる（ユーザーも迷っているところ。変えるかもしれない）
+- AUTO SCRATCH は左右別々には付けられない
+
+## クリアランプ
+
+- AUTO SCRATCH は、DB ではアシスト扱いにしない（HARD CLEAR なども、そのまま認める）
+- AUTO SCRATCH 以外のアシスト（5KEYS・LEGACY NOTE・KEY ASSIST・ANY KEY）が付いていたら、部門は変えずにクリアを ASSIST CLEAR として扱う（FAILED はそのまま）
 
 ## メモリ上の値（実機で確認したもの）
 
 - BATTLE: プレー設定 +0x28（1 = DB）
 - H-RANDOM: プレー設定 +0x2C（1 = オン）。左右別ではなく全体のオン・オフで、オンにすると S-RANDOM の側が H-RANDOM になる（ユーザー談）。乱の種類（+0x00 / +0x14）は S-RANDOM（3）のまま。DP の両 H-RAN でも 2P 側の領域（+0x74）は 0 だった
-- そのため左右で S-RANDOM と H-RANDOM が混ざることはない（表の「S-RAN」と「H-RAN」の両方に ○ を付けた行は、片方が RANDOM などの場合だけ意味がある）
 - 左右の乱: 1P の `style`（+0x00）と `style2`（+0x14）と思われる。2P 側の領域（+0x48〜）の値は DB では画面のオプションと合わないことがあった
+- SYNC・SYMM のときの値は未確認（DB でプレーするときに確かめる）
