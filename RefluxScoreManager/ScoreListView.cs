@@ -44,6 +44,7 @@ namespace Reflux.ScoreManager
         {
             yield return ("all", "全譜面", "すべての譜面");
             yield return ("top", "最上位譜面", "曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）。ゲームのフォルダランプの「全曲」に当たります");
+            yield return ("djp", "DJP対象譜面", "曲ごとに、今いちばん DJ POINT が高い譜面だけ（その曲の DJ POINT になっている譜面。DJ POINT の列の * の譜面）。プレーしていない曲は出ません");
             foreach (var t in "BNHAL")
             {
                 if (playSide == "DP" && t == 'B') { continue; } /* DP has no BEGINNER */

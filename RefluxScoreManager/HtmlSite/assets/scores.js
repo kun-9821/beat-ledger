@@ -17,7 +17,8 @@
   /* Chart scopes of a side: key, caption, tooltip */
   function scopes(side) {
     var list = [['all', '全譜面', 'すべての譜面'],
-      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）']];
+      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）'],
+      ['djp', 'DJP対象譜面', '曲ごとに、今いちばん DJ POINT が高い譜面だけ（DJ POINT の列の * の譜面）。プレーしていない曲は出ません']];
     'BNHAL'.split('').forEach(function (t, i) {
       if (side === 'DP' && t === 'B') { return; } /* DP has no BEGINNER */
       list.push([side + t, side + t, RSM.chartTypes[i] + ' だけ']);
@@ -32,7 +33,8 @@
     if (topType[k] == null || r.typeIdx > topType[k]) { topType[k] = r.typeIdx; }
   });
   function inScope(r) {
-    return state.scope === 'all' ? true : state.scope === 'top' ? r.typeIdx === topType[r.songId + r.side] : r.diff === state.scope;
+    return state.scope === 'all' ? true : state.scope === 'top' ? r.typeIdx === topType[r.songId + r.side]
+      : state.scope === 'djp' ? r.best : r.diff === state.scope;
   }
 
   /* Folder lamp: lowest rank of the charts (clear lamp 0 NO PLAY .. 7 FULL COMBO, DJ LEVEL 0 NO PLAY, 1 F .. 8 AAA, 9 MAX-, 10 MAX) */
@@ -120,7 +122,7 @@
   $('sl-dj').addEventListener('change', function () { showDj = this.checked; save(DJ_KEY, showDj); render(); });
   $('sl-anim').addEventListener('change', function () { animate = this.checked; save(ANIM_KEY, animate); render(); });
 
-  /* #scores/SP/f12, #scores/SP/f12/SPA (the chart scope), #scores/DP/all/top */
+  /* #scores/SP/f12, #scores/SP/f12/SPA (the chart scope), #scores/DP/all/top, #scores/SP/all/djp */
   RSM.tabs.scores = {
     show: function (args) {
       if (args[0] === 'SP' || args[0] === 'DP') { state.side = args[0]; }

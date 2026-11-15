@@ -987,11 +987,13 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         /// <summary>
         /// Condition on the player's view (v_chart / v_rival_chart) for the charts a scope shows:
-        /// "all" every chart (null), "top" each song's highest chart of the side (LEGGENDARIA if it has one, else ANOTHER ...), or one difficulty ("SPA")
+        /// "all" every chart (null), "top" each song's highest chart of the side (LEGGENDARIA if it has one, else ANOTHER ...),
+        /// "djp" each song's chart with the highest DJ POINT now (is_song_best), or one difficulty ("SPA")
         /// </summary>
         public static string ChartScopeCondition(string scope, int? rival)
         {
             if (scope == null || scope == "all") { return null; }
+            if (scope == "djp") { return "is_song_best = 1"; } /* the chart the song's DJ POINT comes from */
             if (scope != "top") { return $"difficulty = '{scope}'"; }
             var (from, _) = Source(rival);
             /* The order B N H A L is the 3rd letter of the difficulty. chart has only the charts that exist */
