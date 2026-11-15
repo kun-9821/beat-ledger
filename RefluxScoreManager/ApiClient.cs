@@ -69,6 +69,19 @@ namespace Reflux.ScoreManager
             return (await res.Content.ReadAsByteArrayAsync(ct), res.Content.Headers.ContentType?.MediaType);
         }
 
+        /// <summary>Delete the image of a play on the game PC. False when the core had none</summary>
+        public async Task<bool> DeleteScreenshotAsync(string key, CancellationToken ct = default)
+        {
+            using var res = await http.DeleteAsync("api/screenshot?key=" + Uri.EscapeDataString(key), ct);
+            if (res.StatusCode == System.Net.HttpStatusCode.NotFound) { return false; }
+            if (!res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadAsStringAsync(ct);
+                throw new HttpRequestException($"{(int)res.StatusCode} {body}");
+            }
+            return true;
+        }
+
         async Task<T> Get<T>(string path, CancellationToken ct)
         {
             using var res = await http.GetAsync(path, ct);

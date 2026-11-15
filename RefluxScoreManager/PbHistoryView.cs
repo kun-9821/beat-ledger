@@ -91,9 +91,12 @@ namespace Reflux.ScoreManager
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
+            var miDelete = new ToolStripMenuItem("リザルト画像を削除...", null, (_, _) => DeleteScreenshot());
             TableCopy.Attach(list,
                 new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" },
+                miDelete,
                 new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenChartHistory()));
+            list.ContextMenuStrip.Opening += (_, _) => miDelete.Enabled = Selected is PbUpdate u && ScreenshotStore.Has(u.Play);
             list.DoubleClick += (_, _) => OpenScreenshot();
             list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; } };
 
@@ -363,7 +366,14 @@ namespace Reflux.ScoreManager
             if (Selected is not PbUpdate u) { return; }
             using var dialog = new ScreenshotDialog(u.Play);
             dialog.ShowDialog(FindForm());
-            list.Refresh();
+            if (dialog.Deleted) { RefreshScreenshots(); }
+            else { list.Refresh(); }
+        }
+
+        void DeleteScreenshot()
+        {
+            if (Selected is not PbUpdate u || !ScreenshotStore.Has(u.Play)) { return; }
+            if (ScreenshotStore.ConfirmDelete(FindForm(), u.Play)) { RefreshScreenshots(); }
         }
 
         void OpenChartHistory()

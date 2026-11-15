@@ -333,7 +333,10 @@ namespace Reflux.ScoreManager
         #endregion
 
         #region Images
-        /// <summary>Images of the updates: kept when already there, else made from the screenshot (local cache or the core)</summary>
+        /// <summary>
+        /// Images of the updates: kept when already there, else made from the screenshot (local cache or the core). Left out when
+        /// the screenshot was deleted (the core's list is known and neither it nor the cache has it)
+        /// </summary>
         static async Task<(Dictionary<PbUpdate, string> images, int written, int missing)> WriteImages(List<PbUpdate> updates,
             Dictionary<PbUpdate, (string key, int n)> keys, string imageDir, bool refresh, bool mask, Action<string> log)
         {
@@ -352,6 +355,9 @@ namespace Reflux.ScoreManager
                     File.Move(old, dest);
                     exists = true;
                 }
+                /* Deleted from the Score Manager: neither the core (its list was received) nor the local cache has it any more.
+                   Left out, so the unused file is removed below */
+                if (ScreenshotStore.AvailableKnown && !ScreenshotStore.Has(u.Play)) { continue; }
                 if (exists && !refresh)
                 {
                     images[u] = name;

@@ -36,6 +36,7 @@ namespace Reflux.ScoreManager
         public static bool SetAvailable(IEnumerable<ScreenshotDto> list)
         {
             var keys = list.Select(s => s.Key).ToHashSet();
+            AvailableKnown = true;
             if (keys.SetEquals(Available)) { return false; }
             Available = keys;
             return true;
@@ -66,6 +67,50 @@ namespace Reflux.ScoreManager
         }
 
         public static string LocalPathOf(PlayRow r) => LocalFile(KeyOf(r));
+
+        /// <summary>True once the list of the core's images was received (then a play neither the core nor the cache has an image of has none)</summary>
+        public static bool AvailableKnown { get; private set; }
+
+        /// <summary>
+        /// Delete the image of a play on the game PC (through the core) and in the local cache. The core has to be reachable,
+        /// else the image would come back from it. The HTML export drops it on its next run.
+        /// </summary>
+        public static async Task DeleteAsync(PlayRow r)
+        {
+            var key = KeyOf(r);
+            var client = Client?.Invoke() ?? throw new InvalidOperationException("コアに接続していません");
+            await client.DeleteScreenshotAsync(key);
+            foreach (var e in new[] { ".png", ".jpg", ".jpeg" })
+            {
+                var path = Path.Combine(Folder, key + e);
+                if (File.Exists(path)) { File.Delete(path); }
+            }
+            Available = new HashSet<string>(Available.Where(k => k != key));
+        }
+
+        /// <summary>Ask, then delete the image of a play. True when it was deleted</summary>
+        public static bool ConfirmDelete(IWin32Window owner, PlayRow r)
+        {
+            if (MessageBox.Show(owner,
+                    $"このプレーのリザルト画像を削除します。\n\n{r.Title} [{r.Difficulty}]　{r.Time.ToLocalTime():yyyy/MM/dd HH:mm}\n\n" +
+                    "ゲームPCの画像と、このPCに保存した画像の両方を消します。元に戻せません。よろしいですか？",
+                    "リザルト画像の削除", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+            {
+                return false;
+            }
+            try
+            {
+                /* Small requests: waiting on the UI thread keeps the callers simple */
+                Task.Run(() => DeleteAsync(r)).GetAwaiter().GetResult();
+                return true;
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show(owner, "削除できませんでした: " + (e is InvalidOperationException ? e.Message : e.GetBaseException().Message),
+                    "リザルト画像の削除", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+        }
     }
 
     /// <summary>The result screen of one play</summary>
@@ -76,6 +121,9 @@ namespace Reflux.ScoreManager
         readonly Button btnCopy = new() { Text = "クリップボードにコピー", AutoSize = true, Enabled = false };
         readonly Button btnSave = new() { Text = "名前を付けて保存...", AutoSize = true, Enabled = false };
         readonly Button btnFolder = new() { Text = "保存フォルダを開く", AutoSize = true, Enabled = false };
+        readonly Button btnDelete = new() { Text = "この画像を削除...", AutoSize = true, Enabled = false, Margin = new Padding(24, 3, 3, 3) };
+        /// <summary>The image was deleted from this dialog</summary>
+        public bool Deleted { get; private set; }
         readonly CheckBox chkMask = new() { Text = "ライバルの DJ NAME を隠す", AutoSize = true, Margin = new Padding(12, 7, 3, 3) };
         readonly Label lblMask = new() { AutoSize = true, Margin = new Padding(3, 8, 3, 3), ForeColor = Color.Firebrick };
         readonly PlayRow play;
@@ -104,6 +152,7 @@ namespace Reflux.ScoreManager
             bar.Controls.Add(btnSave);
             bar.Controls.Add(btnFolder);
             bar.Controls.Add(chkMask);
+            bar.Controls.Add(btnDelete);
             bar.Controls.Add(lblMask);
             message.Text = "読み込み中...";
             Controls.Add(message);
@@ -126,6 +175,12 @@ namespace Reflux.ScoreManager
             {
                 var src = ScreenshotStore.LocalPathOf(play);
                 if (src != null) { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{src}\""); }
+            };
+            btnDelete.Click += (_, _) =>
+            {
+                if (!ScreenshotStore.ConfirmDelete(this, play)) { return; }
+                Deleted = true;
+                Close();
             };
             Shown += async (_, _) => await LoadImage();
         }
@@ -198,7 +253,7 @@ namespace Reflux.ScoreManager
                 Controls.Remove(message);
                 Controls.Add(picture);
                 picture.BringToFront();
-                btnCopy.Enabled = btnSave.Enabled = btnFolder.Enabled = true;
+                btnCopy.Enabled = btnSave.Enabled = btnFolder.Enabled = btnDelete.Enabled = true;
             }
             catch (Exception e)
             {

@@ -61,7 +61,10 @@ namespace Reflux.ScoreManager
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
-            TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" });
+            var miDelete = new ToolStripMenuItem("リザルト画像を削除...", null, (_, _) => DeleteScreenshot());
+            TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" }, miDelete);
+            list.ContextMenuStrip.Opening += (_, _) =>
+                miDelete.Enabled = list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is PlayRow r && ScreenshotStore.Has(r);
             list.DoubleClick += (_, _) => OpenScreenshot();
             list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; } };
 
@@ -142,7 +145,14 @@ namespace Reflux.ScoreManager
             if (list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is PlayRow r)) { return; }
             using var dialog = new ScreenshotDialog(r);
             dialog.ShowDialog(FindForm());
-            list.Refresh(); /* The image column may change once it is kept locally */
+            if (dialog.Deleted) { RefreshScreenshots(); }
+            else { list.Refresh(); } /* The image column may change once it is kept locally */
+        }
+
+        void DeleteScreenshot()
+        {
+            if (list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is PlayRow r) || !ScreenshotStore.Has(r)) { return; }
+            if (ScreenshotStore.ConfirmDelete(FindForm(), r)) { RefreshScreenshots(); }
         }
 
         /// <summary>Redraw the image column after the list of screenshots changed</summary>
