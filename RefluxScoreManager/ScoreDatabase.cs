@@ -156,7 +156,7 @@ namespace Reflux.ScoreManager
         public bool Hran { get; set; }
         /// <summary>Notes of the chart (the play's, else the chart table's)</summary>
         public int? Notes { get; set; }
-        /// <summary>The core's resultKind (first pb nopb failed dead quit), or dead / quit inferred for older plays (PlayEnd). Null when unknown</summary>
+        /// <summary>The core's resultKind (first pb nopb failed dead quit idle), or dead / quit inferred for older plays (PlayEnd). Null when unknown</summary>
         public string ResultKind { get; set; }
         /// <summary>The chart as shown: DOUBLE BATTLE as DB + the difficulty letter (DBA)</summary>
         public string DifficultyLabel => Battle && Difficulty?.Length == 3 ? "DB" + Difficulty[2] : Difficulty;
@@ -207,7 +207,7 @@ namespace Reflux.ScoreManager
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 16;
+        const int SchemaVersion = 17;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -336,7 +336,7 @@ CREATE TABLE IF NOT EXISTS play (
     prev_miss_count INTEGER,
     battle          INTEGER,           -- 1 = DOUBLE BATTLE (difficulty is the SP chart played on both sides), not kept by the game
     hran            INTEGER,           -- 1 = H-RANDOM, not kept by the game
-    result_kind     TEXT,              -- core's resultKind (2026-11-15 and later): first pb nopb failed dead quit; dead / quit inferred for older plays ended prematurely when sure (PlayEnd)
+    result_kind     TEXT,              -- core's resultKind (2026-11-15 and later): first pb nopb failed dead quit idle; dead / quit inferred for older plays ended prematurely when sure (PlayEnd)
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS score_baseline (
@@ -468,6 +468,13 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
                     Exec("UPDATE play SET result_kind = $k WHERE infinitas_id = $id AND played_at = $at AND song_id = $song AND difficulty = $diff", tx,
                         ("$k", f.kind), ("$id", f.id), ("$at", f.at), ("$song", f.song), ("$diff", f.diff));
                 }
+            }
+            if (version >= 1 && version < 17)
+            {
+                /* v17: "idle" (left 50 notes unhit, any gauge). Easy-gauge plays taken as quit may be idle: unknown unless under 50 POOR;
+                   plays from the core get their kind again on the next sync (LastPlayTime) */
+                Exec(@"UPDATE play SET result_kind = NULL WHERE premature_end = 1 AND result_kind = 'quit'
+                    AND gauge IN ('OFF', 'ASSIST EASY', 'EASY') AND (poor IS NULL OR poor >= 50)", tx);
             }
             if (version >= 1)
             {
