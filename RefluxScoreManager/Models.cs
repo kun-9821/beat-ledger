@@ -167,6 +167,8 @@ namespace Reflux.ScoreManager
         public string Unsaved { get; set; }
         public string Battle { get; set; }
         public string Hran { get; set; }
+        /// <summary>first / pb / nopb / failed / dead / quit (core 2026-11-15 and later)</summary>
+        public string ResultKind { get; set; }
     }
 
     public class ScoreDto

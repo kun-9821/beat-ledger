@@ -156,6 +156,8 @@ namespace Reflux.ScoreManager
         public bool Hran { get; set; }
         /// <summary>Notes of the chart (the play's, else the chart table's)</summary>
         public int? Notes { get; set; }
+        /// <summary>The core's resultKind (first pb nopb failed dead quit), or dead / quit inferred for older plays (PlayEnd). Null when unknown</summary>
+        public string ResultKind { get; set; }
         /// <summary>The chart as shown: DOUBLE BATTLE as DB + the difficulty letter (DBA)</summary>
         public string DifficultyLabel => Battle && Difficulty?.Length == 3 ? "DB" + Difficulty[2] : Difficulty;
     }
@@ -205,7 +207,7 @@ namespace Reflux.ScoreManager
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 15;
+        const int SchemaVersion = 16;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -334,6 +336,7 @@ CREATE TABLE IF NOT EXISTS play (
     prev_miss_count INTEGER,
     battle          INTEGER,           -- 1 = DOUBLE BATTLE (difficulty is the SP chart played on both sides), not kept by the game
     hran            INTEGER,           -- 1 = H-RANDOM, not kept by the game
+    result_kind     TEXT,              -- core's resultKind (2026-11-15 and later): first pb nopb failed dead quit; dead / quit inferred for older plays ended prematurely when sure (PlayEnd)
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS score_baseline (
@@ -445,6 +448,26 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
                     ('25026', 'SPL'), ('25026', 'DPL'), ('25081', 'SPL'), ('25081', 'DPL'), ('27066', 'SPL'), ('27066', 'DPL'),
                     ('29001', 'SPL'), ('29001', 'DPL'), ('29044', 'SPL'), ('29044', 'DPL'), ('31053', 'SPL'), ('31053', 'DPL'),
                     ('80044', 'SPL'), ('80044', 'DPL'))", tx);
+            }
+            if (version >= 1 && !HasColumn("play", "result_kind"))
+            {
+                /* v16: kind of result from the core; dead / quit filled in for older plays ended prematurely where it is sure */
+                Exec("ALTER TABLE play ADD COLUMN result_kind TEXT;", tx);
+                var fill = new List<(string id, string at, string song, string diff, string kind)>();
+                using (var cmd = Command("SELECT infinitas_id, played_at, song_id, difficulty, gauge, bad, poor FROM play WHERE premature_end = 1", tx))
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        var kind = PlayEnd.Infer(r.IsDBNull(4) ? null : r.GetString(4), NullableInt(r, 5), NullableInt(r, 6));
+                        if (kind != null) { fill.Add((r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), kind)); }
+                    }
+                }
+                foreach (var f in fill)
+                {
+                    Exec("UPDATE play SET result_kind = $k WHERE infinitas_id = $id AND played_at = $at AND song_id = $song AND difficulty = $diff", tx,
+                        ("$k", f.kind), ("$id", f.id), ("$at", f.at), ("$song", f.song), ("$diff", f.diff));
+                }
             }
             if (version >= 1)
             {
@@ -1206,24 +1229,33 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return cmd.ExecuteScalar() is string s && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
         }
 
-        /// <summary>Time of the newest stored play (UTC), null when there is none</summary>
+        /// <summary>
+        /// Time to fetch the plays after (UTC), null for all: the newest stored play, or just before the first play of a core that
+        /// sends resultKind (2026-11-15 09:30 UTC) stored without it (synced before schema v16), so SavePlays fills the kind in.
+        /// A second before it: the core compares since with the play times to the second (Newtonsoft reads them as dates)
+        /// </summary>
         public DateTime? LastPlayTime()
         {
-            var v = Scalar("SELECT MAX(played_at) FROM play");
+            var v = Scalar(@"SELECT COALESCE(
+                (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MIN(played_at), '-1 seconds') FROM play
+                    WHERE result_kind IS NULL AND source = 'reflux' AND played_at >= '2026-11-15T09:30:00.000Z'),
+                (SELECT MAX(played_at) FROM play))");
             return v is string s && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
         }
 
-        /// <summary>Store plays from the core, already stored ones are skipped</summary>
+        /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind is filled in)</summary>
         public int SavePlays(IReadOnlyCollection<PlayDto> plays)
         {
             static int? I(string s) => int.TryParse(s, out var v) ? v : null;
             int added = 0;
             using var tx = conn.BeginTransaction();
-            using var cmd = Command(@"INSERT OR IGNORE INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
+            using var cmd = Command(@"INSERT INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
                     ex_score, miss_count, pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, play_type,
-                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran)
+                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran, result_kind)
                 VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, $pg, $gr, $gd, $bd, $pr, $cb, $fast, $slow,
-                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran)", tx);
+                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran, $kind)
+                ON CONFLICT (infinitas_id, played_at, song_id, difficulty) DO UPDATE SET result_kind = excluded.result_kind
+                    WHERE play.result_kind IS NULL AND excluded.result_kind IS NOT NULL", tx);
             foreach (var p in plays)
             {
                 if (p.Timestamp == null || p.Songid == null || p.Diff == null) { continue; }
@@ -1236,7 +1268,9 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ("$pe", p.Prematureend == "true" ? 1 : 0), ("$pt", p.Playtype), ("$style", p.Style), ("$style2", p.Style2),
                     ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source),
                     ("$plamp", p.PrevLamp), ("$pex", I(p.PrevExScore)), ("$pmiss", I(p.PrevMissCount)),
-                    ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0));
+                    ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0),
+                    /* Older cores send no kind: dead / quit inferred where sure */
+                    ("$kind", p.ResultKind ?? (p.Prematureend == "true" ? PlayEnd.Infer(p.Gauge, I(p.Bad), I(p.Poor)) : null)));
                 added += cmd.ExecuteNonQuery();
             }
             if (added > 0) { RefineHistoryTimes(tx); }
@@ -1342,11 +1376,13 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         }
 
         /// <summary>Plays, newest first. Every filter is optional</summary>
-        public List<PlayRow> GetPlays(string infinitasId, DateTime? fromUtc, string playSide, string titleLike, string songId, string difficulty)
+        public List<PlayRow> GetPlays(string infinitasId, DateTime? fromUtc, string playSide, string titleLike, string songId, string difficulty,
+            DateTime? toUtc = null)
         {
             var where = new List<string>();
             if (infinitasId != null) { where.Add("infinitas_id = $id"); }
             if (fromUtc.HasValue) { where.Add("played_at >= $from"); }
+            if (toUtc.HasValue) { where.Add("played_at < $to"); }
             if (playSide == "DB") { where.Add("battle = 1"); }
             else if (playSide != null) { where.Add("substr(difficulty, 1, 2) = $side AND COALESCE(battle, 0) = 0"); }
             if (!string.IsNullOrWhiteSpace(titleLike)) { where.Add("title LIKE $title"); }
@@ -1355,9 +1391,10 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             using var cmd = Command($@"SELECT infinitas_id, played_at, song_id, difficulty, title, level, lamp, grade, ex_score, miss_count,
                     pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range,
                     prev_lamp, prev_ex_score, prev_miss_count, battle, hran,
-                    COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty))
+                    COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
-            Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
+            Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
+                ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
                 ("$title", $"%{titleLike}%"), ("$song", songId), ("$diff", difficulty));
             using var r = cmd.ExecuteReader();
             var rows = new List<PlayRow>();
@@ -1393,6 +1430,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     Battle = !r.IsDBNull(28) && r.GetInt32(28) == 1,
                     Hran = !r.IsDBNull(29) && r.GetInt32(29) == 1,
                     Notes = NullableInt(r, 30),
+                    ResultKind = r.IsDBNull(31) ? null : r.GetString(31),
                 });
                 if (rows[^1].Battle) { rows[^1].Options = rows[^1].Options == "なし" ? "BATTLE" : "BATTLE / " + rows[^1].Options; }
             }

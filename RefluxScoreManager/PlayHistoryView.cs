@@ -30,7 +30,7 @@ namespace Reflux.ScoreManager
             new("FAST", 45, HorizontalAlignment.Right, r => N(r.Fast), r => r.Fast ?? -1),
             new("SLOW", 45, HorizontalAlignment.Right, r => N(r.Slow), r => r.Slow ?? -1),
             new("ゲージ", 50, HorizontalAlignment.Right, r => r.GaugePercent.HasValue ? r.GaugePercent + "%" : "", r => r.GaugePercent ?? -1),
-            new("途中終了", 60, HorizontalAlignment.Left, r => r.PrematureEnd ? "途中" : "", r => r.PrematureEnd),
+            new("途中終了", 60, HorizontalAlignment.Left, PlayEnd.Label, PlayEnd.Label),
             new("オプション", 230, HorizontalAlignment.Left, r => r.Options, r => r.Options),
             new("プレイヤー", 130, HorizontalAlignment.Left, r => Names.FormatInfinitasId(r.InfinitasId), r => r.InfinitasId ?? ""),
         };
@@ -38,6 +38,10 @@ namespace Reflux.ScoreManager
         readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true };
         readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
         readonly ComboBox period = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+        /// <summary>From / to day of the period (both ends included). Unchecked = open. Typed or picked from the calendar</summary>
+        readonly DateTimePicker fromDay = DayPicker(), toDay = DayPicker();
+        bool settingDays;
+        const int PeriodCustom = 4;
         readonly ComboBox side = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
         readonly TextBox search = new() { Width = 200, PlaceholderText = "曲名で絞り込み" };
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
@@ -68,8 +72,9 @@ namespace Reflux.ScoreManager
             list.DoubleClick += (_, _) => OpenScreenshot();
             list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; } };
 
-            period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間" });
+            period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間", "期間指定" });
             period.SelectedIndex = fixedSong == null ? 1 : 3;
+            ShowPeriodDays();
             side.Items.AddRange(new object[] { "すべて", "SP", "DP", "DB" });
             side.SelectedIndex = 0;
 
@@ -83,11 +88,24 @@ namespace Reflux.ScoreManager
             if (fixedSong == null)
             {
                 Add("期間:", period);
+                top.Controls.Add(fromDay);
+                top.Controls.Add(new Label { Text = "〜", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+                top.Controls.Add(toDay);
                 Add("種別:", side);
                 Add("", search);
             }
             player.SelectedIndexChanged += (_, _) => Reload();
-            period.SelectedIndexChanged += (_, _) => Reload();
+            period.SelectedIndexChanged += (_, _) => { ShowPeriodDays(); Reload(); };
+            foreach (var picker in new[] { fromDay, toDay })
+            {
+                /* Changing a day switches to 期間指定 */
+                picker.ValueChanged += (_, _) =>
+                {
+                    if (settingDays) { return; }
+                    if (period.SelectedIndex != PeriodCustom) { settingDays = true; period.SelectedIndex = PeriodCustom; settingDays = false; }
+                    Reload();
+                };
+            }
             side.SelectedIndexChanged += (_, _) => Reload();
             search.TextChanged += (_, _) => Reload();
 
@@ -104,19 +122,49 @@ namespace Reflux.ScoreManager
             Reload();
         }
 
+        static DateTimePicker DayPicker() => new()
+        {
+            Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy/MM/dd", Width = 120, ShowCheckBox = true, Margin = new Padding(3, 3, 0, 3),
+        };
+
+        /// <summary>Days of the period chosen in the list (local days, both included), null = open</summary>
+        (DateTime? from, DateTime? to) PresetDays() => period.SelectedIndex switch
+        {
+            0 => (DateTime.Today, DateTime.Today),
+            1 => (DateTime.Today.AddDays(-6), DateTime.Today),
+            2 => (DateTime.Today.AddDays(-29), DateTime.Today),
+            _ => (null, null),
+        };
+
+        /// <summary>Show the chosen period in the day pickers (期間指定 keeps what is there)</summary>
+        void ShowPeriodDays()
+        {
+            if (period.SelectedIndex == PeriodCustom || settingDays) { return; }
+            var (from, to) = PresetDays();
+            settingDays = true;
+            fromDay.Value = from ?? DateTime.Today;
+            fromDay.Checked = from.HasValue;
+            toDay.Value = to ?? DateTime.Today;
+            toDay.Checked = to.HasValue;
+            settingDays = false;
+        }
+
         void Reload()
         {
-            if (db == null || player.SelectedItem == null) { return; }
-            DateTime? from = fixedSong != null ? null : period.SelectedIndex switch
+            if (db == null || player.SelectedItem == null || settingDays) { return; }
+            DateTime? from = null, to = null;
+            if (fixedSong == null)
             {
-                0 => DateTime.Today.ToUniversalTime(),
-                1 => DateTime.Today.AddDays(-6).ToUniversalTime(),
-                2 => DateTime.Today.AddDays(-29).ToUniversalTime(),
-                _ => (DateTime?)null,
-            };
-            var rows = db.GetPlays(((PlayerItem)player.SelectedItem).Id, from,
+                if (period.SelectedIndex == PeriodCustom)
+                {
+                    from = fromDay.Checked ? fromDay.Value.Date : null;
+                    to = toDay.Checked ? toDay.Value.Date : null;
+                }
+                else { (from, to) = PresetDays(); }
+            }
+            var rows = db.GetPlays(((PlayerItem)player.SelectedItem).Id, from?.ToUniversalTime(),
                 fixedSong != null || side.SelectedIndex == 0 ? null : (string)side.SelectedItem,
-                fixedSong == null ? search.Text : null, fixedSong, fixedDifficulty);
+                fixedSong == null ? search.Text : null, fixedSong, fixedDifficulty, to?.AddDays(1).ToUniversalTime());
             list.BeginUpdate();
             list.Items.Clear();
             list.Items.AddRange(rows.Select(r =>
