@@ -44,6 +44,14 @@ namespace Reflux.ScoreManager
         public string MyClearMark { get; set; }
         /// <summary>狙い目 only: fewest combo breaks among my recorded plays, null when none has one</summary>
         public int? BestComboBreak { get; set; }
+        /// <summary>Song data the game PC has downloaded (bytes), null when not downloaded. Local to the game PC, not in the HTML export</summary>
+        public long? DlSound { get; set; }
+        public long? DlMovie { get; set; }
+        public long? DlGraphic { get; set; }
+        /// <summary>Downloaded: the game has the song's sound file</summary>
+        public bool Downloaded => DlSound.HasValue;
+        /// <summary>Bytes of every downloaded file of the song</summary>
+        public long? DlTotal => DlSound.HasValue ? DlSound + (DlMovie ?? 0) + (DlGraphic ?? 0) : null;
         /// <summary>Rival comparison only: (EX score, lamp code) by rival index</summary>
         public Dictionary<int, (int ex, string lamp)> Rivals { get; set; }
     }
@@ -191,12 +199,13 @@ namespace Reflux.ScoreManager
     ///   clear_rate   – clear rate per chart among every player (server statistics read from game memory)
     ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart
     ///   score_history – each player's best per chart from the time it changed (the statistics as of a past day, ScoreHistory.cs)
+    ///   song_download – song data the game PC has downloaded (Resource\dlcache sizes, local to that PC; replaced on every sync)
     ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
     /// </summary>
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 14;
+        const int SchemaVersion = 15;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -350,8 +359,16 @@ CREATE TABLE IF NOT EXISTS score_history (
     source       TEXT NOT NULL,       -- baseline / snapshot (first time seen) / play (a play's time) / sync (when the client saw it) / unlock
     PRIMARY KEY (infinitas_id, song_id, difficulty, valid_from)
 );
+CREATE TABLE IF NOT EXISTS song_download (
+    song_id       TEXT PRIMARY KEY,    -- songs the game PC has downloaded (the first play of a song downloads it)
+    sound_size    INTEGER NOT NULL,    -- bytes of sound\<id>.ifs
+    movie_size    INTEGER,             -- bytes of movie\<id>.bin, null when the song has none
+    graphic_size  INTEGER,             -- bytes of graphic\<id>.ifs, null when the song has none
+    downloaded_at TEXT NOT NULL,       -- UTC, ISO 8601: last write time of the sound file
+    updated_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sync_info (
-    name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, plays
+    name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, plays, downloads
     synced_at  TEXT NOT NULL       -- UTC, ISO 8601
 );
 " + AcTablesSql, tx);
@@ -915,6 +932,21 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             tx.Commit();
         }
 
+        /// <summary>Replace the downloaded song data (the core sends the whole set; it is the game PC's, not the player's)</summary>
+        public void SaveDownloads(IReadOnlyCollection<DownloadDto> list)
+        {
+            var now = DateTime.UtcNow.ToString("o");
+            using var tx = conn.BeginTransaction();
+            Exec("DELETE FROM song_download", tx);
+            using var cmd = Command("INSERT INTO song_download (song_id, sound_size, movie_size, graphic_size, downloaded_at, updated_at) VALUES ($id, $s, $m, $g, $at, $now)", tx);
+            foreach (var d in list)
+            {
+                Bind(cmd, ("$id", d.SongId), ("$s", d.Sound), ("$m", d.Movie), ("$g", d.Graphic), ("$at", d.DownloadedAt.ToUniversalTime().ToString("o")), ("$now", now));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+
         /// <summary>"075~150" → ("75~150", 75, 150)</summary>
         static (string text, int? min, int? max) ParseBpm(string raw)
         {
@@ -1081,7 +1113,10 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
-                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version
+                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version,
+                    (SELECT d.sound_size FROM song_download d WHERE d.song_id = {from}.song_id),
+                    (SELECT d.movie_size FROM song_download d WHERE d.song_id = {from}.song_id),
+                    (SELECT d.graphic_size FROM song_download d WHERE d.song_id = {from}.song_id)
                 FROM {from} WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -1122,6 +1157,9 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ClearCount = NullableInt(r, 27),
                     PlayCount = NullableInt(r, 28),
                     AddedVersion = r.IsDBNull(29) ? null : r.GetString(29),
+                    DlSound = r.IsDBNull(30) ? null : r.GetInt64(30),
+                    DlMovie = r.IsDBNull(31) ? null : r.GetInt64(31),
+                    DlGraphic = r.IsDBNull(32) ? null : r.GetInt64(32),
                 });
             }
             return rows;
@@ -1227,14 +1265,19 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var songs = new MasterDto
             {
                 Key = "song", Name = "曲", Source = "client",
-                Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など）。読みはゲームの並び替え用の表（カタカナ。選曲画面のフォルダの中はこの順）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル",
+                Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など）。読みはゲームの並び替え用の表（カタカナ。選曲画面のフォルダの中はこの順）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル。" +
+                       "DL 以降はゲームPCがダウンロード済みの曲データ（初めてプレーしたときにダウンロードされる。容量は MB、DL日はダウンロードした日。そのPCだけの情報）",
                 Columns = new[] { C("id", "ID", true), C("title", "曲名"), C("titleReading", "曲名の読み"), C("title2", "曲名（英字）"), C("artist", "アーティスト"),
                     C("artistReading", "アーティストの読み"), C("genre", "ジャンル"),
                     C("seriesNo", "シリーズ番号", true), C("series", "登場作品"), C("unlock", "解禁種別"), C("label", "ラベル"), C("pack", "楽曲パック"), C("listed", "表示") }
-                    .Concat(diffs.Select(d => C(d, d, true))).ToList(),
+                    .Concat(diffs.Select(d => C(d, d, true)))
+                    .Concat(new[] { C("dl", "DL"), C("dlSound", "音（MB）", true), C("dlMovie", "動画（MB）", true), C("dlGraphic", "画像（MB）", true), C("dlDate", "DL日") }).ToList(),
                 LocalRows = Rows($@"SELECT s.song_id, s.title, s.title_reading, s.title2, s.artist, s.artist_reading, s.genre, s.series_no, COALESCE(se.name, 'Ver.' || s.series_no), s.unlock_type,
-                        s.label, s.pack_item_id, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels}
+                        s.label, s.pack_item_id, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels},
+                        CASE WHEN d.song_id IS NOT NULL THEN '済' ELSE '' END, ROUND(d.sound_size / 1048576.0, 1), ROUND(d.movie_size / 1048576.0, 1),
+                        ROUND(d.graphic_size / 1048576.0, 1), date(d.downloaded_at, 'localtime')
                     FROM song s LEFT JOIN series se ON se.series_no = s.series_no LEFT JOIN chart c ON c.song_id = s.song_id
+                    LEFT JOIN song_download d ON d.song_id = s.song_id
                     GROUP BY s.song_id ORDER BY s.song_id"),
             };
             var charts = new MasterDto

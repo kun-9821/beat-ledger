@@ -72,7 +72,21 @@ namespace Reflux.ScoreManager
             C("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
             C("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
             C("追加", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
+            /* The game PC's downloaded song data (local to that PC, not in the HTML export) */
+            C("DL", 36, HorizontalAlignment.Center, r => r.Downloaded ? "済" : "", r => r.Downloaded ? 1 : 0),
+            C("容量(MB)", 70, HorizontalAlignment.Right, r => r.DlTotal is long b ? (b / 1048576.0).ToString("F1") : "", r => r.DlTotal ?? -1),
         };
+
+        static string Gb(long bytes) => (bytes / 1073741824.0).ToString("N1") + " GB";
+
+        /// <summary>Downloaded songs of the rows and their sizes by kind (each song once)</summary>
+        static string DownloadSummary(List<ChartRow> rows)
+        {
+            var songs = rows.GroupBy(r => r.SongId).Select(g => g.First()).ToList();
+            if (songs.Count == 0) { return ""; }
+            var dl = songs.Where(r => r.Downloaded).ToList();
+            return $"　DL済み {dl.Count}/{songs.Count} 曲（音 {Gb(dl.Sum(r => r.DlSound ?? 0))}・動画 {Gb(dl.Sum(r => r.DlMovie ?? 0))}・画像 {Gb(dl.Sum(r => r.DlGraphic ?? 0))}）";
+        }
 
         static readonly Column[] SelfColumns = ChartColumns.Concat(new[]
         {
@@ -568,7 +582,7 @@ namespace Reflux.ScoreManager
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.DjName}］" : "";
             var scopeText = compare || scope == "all" ? "" : $"［{ScopeText}］";
-            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "");
+            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + DownloadSummary(rows);
         }
 
         /// <summary>Who is shown (self or the selected rival), for the export information</summary>

@@ -28,6 +28,7 @@ namespace Reflux.ScoreManager
         int syncedSongsRevision = -1;
         int syncedScoresRevision = -1;
         int syncedClearRatesRevision = -1;
+        int syncedDownloadsRevision = -1;
         int syncedRivalsRevision = -1;
 
         readonly TextBox txtHost = new() { Width = 160 };
@@ -444,6 +445,14 @@ namespace Reflux.ScoreManager
                 await WriteDb(() => db.SaveClearRates(rates));
                 syncedClearRatesRevision = status.ClearRatesRevision;
                 db.SetSynced("clearRates", DateTime.UtcNow);
+                changed = true;
+            }
+            if (status.DownloadsRevision > 0 && (newInstance || status.DownloadsRevision != syncedDownloadsRevision))
+            {
+                var downloads = await client.GetDownloadsAsync();
+                await WriteDb(() => db.SaveDownloads(downloads));
+                syncedDownloadsRevision = status.DownloadsRevision;
+                db.SetSynced("downloads", DateTime.UtcNow);
                 changed = true;
             }
             if (status.RivalsRevision > 0 && (newInstance || changed || status.RivalsRevision != syncedRivalsRevision))

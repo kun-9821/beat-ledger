@@ -23,6 +23,8 @@ namespace Reflux.ScoreManager
         public int ScoresRevision { get; set; }
         public int ClearRatesRevision { get; set; }
         public int RivalsRevision { get; set; }
+        /// <summary>Song data the game PC has downloaded (0 from older cores or before the core listed it)</summary>
+        public int DownloadsRevision { get; set; }
         public int SessionPlays { get; set; }
         /// <summary>rivals / clearRates / playCounts the core can't read (null from older cores)</summary>
         public List<string> DataWarnings { get; set; }
@@ -70,6 +72,16 @@ namespace Reflux.ScoreManager
         public string SongId { get; set; }
         public string Difficulty { get; set; }
         public double Rate { get; set; }
+    }
+
+    /// <summary>A song the game PC has downloaded (GET /api/downloads): bytes per kind, movie / graphic null when the song has none</summary>
+    public class DownloadDto
+    {
+        public string SongId { get; set; }
+        public long Sound { get; set; }
+        public long? Movie { get; set; }
+        public long? Graphic { get; set; }
+        public DateTime DownloadedAt { get; set; }
     }
 
     /// <summary>Core runtime settings (GET|PUT /api/settings)</summary>
