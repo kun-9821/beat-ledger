@@ -54,6 +54,7 @@ namespace Reflux.ScoreManager
         {
             PbUpdates.DanAboveAssist = settings.PbDanAboveAssist;
             PbUpdates.ShowBest = settings.PbShowBest;
+            DoubleBattle.Show = settings.ShowDoubleBattle;
             var baselines = db.GetBaselines();
             var plays = db.GetPlays(playerId, null, null, null, null, null);
             var lastPlay = plays.FirstOrDefault()?.Time;
@@ -65,6 +66,7 @@ namespace Reflux.ScoreManager
             var folderCharts = db.GetFolderCharts(groups.SelectMany(g => g.Folders).ToList());
             var acFiles = new Dictionary<string, string>();
             var acNames = AcData(db, charts, groups, acFiles);
+            var dbData = DoubleBattleData(db, playerId, charts);
 
             Directory.CreateDirectory(outDir);
             var imageDir = Path.Combine(outDir, ImageDir);
@@ -101,6 +103,7 @@ namespace Reflux.ScoreManager
                 ["data/pb.js"] = PbData(updates, keys, images, baselines.takenAt.TryGetValue(playerId, out var at) ? at : null, ChartIndex(charts)),
                 ["data/charts.js"] = ChartsData(charts, groups, folderCharts),
                 ["data/scores.js"] = ScoresData(charts, groups, folderCharts),
+                ["data/db.js"] = dbData,
             };
             foreach (var (path, content) in acFiles) { files[path] = content; }
             /* The page */
@@ -175,7 +178,8 @@ namespace Reflux.ScoreManager
             var count = new Dictionary<string, int>();
             foreach (var u in updates.OrderBy(u => u.Play.Time))
             {
-                var key = $"{u.Local:yyyyMMdd}_{u.Play.SongId}_{u.Play.Difficulty}";
+                /* DOUBLE BATTLE as DBA (the SP chart's letter) */
+                var key = $"{u.Local:yyyyMMdd}_{u.Play.SongId}_{u.Play.DifficultyLabel}";
                 int n = count[key] = count.GetValueOrDefault(key) + 1;
                 keys[u] = (n > 1 ? $"{key}_{n}" : key, n);
             }
@@ -203,11 +207,13 @@ namespace Reflux.ScoreManager
                 object chart = chartIndex.TryGetValue((p.SongId, p.Difficulty), out var ci) ? ci : new object[] { p.Title, p.Difficulty, p.Level, p.SongId };
                 /* [local date, chart, flags (1 first, 2 lamp, 4 DJ LEVEL, 8 EX, 16 miss), lamp before, after, DJ LEVEL before, after,
                     EX before, after, miss before, after, compared with (bases), options, 1 when there is an image (images/<page key>.jpg),
-                    n of the page key when not 1]. The order of the rows is the order of the plays (the page sorts a day by it) */
+                    n of the page key when not 1, DOUBLE BATTLE category (index in db.js + 1; the chart is then the SP chart)].
+                   The order of the rows is the order of the plays (the page sorts a day by it) */
                 var (_, n) = keys[u];
+                int? dbCat = p.Battle ? Array.FindIndex(DoubleBattle.Categories, c => c.code == p.DbCategory) + 1 : null;
                 return Row(u.Local.ToString("yyyy-MM-dd"), chart, flags, u.PrevLamp, u.NewLamp, u.PrevGrade, u.NewGrade ?? p.Grade,
                     u.PrevEx, p.ExScore, u.PrevMiss, p.MissCount, Math.Max(0, Array.IndexOf(bases, u.Basis)), options.IndexOf(p.Options ?? ""),
-                    images.ContainsKey(u) ? 1 : null, n > 1 ? n : null);
+                    images.ContainsKey(u) ? 1 : null, n > 1 ? n : (dbCat != null ? 0 : null), dbCat);
             }).ToList(), last: true);
             return sb.Append("};\n").ToString();
         }
@@ -329,6 +335,35 @@ namespace Reflux.ScoreManager
             }).ToList());
             AppendGroups(sb, groups, folderCharts, ChartIndex(charts), false);
             return sb.Append("};\n").ToString();
+        }
+
+        /// <summary>
+        /// window.RSM_DB: the DOUBLE BATTLE bests by category (null when DB isn't shown, client.json ShowDoubleBattle). The page makes
+        /// the DB charts from the SP charts (notes × 2); only the charts with a best are here:
+        /// categories [code, name], scores { code: [[SP chart index, clear mark, DJ LEVEL, EX, miss, clear count, play count, PG, GR, BAD, POOR]] }
+        /// </summary>
+        static string DoubleBattleData(ScoreDatabase db, string playerId, List<ChartRow> charts)
+        {
+            if (!DoubleBattle.Show) { return "window.RSM_DB = null;\n"; }
+            var index = ChartIndex(charts);
+            var sb = new StringBuilder("window.RSM_DB = {\n");
+            sb.Append("\"categories\": ").Append(Line(DoubleBattle.Categories.Select(c => new[] { c.code, c.name }))).Append(",\n");
+            sb.Append("\"scores\": {\n");
+            db.DoubleBattlePlayer = playerId;
+            try
+            {
+                for (int k = 0; k < DoubleBattle.Categories.Length; k++)
+                {
+                    var code = DoubleBattle.Categories[k].code;
+                    var rows = db.GetCharts(code, null).Where(c => (c.PlayCount ?? 0) > 0 && index.ContainsKey((c.SongId, c.Difficulty)))
+                        .OrderBy(c => index[(c.SongId, c.Difficulty)]).ToList();
+                    AppendRows(sb, code, rows.Select(c => Row(index[(c.SongId, c.Difficulty)],
+                        Array.IndexOf(Names.ClearMarks, c.ClearMark), Array.IndexOf(Names.DjLevels, c.DjLevel), c.ExScore, c.MissCount,
+                        c.ClearCount, c.PlayCount, c.PGreat, c.Great, c.Bad, c.Poor)).ToList(), last: k + 1 == DoubleBattle.Categories.Length);
+                }
+            }
+            finally { db.DoubleBattlePlayer = null; }
+            return sb.Append("}\n};\n").ToString();
         }
         #endregion
 

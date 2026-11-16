@@ -12,6 +12,7 @@
   <h1 id="title">INFINITAS スコア</h1>
   <span id="dj" class="dj"></span>
   <div id="meta" class="meta"></div>
+  <label id="db-toggle" class="db-toggle" hidden title="DOUBLE BATTLE の部門ごとの曲スコア一覧・統計と、自己ベスト更新の DB のプレーを出します（この選択はブラウザに覚えます）"><input type="checkbox" id="db-show"> DOUBLE BATTLE を表示</label>
 </header>
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="scores">曲スコア一覧</button>
@@ -43,7 +44,7 @@
 <section id="tab-pb" class="tab" hidden>
   <div class="filters">
     <select id="pb-period" class="narrow-only" aria-label="期間"></select>
-    <label><span class="wide-only">種別 </span><select id="pb-side" aria-label="種別"><option value="">SP+DP</option><option>SP</option><option>DP</option></select></label>
+    <label><span class="wide-only">種別 </span><select id="pb-side" aria-label="種別"><option value="">すべて</option><option>SP</option><option>DP</option><option value="DB" class="db-only">DB</option></select></label>
     <button type="button" id="pb-more" class="narrow-only more" aria-expanded="false">絞り込み ▼</button>
     <div class="extra">
     <input id="pb-search" type="search" placeholder="曲名で絞り込み">
@@ -138,6 +139,7 @@
 <script src="{{data/scores.js}}"></script>
 <script src="{{data/pb.js}}"></script>
 <script src="{{data/ac.js}}"></script>
+<script src="{{data/db.js}}"></script>
 <script src="{{assets/common.js}}"></script>
 <script src="{{assets/pb.js}}"></script>
 <script src="{{assets/scores.js}}"></script>

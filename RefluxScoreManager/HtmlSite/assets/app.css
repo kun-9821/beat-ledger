@@ -48,6 +48,7 @@ body {
 .dj { font-size: 17px; font-weight: 700; }
 .dj:empty { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
+.db-toggle { margin-left: auto; font-size: 12px; white-space: nowrap; }
 
 .tabs { display: flex; gap: 2px; padding: 6px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tabs button {

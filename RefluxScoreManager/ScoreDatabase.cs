@@ -158,6 +158,10 @@ namespace Reflux.ScoreManager
         public int? Notes { get; set; }
         /// <summary>The core's resultKind (first pb nopb failed dead quit idle), or dead / quit inferred for older plays (PlayEnd). Null when unknown</summary>
         public string ResultKind { get; set; }
+        /// <summary>DOUBLE BATTLE category code (DoubleBattle.Categories), null for other plays</summary>
+        public string DbCategory { get; set; }
+        /// <summary>DOUBLE BATTLE: the lamp the game showed (Lamp is the client's, AUTO SCRATCH counted as no assist)</summary>
+        public string GameLamp { get; set; }
         /// <summary>The chart as shown: DOUBLE BATTLE as DB + the difficulty letter (DBA)</summary>
         public string DifficultyLabel => Battle && Difficulty?.Length == 3 ? "DB" + Difficulty[2] : Difficulty;
     }
@@ -1000,7 +1004,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <param name="asOf">Statistics as of a past day (my scores only), null for now</param>
         public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false, AsOf asOf = null)
         {
-            var (from, filter) = Source(rival, asOf);
+            var (from, filter) = Source(playSide, rival, asOf);
             if (condition != null) { filter += $" AND ({condition})"; }
             return GetFolderTree(playSide, from, filter, rival, lamps);
         }
@@ -1008,7 +1012,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <summary>Every chart of the side as one folder (count and, with lamps, the folder lamp), for the 全曲 node of the tree</summary>
         public FolderInfo GetAllFolder(string name, string playSide, int? rival = null, string condition = null, bool lamps = false)
         {
-            var (from, filter) = Source(rival);
+            var (from, filter) = Source(playSide, rival, null);
             if (condition != null) { filter += $" AND ({condition})"; }
             var all = new FolderInfo { FolderId = 0, Name = name, Condition = "1 = 1" };
             CountFolders(new List<FolderInfo> { all }, playSide, from, filter, rival, lamps);
@@ -1020,14 +1024,15 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// "all" every chart (null), "top" each song's highest chart of the side (LEGGENDARIA if it has one, else ANOTHER ...),
         /// "djp" each song's chart with the highest DJ POINT now (is_song_best), or one difficulty ("SPA")
         /// </summary>
-        public static string ChartScopeCondition(string scope, int? rival)
+        public static string ChartScopeCondition(string scope, int? rival, string playSide = null)
         {
             if (scope == null || scope == "all") { return null; }
             if (scope == "djp") { return "is_song_best = 1"; } /* the chart the song's DJ POINT comes from */
             if (scope != "top") { return $"difficulty = '{scope}'"; }
-            var (from, _) = Source(rival);
-            /* The order B N H A L is the 3rd letter of the difficulty. chart has only the charts that exist */
-            return $"difficulty = (SELECT c2.difficulty FROM chart c2 WHERE c2.song_id = {from}.song_id AND c2.play_side = {from}.play_side" +
+            var from = DoubleBattle.IsDb(playSide) ? "v_db_chart" : Source(rival).from;
+            /* The order B N H A L is the 3rd letter of the difficulty. chart has only the charts that exist (DB: the SP charts) */
+            var side = DoubleBattle.IsDb(playSide) ? "'SP'" : $"{from}.play_side";
+            return $"difficulty = (SELECT c2.difficulty FROM chart c2 WHERE c2.song_id = {from}.song_id AND c2.play_side = {side}" +
                    " ORDER BY instr('BNHAL', substr(c2.difficulty, 3, 1)) DESC LIMIT 1)";
         }
 
@@ -1128,8 +1133,14 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             rival == null ? ("v_chart", "") : ("v_rival_chart", "AND rival_idx = $rival");
 
         /// <summary>As Source, or the TEMP view v_chart_at (same columns as v_chart) filled for a past day</summary>
-        (string from, string filter) Source(int? rival, AsOf asOf)
+        (string from, string filter) Source(string playSide, int? rival, AsOf asOf)
         {
+            if (DoubleBattle.IsDb(playSide))
+            {
+                /* DOUBLE BATTLE: my bests from the plays (no rivals) */
+                FillDb(asOf);
+                return ("v_db_chart", "");
+            }
             if (asOf == null) { return Source(rival); }
             FillAsOf(asOf);
             return ("v_chart_at", "");
@@ -1140,8 +1151,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <param name="asOf">My scores as of a past day (rival is then ignored), null for now</param>
         public List<ChartRow> GetCharts(string playSide, string condition, int? rival = null, AsOf asOf = null)
         {
-            if (asOf != null) { rival = null; }
-            var (from, filter) = Source(rival, asOf);
+            if (asOf != null || DoubleBattle.IsDb(playSide)) { rival = null; }
+            var (from, filter) = Source(playSide, rival, asOf);
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
@@ -1283,6 +1294,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             if (added > 0) { RefineHistoryTimes(tx); }
             tx.Commit();
             asOfFilled = null;
+            dbFilled = null;
             return added;
         }
 
@@ -1384,25 +1396,33 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         /// <summary>Plays, newest first. Every filter is optional</summary>
         public List<PlayRow> GetPlays(string infinitasId, DateTime? fromUtc, string playSide, string titleLike, string songId, string difficulty,
-            DateTime? toUtc = null)
+            DateTime? toUtc = null, string dbCategory = null)
         {
             var where = new List<string>();
+            /* DOUBLE BATTLE shown or not (client.json ShowDoubleBattle): hidden everywhere, the HTML export too */
+            if (!DoubleBattle.Show) { where.Add("COALESCE(battle, 0) = 0"); }
             if (infinitasId != null) { where.Add("infinitas_id = $id"); }
             if (fromUtc.HasValue) { where.Add("played_at >= $from"); }
             if (toUtc.HasValue) { where.Add("played_at < $to"); }
             if (playSide == "DB") { where.Add("battle = 1"); }
+            else if (DoubleBattle.IsDb(playSide)) { where.Add($"{DoubleBattle.CategorySql()} = $side"); }
             else if (playSide != null) { where.Add("substr(difficulty, 1, 2) = $side AND COALESCE(battle, 0) = 0"); }
             if (!string.IsNullOrWhiteSpace(titleLike)) { where.Add("title LIKE $title"); }
             /* A chart's history: DOUBLE BATTLE is a different chart from the SP one it is stored under */
-            if (songId != null) { where.Add("song_id = $song AND difficulty = $diff AND COALESCE(battle, 0) = 0"); }
+            if (songId != null)
+            {
+                where.Add("song_id = $song AND difficulty = $diff");
+                where.Add(dbCategory == null ? "COALESCE(battle, 0) = 0" : $"{DoubleBattle.CategorySql()} = $cat");
+            }
             using var cmd = Command($@"SELECT infinitas_id, played_at, song_id, difficulty, title, level, lamp, grade, ex_score, miss_count,
                     pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range,
                     prev_lamp, prev_ex_score, prev_miss_count, battle, hran,
-                    COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind
+                    COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind,
+                    {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()}
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
                 ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
-                ("$title", $"%{titleLike}%"), ("$song", songId), ("$diff", difficulty));
+                ("$title", $"%{titleLike}%"), ("$song", songId), ("$diff", difficulty), ("$cat", dbCategory));
             using var r = cmd.ExecuteReader();
             var rows = new List<PlayRow>();
             while (r.Read())
@@ -1439,7 +1459,16 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     Notes = NullableInt(r, 30),
                     ResultKind = r.IsDBNull(31) ? null : r.GetString(31),
                 });
-                if (rows[^1].Battle) { rows[^1].Options = rows[^1].Options == "なし" ? "BATTLE" : "BATTLE / " + rows[^1].Options; }
+                if (rows[^1].Battle)
+                {
+                    var b = rows[^1];
+                    b.Options = b.Options == "なし" ? "BATTLE" : "BATTLE / " + b.Options;
+                    /* DB: the category, the lamp with AUTO SCRATCH as no assist, BAD + POOR as the miss count (DoubleBattle) */
+                    b.DbCategory = r.IsDBNull(32) ? null : r.GetString(32);
+                    b.GameLamp = b.Lamp;
+                    b.Lamp = r.IsDBNull(33) ? b.Lamp : r.GetString(33);
+                    b.MissCount = NullableInt(r, 34);
+                }
             }
             return rows;
         }

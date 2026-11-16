@@ -72,6 +72,7 @@ RefluxScoreManager.exe --export-html [出力先フォルダ] [--player C-xxxx-xx
     pb.js               自己ベスト更新
     ac.js               AC のバージョンの一覧（小さい。ページと一緒に読む）
     ac-NN.js            AC のバージョン NN（シリーズ番号）の譜面。そのバージョンを選んだときに読む
+    db.js               DOUBLE BATTLE の部門ごとの自己ベスト（クライアントで DB を出していないときは null）
   images/               自己ベスト更新のリザルト画像（JPEG）
 ```
 
@@ -109,6 +110,14 @@ RefluxScoreManager.exe --export-html [出力先フォルダ] [--player C-xxxx-xx
   - 譜面: charts.js の番号（無い譜面は `[曲名, 譜面, Lv, 曲ID]`）
   - フラグ: 1 初記録・2 ランプ・4 DJ LEVEL・8 EX・16 ミス
   - 時刻は持たない。日の中の並びは行の順（＝プレー順）
+  - 16 番目（2026-11-15）: DOUBLE BATTLE の部門（db.js の `categories` の番号 + 1）。このとき譜面は SP の譜面で、ページは「DBA（皿有DB）」のように出す。行のキー・画像名の譜面は `DBA`（同じ日の同じ譜面は部門が違っても `_2`…で数える）。15 番目は 1 回目なら 0
+
+### db.js（`window.RSM_DB`、2026-11-15）
+
+- クライアントの `ShowDoubleBattle` がオフなら `null`（ページに DB は出ない）
+- `categories`: `[コード, 名前]`（DBSC 皿有DB・DBM DBM系・DBR DBR系・DBHR・DBSR）
+- `scores`: 部門のコード → プレーした譜面だけ `[SP の譜面の番号, クリアマーク, DJ LEVEL, EX, ミス, クリア回数, プレー回数, PG, GR, BAD, POOR]`（クライアントの `v_db_chart` のまま）
+- ページは SP の全譜面から部門ごとの DB の譜面を作る（ノーツ数 × 2、譜面は DBB〜DBL）。スコアに関係ないフォルダは SP の譜面の番号を DB の譜面に読み替える
 
 ### ac.js・ac-NN.js
 

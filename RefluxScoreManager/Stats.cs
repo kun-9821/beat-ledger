@@ -43,7 +43,9 @@ namespace Reflux.ScoreManager
         /// <param name="categories">Columns: name and the charts that belong to it</param>
         /// <param name="all">Charts of the Total column (normally the union of the categories)</param>
         /// <param name="includeLocked">Rate denominator: true = all charts, false = unlocked charts only</param>
-        public static StatsTable Build(IReadOnlyList<(string name, List<ChartRow> rows)> categories, List<ChartRow> all, bool includeLocked)
+        /// <param name="doubleBattle">DOUBLE BATTLE charts: no DJ POINT or clear rate rows</param>
+        public static StatsTable Build(IReadOnlyList<(string name, List<ChartRow> rows)> categories, List<ChartRow> all, bool includeLocked,
+            bool doubleBattle = false)
         {
             /* includeLocked counts every chart, also NOT DISPLAYED (not shown in the game); otherwise only unlocked, shown charts */
             int Denominator(List<ChartRow> rs) => includeLocked ? rs.Count : Unlocked(rs);
@@ -60,14 +62,17 @@ namespace Reflux.ScoreManager
             void Row(string label, Func<List<ChartRow>, string> value, Func<ChartRow, bool> filter) =>
                 table.Rows.Add(new StatsRow { Label = label, Values = cols.Select(value).ToArray(), Section = section, Filter = filter });
 
-            Section("譜面数・DJ POINT");
+            Section(doubleBattle ? "譜面数" : "譜面数・DJ POINT");
             Row("譜面数", rs => rs.Count.ToString("N0"), r => true);
             Row("解禁済み譜面数", rs => Unlocked(rs).ToString("N0"), r => r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED");
-            Row("1譜面の最大 DJ POINT", rs => Fmt(rs.Max(r => r.DjPoint)), r => r.DjPoint.HasValue);
-            Row("DJ POINT 合計（全譜面）", rs => Fmt(rs.Sum(r => r.DjPoint ?? 0)), r => r.DjPoint.HasValue);
-            Row("DJ POINT 合計（曲ごとの最高譜面のみ）", rs => Fmt(rs.Where(r => r.IsSongBest).Sum(r => r.DjPoint ?? 0)), r => r.IsSongBest);
+            if (!doubleBattle)
+            {
+                Row("1譜面の最大 DJ POINT", rs => Fmt(rs.Max(r => r.DjPoint)), r => r.DjPoint.HasValue);
+                Row("DJ POINT 合計（全譜面）", rs => Fmt(rs.Sum(r => r.DjPoint ?? 0)), r => r.DjPoint.HasValue);
+                Row("DJ POINT 合計（曲ごとの最高譜面のみ）", rs => Fmt(rs.Where(r => r.IsSongBest).Sum(r => r.DjPoint ?? 0)), r => r.IsSongBest);
+            }
             Row("プレー回数の合計", rs => rs.Any(r => r.PlayCount.HasValue) ? rs.Sum(r => r.PlayCount ?? 0).ToString("N0") : "-", r => r.PlayCount > 0);
-            Row("全国クリアレートの平均（値のある譜面）", rs => rs.Any(r => r.ClearRate.HasValue) ? rs.Where(r => r.ClearRate.HasValue).Average(r => r.ClearRate.Value).ToString("F2") + "%" : "-",
+            if (!doubleBattle) Row("全国クリアレートの平均（値のある譜面）", rs => rs.Any(r => r.ClearRate.HasValue) ? rs.Where(r => r.ClearRate.HasValue).Average(r => r.ClearRate.Value).ToString("F2") + "%" : "-",
                 r => r.ClearRate.HasValue);
 
             Section("クリアマーク");

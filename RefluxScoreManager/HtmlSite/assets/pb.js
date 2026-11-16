@@ -24,7 +24,9 @@
 
   /* [local date, chart, flags, lamp before, after, DJ LEVEL before, after, EX before, after, miss before, after, basis, options, image (1),
       n of the key] — newest first; the site has no play times, the order of the rows is the order of the plays */
-  var rows = P.updates.map(function (a, i) {
+  /* a[15]: DOUBLE BATTLE category (index in db.js + 1); the chart is the SP chart. Left out while DB isn't shown */
+  var dbCodes = Object.keys(RSM.dbNames);
+  var rows = P.updates.filter(function (a) { return !at(a, 15) || RSM.showDb; }).map(function (a, i) {
     var c = typeof a[1] === 'number' ? RSM.charts[a[1]] : null;
     var fb = c ? null : a[1];
     var r = {
@@ -33,6 +35,10 @@
       pl: at(a, 3), nl: at(a, 4), pg: at(a, 5), ng: at(a, 6), pex: at(a, 7), ex: at(a, 8), pm: at(a, 9), ms: at(a, 10),
       bs: P.bases[at(a, 11) || 0] || '', op: P.options[at(a, 12)] || ''
     };
+    r.db = at(a, 15) ? dbCodes[a[15] - 1] || null : null;
+    if (at(a, 15)) { r.df = 'DB' + r.df.charAt(2); }
+    /* The chart as shown: DBA（DBR系） for DOUBLE BATTLE */
+    r.dfs = r.db ? r.df + '（' + RSM.sideName(r.db) + '）' : r.df;
     r.lr = Math.min(Math.max(0, P.lampOrder.indexOf(r.nl)), FC);
     r.gi = GRADES.indexOf(r.ng);
     /* A field the play didn't update: the best it was compared with, when it differs from the play's value. Shown beside the value in gray
@@ -68,7 +74,7 @@
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
-    { h: '譜面', key: function (r) { return r.df; }, html: function (r) { return esc(r.df); } },
+    { h: '譜面', key: function (r) { return r.dfs; }, html: function (r) { return esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
     { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return withBestHtml(r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
@@ -95,7 +101,7 @@
     return rows.filter(function (r) {
       return (kf || !r.f)
         && ((kl && r.lf) || (kg && r.gf) || (ke && r.ef) || (km && r.mf))
-        && (!side || r.df.indexOf(side) === 0)
+        && (!side || (side === 'DB' ? r.db : !r.db && r.df.indexOf(side) === 0))
         && (!text || r.ti.toLowerCase().indexOf(text) >= 0);
     });
   }
@@ -334,8 +340,8 @@
     var r = lb.list[lb.pos];
     if (!r) { return; }
     $('lbImg').src = r.img;
-    $('lbImg').alt = r.ti + ' [' + r.df + ']';
-    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　' + r.ti + ' [' + r.df + ']　' + withBest(r.lt, r.lb) + '　EX ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
+    $('lbImg').alt = r.ti + ' [' + r.dfs + ']';
+    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　' + r.ti + ' [' + r.dfs + ']　' + withBest(r.lt, r.lb) + '　EX ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
     $('lbPrev').disabled = lb.pos === 0;
     $('lbNext').disabled = lb.pos >= lb.list.length - 1;
   }
@@ -369,7 +375,7 @@
     if (e.target.closest('.link')) {
       pick(r.key);
       copyText(linkOf(r.ym, r.key), function (ok) {
-        toast(ok ? 'リンクをコピーしました: ' + r.ti + ' [' + r.df + ']' : 'コピーできませんでした。アドレス欄の URL がこの行へのリンクです');
+        toast(ok ? 'リンクをコピーしました: ' + r.ti + ' [' + r.dfs + ']' : 'コピーできませんでした。アドレス欄の URL がこの行へのリンクです');
       });
     } else if (!window.getSelection().toString()) {
       /* A click (not selecting text) picks the row, or unpicks it */

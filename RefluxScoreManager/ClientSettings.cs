@@ -22,6 +22,11 @@ namespace Reflux.ScoreManager
         public bool PbDanAboveAssist { get; set; } = true;
         /// <summary>自己ベスト更新: the fields a play didn't update show the best beside the play's value (in gray)</summary>
         public bool PbShowBest { get; set; } = true;
+        /// <summary>
+        /// DOUBLE BATTLE: the DB category tabs of 曲スコア一覧 / 統計, DB plays in プレー履歴 / 自己ベスト更新 and DB in the HTML export.
+        /// Off by default (DB is a niche many don't play, user's choice)
+        /// </summary>
+        public bool ShowDoubleBattle { get; set; }
         /// <summary>曲スコア一覧: the folder tree shows each folder's DJ LEVEL (the lowest of its charts) beside the clear lamp</summary>
         public bool FolderDjLevelLamp { get; set; } = true;
         /// <summary>曲スコア一覧: the folder lamps of FAILED / EXHARD / FULL COMBO flash like in the game</summary>

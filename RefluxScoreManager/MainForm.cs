@@ -53,6 +53,12 @@ namespace Reflux.ScoreManager
         readonly ScoreListView dpView = new("DP") { Dock = DockStyle.Fill };
         readonly StatsView spStats = new("SP") { Dock = DockStyle.Fill };
         readonly StatsView dpStats = new("DP") { Dock = DockStyle.Fill };
+        /* DOUBLE BATTLE: one score list and statistics per category (DoubleBattle), shown with the check */
+        readonly ScoreListView[] dbViews = DoubleBattle.Categories.Select(c => new ScoreListView(c.code) { Dock = DockStyle.Fill }).ToArray();
+        readonly StatsView[] dbStats = DoubleBattle.Categories.Select(c => new StatsView(c.code) { Dock = DockStyle.Fill }).ToArray();
+        readonly List<(TabControl tabs, TabPage[] pages)> dbPages = new();
+        readonly CheckBox chkDoubleBattle = new() { Text = "DOUBLE BATTLE を表示", AutoSize = true, Margin = new Padding(24, 7, 0, 0) };
+        readonly LinkLabel lnkDbRules = new() { Text = "DB部門の表", AutoSize = true, Margin = new Padding(0, 8, 3, 0) };
         readonly ScoreListView spCompare = new("SP", compare: true) { Dock = DockStyle.Fill };
         readonly ScoreListView dpCompare = new("DP", compare: true) { Dock = DockStyle.Fill };
         readonly PlayHistoryView history = new();
@@ -108,8 +114,20 @@ namespace Reflux.ScoreManager
             connBar.Controls.AddRange(new Control[]
             {
                 NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey,
-                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml,
+                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml, chkDoubleBattle, lnkDbRules,
             });
+            chkDoubleBattle.Checked = DoubleBattle.Show = settings.ShowDoubleBattle;
+            new ToolTip().SetToolTip(chkDoubleBattle,
+                "DOUBLE BATTLE の部門ごとのタブ（曲スコア一覧・統計）と、プレー履歴・自己ベスト更新の DB のプレーを出します。\n" +
+                "HTML エクスポートにも DB を入れます。自己ベストはプレー履歴から作ります（ゲームは DB のスコアを保存しません）");
+            chkDoubleBattle.CheckedChanged += (_, _) =>
+            {
+                settings.ShowDoubleBattle = DoubleBattle.Show = chkDoubleBattle.Checked;
+                try { settings.Save(); } catch (Exception e) { SetStatus($"設定の保存に失敗: {e.Message}"); }
+                ApplyDoubleBattle();
+                ReloadViews();
+            };
+            lnkDbRules.LinkClicked += (_, _) => { using var d = new DoubleBattleRulesDialog(); d.ShowDialog(this); };
 
             var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 4, 6, 4), WrapContents = true };
             statusPanel.Controls.AddRange(new Control[]
@@ -125,15 +143,17 @@ namespace Reflux.ScoreManager
             lblMessage.ForeColor = Color.Firebrick;
 
             var mainTabs = new TabControl { Dock = DockStyle.Fill };
-            mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView)));
+            mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView, dbViews)));
             spView.UseSettings(settings);
             dpView.UseSettings(settings);
+            foreach (var v in dbViews) { v.UseSettings(settings); }
             pbHistory = new PbHistoryView(settings);
             ScreenshotStore.Settings = settings;
             var pbPage = new TabPage("自己ベスト更新");
             pbPage.Controls.Add(pbHistory);
             mainTabs.TabPages.Add(WithExport(pbPage));
-            mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats)));
+            mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats, dbStats)));
+            ApplyDoubleBattle();
             targets = new TargetTab(settings) { Dock = DockStyle.Fill };
             var targetPage = new TabPage("狙い目");
             targetPage.Controls.Add(targets);
@@ -328,10 +348,19 @@ namespace Reflux.ScoreManager
         }
         #endregion
 
-        /// <summary>Main tab page holding SP / DP sub tabs</summary>
-        static TabPage SidePage(string title, Control sp, Control dp)
+        /// <summary>Main tab page holding SP / DP sub tabs, and the DOUBLE BATTLE category tabs (shown by ApplyDoubleBattle)</summary>
+        TabPage SidePage(string title, Control sp, Control dp, Control[] db = null)
         {
             var sideTabs = new TabControl { Dock = DockStyle.Fill };
+            if (db != null)
+            {
+                dbPages.Add((sideTabs, db.Select((v, i) =>
+                {
+                    var p = new TabPage(DoubleBattle.Categories[i].name);
+                    p.Controls.Add(v);
+                    return p;
+                }).ToArray()));
+            }
             var spPage = new TabPage("SP");
             spPage.Controls.Add(sp);
             var dpPage = new TabPage("DP");
@@ -504,6 +533,20 @@ namespace Reflux.ScoreManager
             if (changed) { ReloadViews(); }
         }
 
+        /// <summary>Add or remove the DOUBLE BATTLE category tabs after the SP / DP ones</summary>
+        void ApplyDoubleBattle()
+        {
+            foreach (var (tabs, pages) in dbPages)
+            {
+                foreach (var p in pages)
+                {
+                    bool shown = tabs.TabPages.Contains(p);
+                    if (DoubleBattle.Show && !shown) { tabs.TabPages.Add(p); }
+                    else if (!DoubleBattle.Show && shown) { tabs.TabPages.Remove(p); }
+                }
+            }
+        }
+
         void ReloadViews()
         {
             try
@@ -512,6 +555,11 @@ namespace Reflux.ScoreManager
                 dpView.Reload(db);
                 spStats.Reload(db);
                 dpStats.Reload(db);
+                if (DoubleBattle.Show)
+                {
+                    foreach (var v in dbViews) { v.Reload(db); }
+                    foreach (var v in dbStats) { v.Reload(db); }
+                }
                 spCompare.Reload(db);
                 dpCompare.Reload(db);
                 history.Reload(db);

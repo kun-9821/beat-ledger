@@ -16,6 +16,7 @@
 
   /* categories: [[name, charts]], all: the Total column. Rows: { label, section, values, filter, sectionName } */
   function build(categories, all, includeLocked) {
+    var db = RSM.isDb(state.side); /* DOUBLE BATTLE: no DJ POINT or clear rate */
     var cols = categories.map(function (c) { return c[1]; }).concat([all]);
     var t = { columns: categories.map(function (c) { return c[0]; }).concat(['Total']), colRows: cols, rows: [] };
     var section = '';
@@ -24,20 +25,22 @@
     function Section(label) { section = label; t.rows.push({ label: label, section: true }); }
     function Row(label, value, filter) { t.rows.push({ label: label, values: cols.map(value), filter: filter, sectionName: section }); }
 
-    Section('譜面数・DJ POINT');
+    Section(db ? '譜面数' : '譜面数・DJ POINT');
     Row('譜面数', function (rs) { return RSM.n0(rs.length); }, function () { return true; });
     Row('解禁済み譜面数', function (rs) { return RSM.n0(unlocked(rs)); }, RSM.unlocked);
-    Row('1譜面の最大 DJ POINT', function (rs) {
-      var m = null;
-      rs.forEach(function (r) { if (r.djp != null && (m == null || r.djp > m)) { m = r.djp; } });
-      return fmt(m);
-    }, function (r) { return r.djp != null; });
-    Row('DJ POINT 合計（全譜面）', function (rs) { return fmt(sum(rs, function (r) { return r.djp; })); }, function (r) { return r.djp != null; });
-    Row('DJ POINT 合計（曲ごとの最高譜面のみ）', function (rs) { return fmt(sum(rs, function (r) { return r.best ? r.djp : 0; })); }, function (r) { return r.best; });
+    if (!db) {
+      Row('1譜面の最大 DJ POINT', function (rs) {
+        var m = null;
+        rs.forEach(function (r) { if (r.djp != null && (m == null || r.djp > m)) { m = r.djp; } });
+        return fmt(m);
+      }, function (r) { return r.djp != null; });
+      Row('DJ POINT 合計（全譜面）', function (rs) { return fmt(sum(rs, function (r) { return r.djp; })); }, function (r) { return r.djp != null; });
+      Row('DJ POINT 合計（曲ごとの最高譜面のみ）', function (rs) { return fmt(sum(rs, function (r) { return r.best ? r.djp : 0; })); }, function (r) { return r.best; });
+    }
     Row('プレー回数の合計', function (rs) {
       return rs.some(function (r) { return r.pc != null; }) ? RSM.n0(sum(rs, function (r) { return r.pc; })) : '-';
     }, function (r) { return r.pc > 0; });
-    Row('全国クリアレートの平均（値のある譜面）', function (rs) {
+    if (!db) Row('全国クリアレートの平均（値のある譜面）', function (rs) {
       var v = rs.filter(function (r) { return r.rate != null; });
       return v.length ? (sum(v, function (r) { return r.rate; }) / v.length).toFixed(2) + '%' : '-';
     }, function (r) { return r.rate != null; });
@@ -137,6 +140,8 @@
   }
 
   function render() {
+    if (RSM.sides().indexOf(state.side) < 0) { state.side = 'SP'; }
+    RSM.sideButtons($('st-side'));
     RSM.seg($('st-side'), state.side, function (v) { state.side = v; render(); });
     RSM.seg($('st-view'), state.view, function (v) { state.view = v; render(); });
     $('st-locked').checked = state.locked;
@@ -152,7 +157,7 @@
       RSM.folderTree($('st-tree'), state.side, state, function (k) { state.sel = k; render(); });
     }
     table = tableFor();
-    $('st-caption').textContent = state.side + ' ' + (folder
+    $('st-caption').textContent = RSM.sideName(state.side) + ' ' + (folder
       ? (state.sel ? RSM.folderLabel(state.sel) + ': ' + RSM.chartsOf(state.sel, state.side).length + ' 譜面' : '左のフォルダを選択してください')
       : $('st-view').querySelector('.sel').textContent);
     renderTable();
@@ -166,14 +171,14 @@
     if (!td || !table) { return; }
     var row = table.rows[Number(td.dataset.r)], ci = Number(td.dataset.c);
     if (!row || !row.filter) { return; }
-    RSM.showCharts(state.side + ' ' + table.columns[ci] + ' / ' + (row.sectionName ? row.sectionName + ': ' : '') + row.label,
+    RSM.showCharts(RSM.sideName(state.side) + ' ' + table.columns[ci] + ' / ' + (row.sectionName ? row.sectionName + ': ' : '') + row.label,
       table.colRows[ci].filter(row.filter));
   });
 
   /* #stats/SP/series, #stats/DP/folder/f12 */
   RSM.tabs.stats = {
     show: function (args) {
-      if (args[0] === 'SP' || args[0] === 'DP') { state.side = args[0]; }
+      if (RSM.sides().indexOf(args[0]) >= 0) { state.side = args[0]; }
       state.view = ['overall', 'level', 'series', 'folder'].indexOf(args[1]) >= 0 ? args[1] : state.view;
       var f = args[2] && RSM.findFolder(args[2]);
       if (f) { state.sel = args[2]; state.open[f.group.id] = true; }

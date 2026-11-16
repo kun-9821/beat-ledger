@@ -3,7 +3,25 @@
   'use strict';
   var C = window.RSM_CHARTS || { sides: [], chartTypes: [], diffLetters: '', clearMarks: [], djLevels: [], series: {}, songs: [], charts: [], groups: [] };
   var S = window.RSM_SCORES || { scores: [], groups: [] };
+  /* DOUBLE BATTLE (data/db.js, null when the client doesn't show DB): the bests by category */
+  var D = window.RSM_DB || null;
   var RSM = window.RSM = { tabs: {} };
+
+  /* DOUBLE BATTLE shown: the viewer's choice (remembered), shown at first when the export has it */
+  var DB_KEY = 'rsm.showDb';
+  RSM.hasDb = !!D;
+  RSM.showDb = RSM.hasDb;
+  try { var dbSaved = localStorage.getItem(DB_KEY); if (RSM.hasDb && (dbSaved === '0' || dbSaved === '1')) { RSM.showDb = dbSaved === '1'; } } catch (e) { /* no storage */ }
+  RSM.dbNames = {};
+  if (D) { D.categories.forEach(function (c) { RSM.dbNames[c[0]] = c[1]; }); }
+  RSM.isDb = function (side) { return RSM.dbNames.hasOwnProperty(side); };
+  /* The play sides of the score list and the statistics: SP, DP, then the DB categories when shown */
+  RSM.sides = function () { return ['SP', 'DP'].concat(RSM.showDb ? D.categories.map(function (c) { return c[0]; }) : []); };
+  RSM.sideName = function (side) { return RSM.dbNames[side] || side; };
+  /* The side buttons (data-v = side) */
+  RSM.sideButtons = function (el) {
+    el.innerHTML = RSM.sides().map(function (s) { return '<button type="button" data-v="' + s + '">' + RSM.esc(RSM.sideName(s)) + '</button>'; }).join('');
+  };
 
   RSM.$ = function (id) { return document.getElementById(id); };
   RSM.esc = function (s) {
@@ -55,6 +73,31 @@
       RSM.charts.push(r);
     }
   });
+  /* DOUBLE BATTLE charts: every SP chart once per category (notes × 2, shown as DBA ...). No DJ POINT or clear rate.
+     db.js scores: { code: [[SP chart index, clear mark, DJ LEVEL, EX, miss, clear count, play count, PG, GR, BAD, POOR]] } */
+  var dbOf = {};
+  if (D) {
+    var spCharts = RSM.charts.filter(function (r) { return r.side === 'SP'; });
+    D.categories.forEach(function (c) {
+      var code = c[0], best = {};
+      (D.scores[code] || []).forEach(function (a) { best[a[0]] = a; });
+      var map = dbOf[code] = {};
+      spCharts.forEach(function (sp) {
+        var sc = best[sp.i] || [], r = Object.create(Object.getPrototypeOf(sp));
+        var hidden = !RSM.unlocked(sp);
+        r.i = RSM.charts.length; r.side = code; r.sp = sp.i; r.typeIdx = sp.typeIdx; r.type = sp.type; r.diff = 'DB' + C.diffLetters.charAt(sp.typeIdx);
+        r.level = sp.level; r.notes = sp.notes * 2;
+        r.cm = hidden ? sp.cm : C.clearMarks[at(sc, 1)] || 'NO PLAY';
+        r.dl = hidden ? sp.dl : C.djLevels[at(sc, 2)] || 'NO PLAY';
+        r.ex = at(sc, 3); r.miss = at(sc, 4); r.rate = null; r.cc = at(sc, 5); r.pc = at(sc, 6);
+        r.pg = at(sc, 7); r.gr = at(sc, 8); r.bad = at(sc, 9); r.poor = at(sc, 10);
+        r.djp = null; r.sdjp = null; r.best = false;
+        map[sp.i] = r;
+        RSM.charts.push(r);
+      });
+    });
+  }
+
   /* The song's DJ POINT (per play side) and the chart it comes from: highest DJ POINT, then the difficulty (as v_chart) */
   var bySong = {};
   RSM.charts.forEach(function (r) {
@@ -87,7 +130,10 @@
   });
   RSM.sideCharts = function (side) { return RSM.charts.filter(function (r) { return r.side === side; }); };
   RSM.folderCharts = function (folder, side) {
-    return folder.charts.map(function (i) { return RSM.charts[i]; }).filter(function (r) { return r && r.side === side; });
+    /* DOUBLE BATTLE: the folders hold the SP charts (the clear mark / DJ LEVEL folders the DB charts themselves) */
+    var db = dbOf[side];
+    return folder.charts.map(function (i) { var r = RSM.charts[i]; return db && r && r.side === 'SP' ? db[i] : r; })
+      .filter(function (r) { return r && r.side === side; });
   };
   /* Folder key: g<group id> (every chart of the side) or f<folder id> */
   RSM.findFolder = function (key) {
@@ -259,6 +305,17 @@
   RSM.$('dlgClose').addEventListener('click', closeDialog);
   RSM.$('dialog').addEventListener('click', function (e) { if (e.target === this) { closeDialog(); } });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !RSM.$('dialog').hidden) { closeDialog(); } });
+
+  /* The DOUBLE BATTLE check in the header: shown when the export has DB; a change reloads the page */
+  if (RSM.hasDb) {
+    RSM.$('db-toggle').hidden = false;
+    RSM.$('db-show').checked = RSM.showDb;
+    RSM.$('db-show').addEventListener('change', function () {
+      try { localStorage.setItem(DB_KEY, this.checked ? '1' : '0'); } catch (e) { /* only for this visit */ }
+      location.reload();
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.db-only'), function (el) { if (!RSM.showDb) { el.remove(); } });
 
   /* The address: #<tab>/<arg>/... ; tabs call RSM.setHash when their state changes */
   RSM.setHash = function (parts) {

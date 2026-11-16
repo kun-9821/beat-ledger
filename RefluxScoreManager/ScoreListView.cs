@@ -44,10 +44,12 @@ namespace Reflux.ScoreManager
         {
             yield return ("all", "全譜面", "すべての譜面");
             yield return ("top", "最上位譜面", "曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）。ゲームのフォルダランプの「全曲」に当たります");
-            yield return ("djp", "DJP対象譜面", "曲ごとに、今いちばん DJ POINT が高い譜面だけ（その曲の DJ POINT になっている譜面。DJ POINT の列の * の譜面）。プレーしていない曲は出ません");
+            if (!DoubleBattle.IsDb(playSide)) yield return ("djp", "DJP対象譜面", "曲ごとに、今いちばん DJ POINT が高い譜面だけ（その曲の DJ POINT になっている譜面。DJ POINT の列の * の譜面）。プレーしていない曲は出ません");
             foreach (var t in "BNHAL")
             {
                 if (playSide == "DP" && t == 'B') { continue; } /* DP has no BEGINNER */
+                /* DOUBLE BATTLE charts are the SP charts (shown as DBA ...) */
+                if (DoubleBattle.IsDb(playSide)) { yield return ($"SP{t}", $"DB{t}", $"{Names.ChartTypes[t]} だけ"); continue; }
                 yield return ($"{playSide}{t}", $"{playSide}{t}", $"{Names.ChartTypes[t]} だけ");
             }
         }
@@ -55,7 +57,7 @@ namespace Reflux.ScoreManager
         string ScopeText => Scopes().First(s => s.key == scope).text;
 
         /// <summary>Condition of the chart scope on the player's view, null for every chart (compare mode always)</summary>
-        string ScopeCondition => compare ? null : ScoreDatabase.ChartScopeCondition(scope, SelectedRival);
+        string ScopeCondition => compare ? null : ScoreDatabase.ChartScopeCondition(scope, SelectedRival, playSide);
 
         /* Column definition: header, width, value for display, key for sorting */
         record Column(string Header, int Width, HorizontalAlignment Align, Func<ChartRow, string> Text, Func<ChartRow, IComparable> Key);
@@ -104,6 +106,12 @@ namespace Reflux.ScoreManager
             C("DJ POINT", 75, HorizontalAlignment.Right, r => Djp(r.DjPoint, r.IsSongBest), r => r.DjPoint ?? -1),
             C("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),
         }).ToArray();
+
+        /* DOUBLE BATTLE: no clear rate, downloads (the SP chart's), DJ POINT */
+        static readonly Column[] DbColumns = SelfColumns
+            .Where(c => c.Header is not ("クリアレート" or "DL" or "容量(MB)" or "DJ POINT" or "曲DJP")).ToArray();
+
+        Column[] OwnColumns => DoubleBattle.IsDb(playSide) ? DbColumns : SelfColumns;
 
         /* Rival scores have no miss count or judge breakdown; show the gap to my score instead */
         static readonly Column[] RivalColumns = ChartColumns.Concat(new[]
@@ -307,12 +315,12 @@ namespace Reflux.ScoreManager
             void OpenHistory()
             {
                 if (db == null || list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is ChartRow r)) { return; }
-                using var dialog = new PlayHistoryDialog(db, r.SongId, r.Difficulty, r.Title);
+                using var dialog = new PlayHistoryDialog(db, r.SongId, r.Difficulty, r.Title, DoubleBattle.IsDb(playSide) ? playSide : null);
                 dialog.ShowDialog(FindForm());
             }
             EnableDoubleBuffer(list);
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
-            SetColumns(compare ? CompareColumns() : SelfColumns);
+            SetColumns(compare ? CompareColumns() : OwnColumns);
 
             standings = new ListView
             {
@@ -420,7 +428,7 @@ namespace Reflux.ScoreManager
                 player.SelectedIndex = 0;
                 player.SelectedIndexChanged += (_, _) =>
                 {
-                    SetColumns(SelectedRival == null ? SelfColumns : RivalColumns);
+                    SetColumns(SelectedRival == null ? OwnColumns : RivalColumns);
                     if (db != null) { RebuildTree(); }
                 };
             }
@@ -583,7 +591,7 @@ namespace Reflux.ScoreManager
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.DjName}］" : "";
             var scopeText = compare || scope == "all" ? "" : $"［{ScopeText}］";
-            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + DownloadSummary(rows);
+            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : DownloadSummary(rows));
         }
 
         /// <summary>Who is shown (self or the selected rival), for the export information</summary>

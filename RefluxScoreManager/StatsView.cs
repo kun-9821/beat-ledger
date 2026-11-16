@@ -209,15 +209,15 @@ namespace Reflux.ScoreManager
         {
             var all = allRows;
             bool locked = chkIncludeLocked.Checked;
-            overall.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all, locked)));
+            overall.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all, locked, DoubleBattle.IsDb(playSide))));
 
             var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
                 .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
-            byLevel.SetTable(Mark(StatsCalculator.Build(levels, all, locked)));
+            byLevel.SetTable(Mark(StatsCalculator.Build(levels, all, locked, DoubleBattle.IsDb(playSide))));
 
             var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
                 .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
-            bySeries.SetTable(Mark(StatsCalculator.Build(series, all, locked)));
+            bySeries.SetTable(Mark(StatsCalculator.Build(series, all, locked, DoubleBattle.IsDb(playSide))));
         }
 
         void ReloadTree()
@@ -276,7 +276,7 @@ namespace Reflux.ScoreManager
                 rows = db.GetCharts(playSide, null, SelectedRival, CurrentAsOf);
                 folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
             }
-            byFolder.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked)));
+            byFolder.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked, DoubleBattle.IsDb(playSide))));
         }
     }
 

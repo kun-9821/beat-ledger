@@ -6,6 +6,10 @@
   var RSM = window.RSM, $ = RSM.$;
   var COLS = ['title', 'artist', 'bpm', 'series', 'type', 'level', 'rate', 'mark', 'djLevel', 'ex', 'djpm', 'count', 'pg', 'gr', 'miss', 'bad', 'poor', 'djp', 'sdjp']
     .map(function (k) { return RSM.col[k]; });
+  /* DOUBLE BATTLE: no clear rate or DJ POINT */
+  var DB_COLS = COLS.filter(function (c) { return [RSM.col.rate, RSM.col.djp, RSM.col.sdjp].indexOf(c) < 0; });
+  /* The prefix of the difficulty scopes: SP / DP, DB for the DOUBLE BATTLE categories */
+  function prefix(side) { return RSM.isDb(side) ? 'DB' : side; }
   var state = { side: 'SP', scope: 'all', sel: '', open: {}, sort: -1, desc: false };
 
   /* The folder lamp options, remembered by the viewer's browser */
@@ -17,11 +21,11 @@
   /* Chart scopes of a side: key, caption, tooltip */
   function scopes(side) {
     var list = [['all', '全譜面', 'すべての譜面'],
-      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）'],
-      ['djp', 'DJP対象譜面', '曲ごとに、今いちばん DJ POINT が高い譜面だけ（DJ POINT の列の * の譜面）。プレーしていない曲は出ません']];
+      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）']];
+    if (!RSM.isDb(side)) { list.push(['djp', 'DJP対象譜面', '曲ごとに、今いちばん DJ POINT が高い譜面だけ（DJ POINT の列の * の譜面）。プレーしていない曲は出ません']); }
     'BNHAL'.split('').forEach(function (t, i) {
       if (side === 'DP' && t === 'B') { return; } /* DP has no BEGINNER */
-      list.push([side + t, side + t, RSM.chartTypes[i] + ' だけ']);
+      list.push([prefix(side) + t, prefix(side) + t, RSM.chartTypes[i] + ' だけ']);
     });
     return list;
   }
@@ -82,10 +86,12 @@
   }
 
   function render() {
+    if (RSM.sides().indexOf(state.side) < 0) { state.side = 'SP'; }
+    RSM.sideButtons($('sl-side'));
     RSM.seg($('sl-side'), state.side, function (v) {
-      /* SPA → DPA; DP has no BEGINNER */
-      if (state.scope.length === 3) { state.scope = v + state.scope.charAt(2); }
-      if (state.scope === 'DPB') { state.scope = 'all'; }
+      /* SPA → DPA / DBA; DP has no BEGINNER, DB no DJP対象 */
+      if (state.scope.length === 3) { state.scope = prefix(v) + state.scope.charAt(2); }
+      if (state.scope === 'DPB' || (state.scope === 'djp' && RSM.isDb(v))) { state.scope = 'all'; }
       state.side = v;
       render();
     });
@@ -104,14 +110,15 @@
     var text = $('sl-search').value.trim().toLowerCase();
     var rows = text ? all.filter(function (r) { return r.title.toLowerCase().indexOf(text) >= 0 || r.artist.toLowerCase().indexOf(text) >= 0; }) : all;
     if (state.sort < 0) { rows = rows.slice().sort(RSM.byTitle); }
-    RSM.table($('sl-list'), COLS, rows, state, render, RSM.dimRow);
+    RSM.table($('sl-list'), RSM.isDb(state.side) ? DB_COLS : COLS, rows, state, render, RSM.dimRow);
     $('sl-empty').hidden = rows.length > 0;
     $('sl-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
     var label = state.sel === 'all' ? '全曲' : RSM.folderLabel(state.sel);
     $('sl-summary').textContent = state.sel
-      ? state.side + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］') + ': ' + rows.length + ' 譜面'
+      ? RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］') + ': ' + rows.length + ' 譜面'
         + (text ? '（' + all.length + ' 譜面のうち「' + text + '」を含むもの）' : '')
-        + '　DJ POINT の * は曲の DJ POINT になっている譜面'
+        + (RSM.isDb(state.side) ? '　DOUBLE BATTLE（ノーツ数は SP の2倍。ゲームは保存しないので、記録したプレーから作った自己ベスト）'
+          : '　DJ POINT の * は曲の DJ POINT になっている譜面')
       : '';
     RSM.setHash(['scores', state.side, state.sel, state.scope === 'all' ? '' : state.scope]);
   }
@@ -125,7 +132,7 @@
   /* #scores/SP/f12, #scores/SP/f12/SPA (the chart scope), #scores/DP/all/top, #scores/SP/all/djp */
   RSM.tabs.scores = {
     show: function (args) {
-      if (args[0] === 'SP' || args[0] === 'DP') { state.side = args[0]; }
+      if (RSM.sides().indexOf(args[0]) >= 0) { state.side = args[0]; }
       var f = args[1] && args[1] !== 'all' && RSM.findFolder(args[1]);
       state.sel = args[1] === 'all' ? 'all' : f ? args[1] : state.sel || defaultFolder();
       if (f) { state.open[f.group.id] = true; }

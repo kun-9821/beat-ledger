@@ -126,12 +126,13 @@ namespace Reflux.ScoreManager
             var result = new List<PbUpdate>();
             foreach (var p in plays.OrderBy(p => p.Time))
             {
-                /* DOUBLE BATTLE / H-RANDOM: the game keeps no best for them, so they are not personal bests (play history only).
-                   A play ended before the end (closed on the HARD gauge, DEAD on the result screen) still counts: the game keeps its EX
+                /* H-RANDOM: the game keeps no best for it, so it is not a personal best (play history only). DOUBLE BATTLE: the game keeps
+                   none either, compared with the earlier DB plays of the same category only (DoubleBattle; its lamp and miss count are the
+                   client's). A play ended before the end (closed on the HARD gauge, DEAD on the result screen) still counts: the game keeps its EX
                    score and FAILED lamp. It has no miss count, so the miss count isn't compared. (A quick retry isn't recorded at all:
                    no result screen, and the game keeps nothing of it) */
-                if (p.Battle || p.Hran) { continue; }
-                var key = (p.InfinitasId, p.SongId, p.Difficulty);
+                if (p.Hran && !p.Battle) { continue; }
+                var key = (p.InfinitasId, p.SongId, p.Battle ? p.Difficulty + "/" + p.DbCategory : p.Difficulty);
                 var lamp = PlayLamp(p);
                 bool known = best.TryGetValue(key, out var b);
                 string basis = "履歴";
@@ -144,7 +145,7 @@ namespace Reflux.ScoreManager
                     basis = "ゲーム";
                     baselined.Add(key);
                 }
-                else if (!baselined.Contains(key) && baselines.takenAt.TryGetValue(p.InfinitasId, out var at) && p.Time >= at)
+                else if (!p.Battle && !baselined.Contains(key) && baselines.takenAt.TryGetValue(p.InfinitasId, out var at) && p.Time >= at)
                 {
                     /* First play of the chart after the baseline: the baseline holds every play before it (charts missing from it were unplayed) */
                     baselined.Add(key);

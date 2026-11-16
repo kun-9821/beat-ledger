@@ -36,7 +36,9 @@ namespace Reflux.ScoreManager
             new("日時", 120, HorizontalAlignment.Left, u => u.Local.ToString("yyyy/MM/dd HH:mm"), u => u.Local),
             new("画像", 40, HorizontalAlignment.Center, u => ScreenshotStore.Has(u.Play) ? "○" : "", u => ScreenshotStore.Has(u.Play)),
             new("曲名", 230, HorizontalAlignment.Left, u => u.Play.Title, u => u.Play.Title),
-            new("譜面", 50, HorizontalAlignment.Left, u => u.Play.Difficulty, u => u.Play.Difficulty),
+            new("譜面", 50, HorizontalAlignment.Left, u => u.Play.DifficultyLabel, u => u.Play.DifficultyLabel),
+            new("DB部門", 60, HorizontalAlignment.Left, u => u.Play.DbCategory == null ? "" : DoubleBattle.Name(u.Play.DbCategory),
+                u => u.Play.DbCategory == null ? -1 : Array.FindIndex(DoubleBattle.Categories, c => c.code == u.Play.DbCategory)),
             new("Lv", 35, HorizontalAlignment.Right, u => u.Play.Level?.ToString() ?? "", u => u.Play.Level ?? -1),
             new("クリアランプ", 230, HorizontalAlignment.Left, LampText, u => LampRank(u.NewLamp),
                 u => u.Lamp && LampColors.TryGetValue(u.NewLamp ?? "", out var c) ? c : null, LampHasBest),
@@ -100,7 +102,7 @@ namespace Reflux.ScoreManager
             list.DoubleClick += (_, _) => OpenScreenshot();
             list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; } };
 
-            side.Items.AddRange(new object[] { "SP+DP", "SP", "DP" });
+            side.Items.AddRange(new object[] { "すべて", "SP", "DP", "DB" });
             side.SelectedIndex = 0;
 
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
@@ -186,7 +188,7 @@ namespace Reflux.ScoreManager
             return updates.Where(u =>
                     (chkFirst.Checked || !u.First)
                     && ((chkLamp.Checked && u.Lamp) || (chkGrade.Checked && u.Grade) || (chkEx.Checked && u.Ex) || (chkMiss.Checked && u.Miss))
-                    && (s == null || u.Play.Difficulty.StartsWith(s))
+                    && (s == null || (s == "DB" ? u.Play.Battle : !u.Play.Battle && u.Play.Difficulty.StartsWith(s)))
                     && (text.Length == 0 || u.Play.Title.Contains(text, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
         }
@@ -379,7 +381,7 @@ namespace Reflux.ScoreManager
         void OpenChartHistory()
         {
             if (Selected is not PbUpdate u || db == null) { return; }
-            using var dialog = new PlayHistoryDialog(db, u.Play.SongId, u.Play.Difficulty, u.Play.Title);
+            using var dialog = new PlayHistoryDialog(db, u.Play.SongId, u.Play.Difficulty, u.Play.Title, u.Play.DbCategory);
             dialog.ShowDialog(FindForm());
         }
 

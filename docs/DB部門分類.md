@@ -10,29 +10,32 @@ Reflux / Score Manager だけで管理する（ゲームは DB のスコアを�
 | # | 部門 | 条件 |
 |---|---|---|
 | 1 | 皿有DB | AUTO SCRATCH なし（乱は問わない） |
-| 2 | AS-DB固定 | AUTO SCRATCH あり、片方でも固定（正規・MIRROR）。SYNC・SYMM も仮にここ |
-| 3 | AS-DBR | AUTO SCRATCH あり、両方 R-RANDOM 以上で、下の 4・5 以外 |
-| 4 | AS-DBHR | AUTO SCRATCH あり、両方 H-RANDOM |
-| 5 | AS-DBSR | AUTO SCRATCH あり、両方 S-RANDOM |
+| 2 | DBM系 | AUTO SCRATCH あり、片方でも固定（正規・MIRROR）。SYNC・SYMM も仮にここ |
+| 3 | DBR系 | AUTO SCRATCH あり、両方 R-RANDOM 以上で、下の 4・5 以外 |
+| 4 | DBHR | AUTO SCRATCH あり、両方 H-RANDOM |
+| 5 | DBSR | AUTO SCRATCH あり、両方 S-RANDOM |
+
+表示名は 2026-11-15 にユーザーが決めた（最初は AS-DB固定・AS-DBR… だった）。クライアントの内部のコードは DBSC・DBM・DBR・DBHR・DBSR（`RefluxScoreManager/DoubleBattle.cs`。画面の仕様は `ScoreManager_GUI仕様.md` の 9章）
 
 AUTO SCRATCH ありの乱の組み合わせ（21通り）:
 
 | 左 \ 右 | 正規 | MIR | RAN | R-RAN | S-RAN | H-RAN |
 |---|---|---|---|---|---|---|
-| 正規 | 固定 | 固定 | 固定 | 固定 | 固定 | 固定 |
-| MIR | | 固定 | 固定 | 固定 | 固定 | 固定 |
+| 正規 | DBM | DBM | DBM | DBM | DBM | DBM |
+| MIR | | DBM | DBM | DBM | DBM | DBM |
 | RAN | | | DBR | DBR | DBR | DBR |
 | R-RAN | | | | DBR | DBR | DBR |
 | S-RAN | | | | | DBSR | （起きない） |
 | H-RAN | | | | | | DBHR |
 
 - S-RAN と H-RAN の組み合わせは起きない（H-RANDOM は左右共通のスイッチで、オンにすると S-RANDOM の側が H-RANDOM になる）
-- SYNC（SYNCHRONIZE RANDOM）・SYMM（SYMMETRY RANDOM）は DB で選べる。考え方では DBR だが、左右が同じか対称だと見た目の難しさがかなり下がるので、仮に AS-DB固定に入れる（ユーザーも迷っているところ。変えるかもしれない）
+- SYNC（SYNCHRONIZE RANDOM）・SYMM（SYMMETRY RANDOM）は DB で選べる。考え方では DBR だが、左右が同じか対称だと見た目の難しさがかなり下がるので、仮に DBM系に入れる（ユーザーも迷っているところ。変えるかもしれない）
 - AUTO SCRATCH は左右別々には付けられない
 
 ## クリアランプ
 
-- AUTO SCRATCH は、DB ではアシスト扱いにしない（HARD CLEAR なども、そのまま認める）
+- AUTO SCRATCH は、DB ではアシスト扱いにしない（HARD CLEAR なども、そのまま認める）。ゲームは A-SCR のクリアを ASSIST CLEAR と出す（2026-11-04 の RAN/RAN・A-SCR・HARD）ので、クライアントがゲージ（コンボブレイク 0 なら FULLCOMBO）からランプを付け直す
+- ミスカウントは、最後までプレーしたときの BAD + POOR（ゲームは DB のミスカウントを出さない。ユーザー指定 2026-11-15）
 - AUTO SCRATCH 以外のアシスト（5KEYS・LEGACY NOTE・KEY ASSIST・ANY KEY）が付いていたら、部門は変えずにクリアを ASSIST CLEAR として扱う（FAILED はそのまま）
 
 ## メモリ上の値（実機で確認したもの）

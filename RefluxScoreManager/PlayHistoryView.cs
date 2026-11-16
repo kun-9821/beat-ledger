@@ -16,6 +16,9 @@ namespace Reflux.ScoreManager
             new("画像", 40, HorizontalAlignment.Center, r => ScreenshotStore.Has(r) ? "○" : "", r => ScreenshotStore.Has(r)),
             new("曲名", 230, HorizontalAlignment.Left, r => r.Title, r => r.Title),
             new("譜面", 50, HorizontalAlignment.Left, r => r.DifficultyLabel, r => r.DifficultyLabel),
+            /* DOUBLE BATTLE category (DoubleBattle) */
+            new("DB部門", 60, HorizontalAlignment.Left, r => r.DbCategory == null ? "" : DoubleBattle.Name(r.DbCategory),
+                r => r.DbCategory == null ? -1 : Array.FindIndex(DoubleBattle.Categories, c => c.code == r.DbCategory)),
             new("Lv", 35, HorizontalAlignment.Right, r => N(r.Level), r => r.Level ?? -1),
             new("クリアランプ", 120, HorizontalAlignment.Left, r => r.LampName, r => Array.IndexOf(Names.ClearMarks, r.LampName)),
             new("DJ LEVEL", 70, HorizontalAlignment.Left, r => r.Grade, r => Array.IndexOf(Names.DjLevels, r.Grade)),
@@ -45,16 +48,18 @@ namespace Reflux.ScoreManager
         readonly ComboBox side = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
         readonly TextBox search = new() { Width = 200, PlaceholderText = "曲名で絞り込み" };
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
-        readonly string fixedSong, fixedDifficulty;
+        readonly string fixedSong, fixedDifficulty, fixedDbCategory;
         ScoreDatabase db;
         int sortColumn = 0;
         bool sortDescending = true;
 
         /// <param name="songId">With a chart: show only that chart's plays (all periods)</param>
-        public PlayHistoryView(string songId = null, string difficulty = null)
+        /// <param name="dbCategory">With a chart: its DOUBLE BATTLE plays of that category instead of the chart's own</param>
+        public PlayHistoryView(string songId = null, string difficulty = null, string dbCategory = null)
         {
             fixedSong = songId;
             fixedDifficulty = difficulty;
+            fixedDbCategory = dbCategory;
             Dock = DockStyle.Fill;
             foreach (var c in Columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
             list.ColumnClick += (_, e) =>
@@ -164,7 +169,7 @@ namespace Reflux.ScoreManager
             }
             var rows = db.GetPlays(((PlayerItem)player.SelectedItem).Id, from?.ToUniversalTime(),
                 fixedSong != null || side.SelectedIndex == 0 ? null : (string)side.SelectedItem,
-                fixedSong == null ? search.Text : null, fixedSong, fixedDifficulty, to?.AddDays(1).ToUniversalTime());
+                fixedSong == null ? search.Text : null, fixedSong, fixedDifficulty, to?.AddDays(1).ToUniversalTime(), fixedDbCategory);
             list.BeginUpdate();
             list.Items.Clear();
             list.Items.AddRange(rows.Select(r =>
@@ -228,14 +233,16 @@ namespace Reflux.ScoreManager
     /// <summary>History of one chart in its own window (score list double-click)</summary>
     public sealed class PlayHistoryDialog : Form
     {
-        public PlayHistoryDialog(ScoreDatabase db, string songId, string difficulty, string title)
+        /// <param name="dbCategory">The DOUBLE BATTLE plays of that category (DB tabs of the score list)</param>
+        public PlayHistoryDialog(ScoreDatabase db, string songId, string difficulty, string title, string dbCategory = null)
         {
-            Text = $"プレー履歴: {title} [{difficulty}]";
+            Text = dbCategory == null ? $"プレー履歴: {title} [{difficulty}]"
+                : $"プレー履歴: {title} [DB{difficulty[^1]}・{DoubleBattle.Name(dbCategory)}]";
             Width = 1500;
             Height = 600;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
-            var view = new PlayHistoryView(songId, difficulty);
+            var view = new PlayHistoryView(songId, difficulty, dbCategory);
             Controls.Add(view);
             view.Reload(db);
             KeyPreview = true;
