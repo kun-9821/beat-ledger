@@ -142,6 +142,8 @@ namespace Reflux.ScoreManager
                 db.SetSynced("clearRates", DateTime.UtcNow);
             }
             var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
+            try { db.SaveChartNotes(await api.GetChartDataAsync()); }
+            catch (HttpRequestException) { /* Core without chart data (before 2026-11-15) */ }
             db.SetSynced("plays", DateTime.UtcNow);
             got.Add($"新しいプレー {added}");
             try

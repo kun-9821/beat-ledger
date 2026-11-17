@@ -74,6 +74,25 @@ namespace Reflux.ScoreManager
         public double Rate { get; set; }
     }
 
+    /// <summary>A chart the core has kept from a play (GET /api/chartdata, core 2026-11-15 and later)</summary>
+    public class ChartDataDto
+    {
+        public string SongId { get; set; }
+        public string Difficulty { get; set; }
+        public DateTime SavedAt { get; set; }
+        public ChartSummaryDto Summary { get; set; }
+    }
+
+    /// <summary>Counts of a kept chart: lanes = 1P key 1..7, 1P scratch (+ 2P the same); charge notes / backspin scratches counted once in the lanes</summary>
+    public class ChartSummaryDto
+    {
+        public int[] Lanes { get; set; }
+        public int ChargeNotes { get; set; }
+        public int BackspinScratches { get; set; }
+        public int Scratches { get; set; }
+        public int Notes { get; set; }
+    }
+
     /// <summary>A song the game PC has downloaded (GET /api/downloads): bytes per kind, movie / graphic null when the song has none</summary>
     public class DownloadDto
     {

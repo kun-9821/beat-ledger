@@ -1341,6 +1341,33 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 ("$notes", notes), ("$at", at));
         }
 
+        /// <summary>
+        /// Counts of the charts the core kept (GET /api/chartdata), so charts of plays stored before schema v18 are filled in too.
+        /// Returns the number of rows added or changed
+        /// </summary>
+        public int SaveChartNotes(IReadOnlyCollection<ChartDataDto> list)
+        {
+            int changed = 0;
+            using var tx = conn.BeginTransaction();
+            foreach (var c in list)
+            {
+                var s = c.Summary;
+                if (s?.Lanes == null || (s.Lanes.Length != 8 && s.Lanes.Length != 16) || c.SongId == null || c.Difficulty == null) { continue; }
+                changed += Exec(@"INSERT INTO chart_notes (song_id, difficulty, lanes, charge_notes, backspin_scratches, scratch_notes, notes, updated_at)
+                    VALUES ($song, $diff, $lanes, $cn, $bss, $scr, $notes, $at)
+                    ON CONFLICT (song_id, difficulty) DO UPDATE SET lanes = excluded.lanes, charge_notes = excluded.charge_notes,
+                        backspin_scratches = excluded.backspin_scratches, scratch_notes = excluded.scratch_notes, notes = excluded.notes,
+                        updated_at = excluded.updated_at
+                    WHERE excluded.updated_at >= chart_notes.updated_at AND (chart_notes.lanes, chart_notes.charge_notes, chart_notes.backspin_scratches)
+                        IS NOT (excluded.lanes, excluded.charge_notes, excluded.backspin_scratches)", tx,
+                    ("$song", c.SongId), ("$diff", c.Difficulty), ("$lanes", string.Join(",", s.Lanes)), ("$cn", s.ChargeNotes),
+                    ("$bss", s.BackspinScratches), ("$scr", s.Scratches), ("$notes", s.Notes),
+                    ("$at", c.SavedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")));
+            }
+            tx.Commit();
+            return changed;
+        }
+
         /// <summary>Masters kept in the local DB (fetched from the core): songs, charts and series</summary>
         public List<MasterDto> GetLocalMasters()
         {
@@ -1878,11 +1905,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             }
         }
 
-        void Exec(string sql, SqliteTransaction tx = null, params (string name, object value)[] args)
+        /// <returns>Rows changed</returns>
+        int Exec(string sql, SqliteTransaction tx = null, params (string name, object value)[] args)
         {
             using var cmd = Command(sql, tx);
             Bind(cmd, args);
-            cmd.ExecuteNonQuery();
+            return cmd.ExecuteNonQuery();
         }
 
         object Scalar(string sql)

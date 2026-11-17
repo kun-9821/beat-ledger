@@ -508,6 +508,12 @@ namespace Reflux.ScoreManager
                    so this also works while INFINITAS isn't running (look at the evening's plays after closing the game) */
                 var plays = await client.GetPlaysAsync(db.LastPlayTime());
                 var added = await WriteDb(() => db.SavePlays(plays));
+                try
+                {
+                    var chartData = await client.GetChartDataAsync();
+                    if (await WriteDb(() => db.SaveChartNotes(chartData)) > 0) { changed = true; }
+                }
+                catch (HttpRequestException) { /* Core without chart data (before 2026-11-15) */ }
                 syncedSessionPlays = status.SessionPlays;
                 syncedPlaysInstance = status.InstanceId;
                 db.SetSynced("plays", DateTime.UtcNow);

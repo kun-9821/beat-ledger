@@ -38,6 +38,8 @@ namespace Reflux.ScoreManager
         public Task<MastersResponse> GetMastersAsync(CancellationToken ct = default) => Get<MastersResponse>("api/masters", ct);
         public Task<List<ClearRateDto>> GetClearRatesAsync(CancellationToken ct = default) => Get<List<ClearRateDto>>("api/clearrates", ct);
         public Task<List<DownloadDto>> GetDownloadsAsync(CancellationToken ct = default) => Get<List<DownloadDto>>("api/downloads", ct);
+        /// <summary>Charts the core kept from plays, with their counts (no events)</summary>
+        public Task<List<ChartDataDto>> GetChartDataAsync(CancellationToken ct = default) => Get<List<ChartDataDto>>("api/chartdata", ct);
 
         public Task<CoreSettingsResponse> GetSettingsAsync(CancellationToken ct = default) => Get<CoreSettingsResponse>("api/settings", ct);
 
