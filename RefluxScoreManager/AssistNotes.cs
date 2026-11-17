@@ -4,8 +4,8 @@ namespace Reflux.ScoreManager
     /// Notes an assist option takes out of judging, from the chart's counts (chart_notes, read by the core from the chart the game
     /// loaded). The chart in memory is the one as authored, so the counts are the same whatever the options.
     /// AUTO SCRATCH: every scratch note and the end of each backspin scratch (Acid Pumper SPA 2026-11-15: 68 + 5 out of 1267).
-    /// LEGACY NOTE: the end of each charge note (Timepiece phase II (CN Ver.) SPN 2026-11-15: 53 out of 501, the judges added up to 448)
-    /// and, assumed, of each backspin scratch (not seen yet).
+    /// LEGACY NOTE: the end of each charge note and each backspin scratch (Timepiece phase II (CN Ver.) SPN 2026-11-15: 53 out of 501,
+    /// the judges added up to 448; Acid Pumper SPA: 120 + 5 out of 1267, the judges added up to 1142).
     /// </summary>
     public static class AssistNotes
     {
