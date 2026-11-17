@@ -52,6 +52,8 @@ namespace Reflux.ScoreManager
         public bool Downloaded => DlSound.HasValue;
         /// <summary>Bytes of every downloaded file of the song</summary>
         public long? DlTotal => DlSound.HasValue ? DlSound + (DlMovie ?? 0) + (DlGraphic ?? 0) : null;
+        /// <summary>The core has kept the chart's data (chart_notes: played with a core that reads the chart)</summary>
+        public bool ChartSaved { get; set; }
         /// <summary>Rival comparison only: (EX score, lamp code) by rival index</summary>
         public Dictionary<int, (int ex, string lamp)> Rivals { get; set; }
     }
@@ -1176,7 +1178,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version,
                     (SELECT d.sound_size FROM song_download d WHERE d.song_id = {from}.song_id),
                     (SELECT d.movie_size FROM song_download d WHERE d.song_id = {from}.song_id),
-                    (SELECT d.graphic_size FROM song_download d WHERE d.song_id = {from}.song_id)
+                    (SELECT d.graphic_size FROM song_download d WHERE d.song_id = {from}.song_id),
+                    EXISTS (SELECT 1 FROM chart_notes n WHERE n.song_id = {from}.song_id AND n.difficulty = {from}.difficulty)
                 FROM {from} WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -1220,6 +1223,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     DlSound = r.IsDBNull(30) ? null : r.GetInt64(30),
                     DlMovie = r.IsDBNull(31) ? null : r.GetInt64(31),
                     DlGraphic = r.IsDBNull(32) ? null : r.GetInt64(32),
+                    ChartSaved = r.GetInt32(33) == 1,
                 });
             }
             return rows;
@@ -1410,18 +1414,19 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                        "鍵盤・皿・CN・BSS は、コアが譜面を読むようになってから（2026-11-15）プレーした譜面だけ（プレー中にゲームが読み込んだ元の譜面。RANDOM などに関係しない）。" +
                        "CN・BSS は始点を鍵盤・皿に数え、終点の分が CN・BSS の数（ノーツ数 = 鍵盤 + 皿 + CN + BSS）",
                 Columns = new List<MasterColumnDto> { C("songId", "曲ID", true), C("title", "曲名"), C("difficulty", "難易度"), C("chartType", "譜面の種類"),
-                    C("level", "レベル", true), C("notes", "ノーツ数", true), C("bpm", "BPM"), C("clearRate", "全国クリアレート（%）", true) }
+                    C("level", "レベル", true), C("notes", "ノーツ数", true), C("bpm", "BPM"), C("clearRate", "全国クリアレート（%）", true), C("saved", "譜面保存") }
                     .Concat(Enumerable.Range(1, 7).Select(i => C($"key{i}", $"1P鍵盤{i}", true))).Append(C("scratch", "1P皿", true))
                     .Concat(Enumerable.Range(1, 7).Select(i => C($"p2key{i}", $"2P鍵盤{i}", true))).Append(C("p2scratch", "2P皿", true))
                     .Append(C("chargeNotes", "CN", true)).Append(C("backspinScratches", "BSS", true)).ToList(),
-                LocalRows = Rows(@"SELECT c.song_id, s.title, c.difficulty, c.chart_type, c.level, c.notes, c.bpm, cr.rate, n.lanes, n.charge_notes, n.backspin_scratches
+                LocalRows = Rows(@"SELECT c.song_id, s.title, c.difficulty, c.chart_type, c.level, c.notes, c.bpm, cr.rate, date(n.updated_at, 'localtime'),
+                        n.lanes, n.charge_notes, n.backspin_scratches
                     FROM chart c JOIN song s ON s.song_id = c.song_id LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty
                     LEFT JOIN chart_notes n ON n.song_id = c.song_id AND n.difficulty = c.difficulty
                     ORDER BY c.song_id, c.difficulty").Select(row =>
                     {
                         /* lanes text → 16 lane columns (an SP chart has no 2P lanes) */
-                        var lanes = (row[8] as string)?.Split(',').Select(v => (object)long.Parse(v)).ToArray() ?? new object[0];
-                        return row.Take(8).Concat(Enumerable.Range(0, 16).Select(i => i < lanes.Length ? lanes[i] : null)).Concat(row.Skip(9)).ToArray();
+                        var lanes = (row[9] as string)?.Split(',').Select(v => (object)long.Parse(v)).ToArray() ?? new object[0];
+                        return row.Take(9).Concat(Enumerable.Range(0, 16).Select(i => i < lanes.Length ? lanes[i] : null)).Concat(row.Skip(10)).ToArray();
                     }).ToList(),
             };
             var series = new MasterDto

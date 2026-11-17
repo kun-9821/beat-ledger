@@ -78,6 +78,8 @@ namespace Reflux.ScoreManager
             /* The game PC's downloaded song data (local to that PC, not in the HTML export) */
             C("DL", 36, HorizontalAlignment.Center, r => r.Downloaded ? "済" : "", r => r.Downloaded ? 1 : 0),
             C("容量(MB)", 70, HorizontalAlignment.Right, r => r.DlTotal is long b ? (b / 1048576.0).ToString("F1") : "", r => r.DlTotal ?? -1),
+            /* The core has kept the chart's data (notes per lane: マスター → 譜面) */
+            C("譜面保存", 60, HorizontalAlignment.Center, r => r.ChartSaved ? "済" : "", r => r.ChartSaved ? 1 : 0),
         };
 
         static string Gb(long bytes) => (bytes / 1073741824.0).ToString("N1") + " GB";
