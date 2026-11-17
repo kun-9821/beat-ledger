@@ -73,10 +73,15 @@ namespace Reflux.ScoreManager
             C("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
             C("譜面", 100, HorizontalAlignment.Left, r => r.ChartType, r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
             C("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
+        };
+
+        /* Not play data: at the right end of every view */
+        static readonly Column[] InfoColumns =
+        {
             C("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
-            C("追加", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
+            C("追加日時", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
             /* The game PC's downloaded song data (local to that PC, not in the HTML export) */
-            C("DL", 36, HorizontalAlignment.Center, r => r.Downloaded ? "済" : "", r => r.Downloaded ? 1 : 0),
+            C("曲DL", 45, HorizontalAlignment.Center, r => r.Downloaded ? "済" : "", r => r.Downloaded ? 1 : 0),
             C("容量(MB)", 70, HorizontalAlignment.Right, r => r.DlTotal is long b ? (b / 1048576.0).ToString("F1") : "", r => r.DlTotal ?? -1),
             /* The core has kept the chart's data (notes per lane: マスター → 譜面) */
             C("譜面保存", 60, HorizontalAlignment.Center, r => r.ChartSaved ? "済" : "", r => r.ChartSaved ? 1 : 0),
@@ -107,11 +112,11 @@ namespace Reflux.ScoreManager
             C("POOR", 50, HorizontalAlignment.Right, r => Dash(r, r.Poor), r => r.Poor ?? -1),
             C("DJ POINT", 75, HorizontalAlignment.Right, r => Djp(r.DjPoint, r.IsSongBest), r => r.DjPoint ?? -1),
             C("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),
-        }).ToArray();
+        }).Concat(InfoColumns).ToArray();
 
         /* DOUBLE BATTLE: no clear rate, downloads (the SP chart's), DJ POINT */
         static readonly Column[] DbColumns = SelfColumns
-            .Where(c => c.Header is not ("クリアレート" or "DL" or "容量(MB)" or "DJ POINT" or "曲DJP")).ToArray();
+            .Where(c => c.Header is not ("クリアレート" or "曲DL" or "容量(MB)" or "DJ POINT" or "曲DJP")).ToArray();
 
         Column[] OwnColumns => DoubleBattle.IsDb(playSide) ? DbColumns : SelfColumns;
 
@@ -126,7 +131,7 @@ namespace Reflux.ScoreManager
             C("自分のクリアマーク", 120, HorizontalAlignment.Left, r => r.MyClearMark, r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
             C("DJ POINT", 75, HorizontalAlignment.Right, r => Djp(r.DjPoint, r.IsSongBest), r => r.DjPoint ?? -1),
             C("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),
-        }).ToArray();
+        }).Concat(InfoColumns).ToArray();
 
         /// <summary>Rival EX minus my EX, null unless both played</summary>
         static int? Gap(ChartRow r) => r.ExScore > 0 && r.MyExScore > 0 ? r.ExScore - r.MyExScore : (int?)null;
@@ -162,6 +167,7 @@ namespace Reflux.ScoreManager
                     r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1));
             }
             cols.Add(C("自分の順位", 75, HorizontalAlignment.Right, r => Rank(r) is int k ? $"{k}/{Players(r)}" : "", r => Rank(r) ?? int.MaxValue));
+            cols.AddRange(InfoColumns);
             return cols.ToArray();
         }
 
