@@ -169,6 +169,15 @@ namespace Reflux.ScoreManager
         public string Hran { get; set; }
         /// <summary>first / pb / nopb / failed / dead / quit / idle (core 2026-11-15 and later)</summary>
         public string ResultKind { get; set; }
+        /// <summary>
+        /// The chart's notes per lane, comma separated: 1P key 1..7, 1P scratch, then 2P the same when the chart has 2P notes
+        /// (core 2026-11-15 and later, from the chart the game loaded; RANDOM doesn't change it). Charge notes / backspin scratches
+        /// counted once here, their ends are ChargeNotes / BackspinScratches. DOUBLE BATTLE: the SP chart's lanes, the counts below twice
+        /// </summary>
+        public string LaneNotes { get; set; }
+        public string ChargeNotes { get; set; }
+        public string BackspinScratches { get; set; }
+        public string ScratchNotes { get; set; }
     }
 
     public class ScoreDto

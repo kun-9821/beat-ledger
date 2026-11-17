@@ -34,6 +34,10 @@ namespace Reflux.ScoreManager
             new("SLOW", 45, HorizontalAlignment.Right, r => N(r.Slow), r => r.Slow ?? -1),
             new("ゲージ", 50, HorizontalAlignment.Right, r => r.GaugePercent.HasValue ? r.GaugePercent + "%" : "", r => r.GaugePercent ?? -1),
             new("途中終了", 60, HorizontalAlignment.Left, PlayEnd.Label, PlayEnd.Label),
+            /* Notes taken out by AUTO SCRATCH / LEGACY NOTE (AssistNotes, from the chart the core read) */
+            new("ノーツ", 50, HorizontalAlignment.Right, r => N(r.Notes), r => r.Notes ?? -1),
+            new("アシスト除外", 130, HorizontalAlignment.Left, r => r.AssistRemoved?.label ?? "", r => r.AssistRemoved?.count ?? -1),
+            new("正味ノーツ", 70, HorizontalAlignment.Right, r => N(r.NetNotes), r => r.NetNotes ?? -1),
             new("オプション", 230, HorizontalAlignment.Left, r => r.Options, r => r.Options),
             new("プレイヤー", 130, HorizontalAlignment.Left, r => Names.FormatInfinitasId(r.InfinitasId), r => r.InfinitasId ?? ""),
         };

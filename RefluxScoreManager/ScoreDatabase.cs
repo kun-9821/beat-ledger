@@ -162,6 +162,13 @@ namespace Reflux.ScoreManager
         public string DbCategory { get; set; }
         /// <summary>DOUBLE BATTLE: the lamp the game showed (Lamp is the client's, AUTO SCRATCH counted as no assist)</summary>
         public string GameLamp { get; set; }
+        public string Assist { get; set; }
+        /// <summary>Scratch notes, charge notes, backspin scratches of the chart (chart_notes), null when not known</summary>
+        public (int scratch, int charge, int backspin)? ChartCounts { get; set; }
+        /// <summary>Notes the assist option took out of judging, null when none or unknown (AssistNotes)</summary>
+        public (int count, string label)? AssistRemoved => AssistNotes.Removed(Assist, ChartCounts, Battle ? 2 : 1);
+        /// <summary>Notes judged in the play: the chart's notes without the ones the assist took out (only when some were taken out)</summary>
+        public int? NetNotes => AssistRemoved is { } a && Notes.HasValue ? Notes - a.count : null;
         /// <summary>The chart as shown: DOUBLE BATTLE as DB + the difficulty letter (DBA)</summary>
         public string DifficultyLabel => Battle && Difficulty?.Length == 3 ? "DB" + Difficulty[2] : Difficulty;
     }
@@ -206,12 +213,13 @@ namespace Reflux.ScoreManager
     ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart
     ///   score_history – each player's best per chart from the time it changed (the statistics as of a past day, ScoreHistory.cs)
     ///   song_download – song data the game PC has downloaded (Resource\dlcache sizes, local to that PC; replaced on every sync)
+    ///   chart_notes  – notes per lane, charge notes, backspin scratches of the charts played (from the core's play records, v18)
     ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
     /// </summary>
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 17;
+        const int SchemaVersion = 18;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -373,6 +381,17 @@ CREATE TABLE IF NOT EXISTS song_download (
     graphic_size  INTEGER,             -- bytes of graphic\<id>.ifs, null when the song has none
     downloaded_at TEXT NOT NULL,       -- UTC, ISO 8601: last write time of the sound file
     updated_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chart_notes (
+    song_id       TEXT NOT NULL,       -- charts played with a core that reads the chart (2026-11-15 and later), from the play records
+    difficulty    TEXT NOT NULL,
+    lanes         TEXT NOT NULL,       -- notes per lane, comma separated: 1P key 1..7, 1P scratch (+ 2P the same when the chart has 2P notes)
+    charge_notes  INTEGER NOT NULL,    -- charge notes on the keys (their ends are notes too)
+    backspin_scratches INTEGER NOT NULL, -- backspin scratches (their ends are notes too; the starts are in the scratch lanes)
+    scratch_notes INTEGER NOT NULL,    -- notes in the scratch lanes
+    notes         INTEGER NOT NULL,    -- lanes + charge_notes + backspin_scratches (the game's note count)
+    updated_at    TEXT NOT NULL,       -- UTC, ISO 8601: time of the play it came from
+    PRIMARY KEY (song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS sync_info (
     name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, plays, downloads
@@ -1290,12 +1309,36 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     /* Older cores send no kind: dead / quit inferred where sure */
                     ("$kind", p.ResultKind ?? (p.Prematureend == "true" ? PlayEnd.Infer(p.Gauge, I(p.Bad), I(p.Poor)) : null)));
                 added += cmd.ExecuteNonQuery();
+                SaveChartNotes(tx, p, at);
             }
             if (added > 0) { RefineHistoryTimes(tx); }
             tx.Commit();
             asOfFilled = null;
             dbFilled = null;
             return added;
+        }
+
+        /// <summary>
+        /// The chart's notes per lane from a play record (core 2026-11-15 and later). A DOUBLE BATTLE play has the SP chart's lanes and
+        /// the other counts twice. Skipped when the counts don't add up to the play's notes
+        /// </summary>
+        void SaveChartNotes(SqliteTransaction tx, PlayDto p, string at)
+        {
+            if (string.IsNullOrEmpty(p.LaneNotes)) { return; }
+            var lanes = p.LaneNotes.Split(',').Select(v => int.TryParse(v, out var n) ? n : -1).ToArray();
+            if ((lanes.Length != 8 && lanes.Length != 16) || lanes.Any(v => v < 0)) { return; }
+            int factor = p.Battle == "true" ? 2 : 1;
+            if (!int.TryParse(p.ChargeNotes, out var cn) || !int.TryParse(p.BackspinScratches, out var bss) || !int.TryParse(p.ScratchNotes, out var scr)) { return; }
+            cn /= factor; bss /= factor; scr /= factor;
+            int notes = lanes.Sum() + cn + bss;
+            if (int.TryParse(p.Notecount, out var playNotes) && playNotes != notes * factor) { return; }
+            Exec(@"INSERT INTO chart_notes (song_id, difficulty, lanes, charge_notes, backspin_scratches, scratch_notes, notes, updated_at)
+                VALUES ($song, $diff, $lanes, $cn, $bss, $scr, $notes, $at)
+                ON CONFLICT (song_id, difficulty) DO UPDATE SET lanes = excluded.lanes, charge_notes = excluded.charge_notes,
+                    backspin_scratches = excluded.backspin_scratches, scratch_notes = excluded.scratch_notes, notes = excluded.notes,
+                    updated_at = excluded.updated_at WHERE excluded.updated_at >= chart_notes.updated_at", tx,
+                ("$song", p.Songid), ("$diff", p.Diff), ("$lanes", string.Join(",", lanes)), ("$cn", cn), ("$bss", bss), ("$scr", scr),
+                ("$notes", notes), ("$at", at));
         }
 
         /// <summary>Masters kept in the local DB (fetched from the core): songs, charts and series</summary>
@@ -1338,12 +1381,23 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var charts = new MasterDto
             {
                 Key = "chart", Name = "譜面", Source = "client",
-                Note = "譜面専用の ID は無く、ゲームはどこでも「曲ID ＋ 難易度」で譜面を表す。BPM は譜面ごと（曲全体の BPM はゲームに無い）",
+                Note = "譜面専用の ID は無く、ゲームはどこでも「曲ID ＋ 難易度」で譜面を表す。BPM は譜面ごと（曲全体の BPM はゲームに無い）。" +
+                       "鍵盤・皿・CN・BSS は、コアが譜面を読むようになってから（2026-11-15）プレーした譜面だけ（プレー中にゲームが読み込んだ元の譜面。RANDOM などに関係しない）。" +
+                       "CN・BSS は始点を鍵盤・皿に数え、終点の分が CN・BSS の数（ノーツ数 = 鍵盤 + 皿 + CN + BSS）",
                 Columns = new List<MasterColumnDto> { C("songId", "曲ID", true), C("title", "曲名"), C("difficulty", "難易度"), C("chartType", "譜面の種類"),
-                    C("level", "レベル", true), C("notes", "ノーツ数", true), C("bpm", "BPM"), C("clearRate", "全国クリアレート（%）", true) },
-                LocalRows = Rows(@"SELECT c.song_id, s.title, c.difficulty, c.chart_type, c.level, c.notes, c.bpm, cr.rate
+                    C("level", "レベル", true), C("notes", "ノーツ数", true), C("bpm", "BPM"), C("clearRate", "全国クリアレート（%）", true) }
+                    .Concat(Enumerable.Range(1, 7).Select(i => C($"key{i}", $"1P鍵盤{i}", true))).Append(C("scratch", "1P皿", true))
+                    .Concat(Enumerable.Range(1, 7).Select(i => C($"p2key{i}", $"2P鍵盤{i}", true))).Append(C("p2scratch", "2P皿", true))
+                    .Append(C("chargeNotes", "CN", true)).Append(C("backspinScratches", "BSS", true)).ToList(),
+                LocalRows = Rows(@"SELECT c.song_id, s.title, c.difficulty, c.chart_type, c.level, c.notes, c.bpm, cr.rate, n.lanes, n.charge_notes, n.backspin_scratches
                     FROM chart c JOIN song s ON s.song_id = c.song_id LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty
-                    ORDER BY c.song_id, c.difficulty"),
+                    LEFT JOIN chart_notes n ON n.song_id = c.song_id AND n.difficulty = c.difficulty
+                    ORDER BY c.song_id, c.difficulty").Select(row =>
+                    {
+                        /* lanes text → 16 lane columns (an SP chart has no 2P lanes) */
+                        var lanes = (row[8] as string)?.Split(',').Select(v => (object)long.Parse(v)).ToArray() ?? new object[0];
+                        return row.Take(8).Concat(Enumerable.Range(0, 16).Select(i => i < lanes.Length ? lanes[i] : null)).Concat(row.Skip(9)).ToArray();
+                    }).ToList(),
             };
             var series = new MasterDto
             {
@@ -1418,7 +1472,9 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, style, style2, gauge, assist, range,
                     prev_lamp, prev_ex_score, prev_miss_count, battle, hran,
                     COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind,
-                    {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()}
+                    {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()},
+                    (SELECT n.scratch_notes || ',' || n.charge_notes || ',' || n.backspin_scratches FROM chart_notes n
+                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty)
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
                 ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
@@ -1458,6 +1514,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     Hran = !r.IsDBNull(29) && r.GetInt32(29) == 1,
                     Notes = NullableInt(r, 30),
                     ResultKind = r.IsDBNull(31) ? null : r.GetString(31),
+                    Assist = r.IsDBNull(23) ? null : r.GetString(23),
+                    ChartCounts = AssistNotes.ParseCounts(r.IsDBNull(35) ? null : r.GetString(35)),
                 });
                 if (rows[^1].Battle)
                 {
