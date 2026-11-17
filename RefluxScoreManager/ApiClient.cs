@@ -41,6 +41,7 @@ namespace Reflux.ScoreManager
         /// <summary>Charts the core kept from plays, with their counts (no events)</summary>
         public Task<List<ChartDataDto>> GetChartDataAsync(CancellationToken ct = default) => Get<List<ChartDataDto>>("api/chartdata", ct);
 
+
         public Task<CoreSettingsResponse> GetSettingsAsync(CancellationToken ct = default) => Get<CoreSettingsResponse>("api/settings", ct);
 
         public async Task<CoreSettingsResponse> PutSettingsAsync(CoreSettingsValues values, CancellationToken ct = default)
