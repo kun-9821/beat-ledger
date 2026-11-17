@@ -165,10 +165,8 @@ namespace Reflux.ScoreManager
         public string Assist { get; set; }
         /// <summary>Scratch notes, charge notes, backspin scratches of the chart (chart_notes), null when not known</summary>
         public (int scratch, int charge, int backspin)? ChartCounts { get; set; }
-        /// <summary>Notes the assist option took out of judging, null when none or unknown (AssistNotes)</summary>
-        public (int count, string label)? AssistRemoved => AssistNotes.Removed(Assist, ChartCounts, Battle ? 2 : 1);
-        /// <summary>Notes judged in the play: the chart's notes without the ones the assist took out (only when some were taken out)</summary>
-        public int? NetNotes => AssistRemoved is { } a && Notes.HasValue ? Notes - a.count : null;
+        /// <summary>Notes the assist option took out of judging and the notes left (AssistNotes.Of), null when none or unknown</summary>
+        public AssistNotes.Result Assisted => AssistNotes.Of(this);
         /// <summary>The chart as shown: DOUBLE BATTLE as DB + the difficulty letter (DBA)</summary>
         public string DifficultyLabel => Battle && Difficulty?.Length == 3 ? "DB" + Difficulty[2] : Difficulty;
     }

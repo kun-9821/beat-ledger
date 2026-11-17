@@ -9,6 +9,30 @@ namespace Reflux.ScoreManager
     /// </summary>
     public static class AssistNotes
     {
+        /// <summary>Notes taken out, their description, the notes left to judge, and whether that is an estimate</summary>
+        public sealed record Result(int Removed, string Label, int Net, bool Estimated);
+
+        /// <summary>
+        /// For a play with AUTO SCRATCH / LEGACY NOTE: from the chart's counts when known (exact). Otherwise from the judges of a play
+        /// played to the end: PGREAT + GREAT + GOOD + COMBO BREAK is the notes judged, except that a failed charge note end may not be
+        /// counted (no-assist plays 2026-11-15: 134 of 147 matched, the rest 1..8 short). LEGACY NOTE has no charge note ends, so it is
+        /// taken as exact (2 of 2 matched); AUTO SCRATCH keeps them, so it is an estimate (2 of 2 were 1..2 short). Null otherwise
+        /// </summary>
+        public static Result Of(PlayRow r)
+        {
+            if (r.Notes is not int notes || (r.Assist != "AUTO SCRATCH" && r.Assist != "LEGACY NOTE")) { return null; }
+            if (r.ChartCounts != null)
+            {
+                return Removed(r.Assist, r.ChartCounts, r.Battle ? 2 : 1) is { } e ? new Result(e.count, e.label, notes - e.count, false) : null;
+            }
+            if (r.PrematureEnd || r.PGreat is not int pg || r.Great is not int gr || r.Good is not int gd || r.ComboBreak is not int cb) { return null; }
+            int judged = pg + gr + gd + cb, removed = notes - judged;
+            if (removed < 0) { return null; }
+            return r.Assist == "LEGACY NOTE"
+                ? new Result(removed, $"CN・BSS終点 {removed}", judged, false)
+                : new Result(removed, $"≈皿 {removed}", judged, true);
+        }
+
         /// <summary>(count, label) of the notes taken out, null when the assist takes none out or the chart's counts aren't known</summary>
         public static (int count, string label)? Removed(string assist, (int scratch, int charge, int backspin)? counts, int factor)
         {
