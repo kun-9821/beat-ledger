@@ -79,7 +79,7 @@ namespace Reflux.ScoreManager
         static readonly Column[] InfoColumns =
         {
             C("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
-            C("追加日時", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
+            C("追加日", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
             /* The game PC's downloaded song data (local to that PC, not in the HTML export) */
             C("曲DL", 45, HorizontalAlignment.Center, r => r.Downloaded ? "済" : "", r => r.Downloaded ? 1 : 0),
             C("容量(MB)", 70, HorizontalAlignment.Right, r => r.DlTotal is long b ? (b / 1048576.0).ToString("F1") : "", r => r.DlTotal ?? -1),
