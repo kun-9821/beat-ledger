@@ -147,6 +147,12 @@ namespace Reflux.ScoreManager
         public int? Slow { get; set; }
         public int? GaugePercent { get; set; }
         public bool PrematureEnd { get; set; }
+        /// <summary>Ended prematurely: the measure it ended in (the result screen's MEASURE; worked out from the kept chart for older plays), null / 0 when unknown</summary>
+        public int? EndMeasure { get; set; }
+        /// <summary>Ended prematurely: the notes passed (the result screen's DEAD) = PG + GR + GD + combo breaks (BAD and missed notes)</summary>
+        public int? EndNote => PrematureEnd && PGreat is int pg && Great is int gr && Good is int gd && ComboBreak is int cb ? pg + gr + gd + cb : null;
+        /// <summary>Where it ended: "1985/1999（73小節）", "" when played to the end</summary>
+        public string EndText => EndNote is int n ? $"{n}{(Notes is int all ? "/" + all : "")}{(EndMeasure is int m and > 0 ? $"（{m}小節）" : "")}" : "";
         /// <summary>style / style2 (DP) / gauge / assist / range, without the ones that are OFF</summary>
         public string Options { get; set; }
         /// <summary>The game's best just before the play, recorded by the core (null for older plays and imported session TSVs)</summary>
@@ -219,7 +225,7 @@ namespace Reflux.ScoreManager
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 18;
+        const int SchemaVersion = 19;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -349,6 +355,7 @@ CREATE TABLE IF NOT EXISTS play (
     battle          INTEGER,           -- 1 = DOUBLE BATTLE (difficulty is the SP chart played on both sides), not kept by the game
     hran            INTEGER,           -- 1 = H-RANDOM, not kept by the game
     result_kind     TEXT,              -- core's resultKind (2026-11-15 and later): first pb nopb failed dead quit idle; dead / quit inferred for older plays ended prematurely when sure (PlayEnd)
+    end_measure     INTEGER,           -- ended prematurely: the measure it ended in (the result screen's MEASURE, core 2026-11-18 and later). The note (DEAD) is PG + GR + GD + combo breaks
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS score_baseline (
@@ -491,6 +498,11 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
                     Exec("UPDATE play SET result_kind = $k WHERE infinitas_id = $id AND played_at = $at AND song_id = $song AND difficulty = $diff", tx,
                         ("$k", f.kind), ("$id", f.id), ("$at", f.at), ("$song", f.song), ("$diff", f.diff));
                 }
+            }
+            if (version >= 1 && !HasColumn("play", "end_measure"))
+            {
+                /* v19: the measure a play ended prematurely in (older plays: unknown; their note comes from the judges) */
+                Exec("ALTER TABLE play ADD COLUMN end_measure INTEGER;", tx);
             }
             if (version >= 1 && version < 17)
             {
@@ -1282,7 +1294,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return v is string s && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
         }
 
-        /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind is filled in)</summary>
+        /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind / end measure is filled in)</summary>
         public int SavePlays(IReadOnlyCollection<PlayDto> plays)
         {
             static int? I(string s) => int.TryParse(s, out var v) ? v : null;
@@ -1290,11 +1302,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             using var tx = conn.BeginTransaction();
             using var cmd = Command(@"INSERT INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
                     ex_score, miss_count, pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, play_type,
-                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran, result_kind)
+                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran, result_kind, end_measure)
                 VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, $pg, $gr, $gd, $bd, $pr, $cb, $fast, $slow,
-                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran, $kind)
-                ON CONFLICT (infinitas_id, played_at, song_id, difficulty) DO UPDATE SET result_kind = excluded.result_kind
-                    WHERE play.result_kind IS NULL AND excluded.result_kind IS NOT NULL", tx);
+                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran, $kind, $em)
+                ON CONFLICT (infinitas_id, played_at, song_id, difficulty) DO UPDATE SET
+                    result_kind = COALESCE(play.result_kind, excluded.result_kind), end_measure = COALESCE(play.end_measure, excluded.end_measure)
+                    WHERE (play.result_kind IS NULL AND excluded.result_kind IS NOT NULL) OR (play.end_measure IS NULL AND excluded.end_measure IS NOT NULL)", tx);
             foreach (var p in plays)
             {
                 if (p.Timestamp == null || p.Songid == null || p.Diff == null) { continue; }
@@ -1307,7 +1320,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ("$pe", p.Prematureend == "true" ? 1 : 0), ("$pt", p.Playtype), ("$style", p.Style), ("$style2", p.Style2),
                     ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source),
                     ("$plamp", p.PrevLamp), ("$pex", I(p.PrevExScore)), ("$pmiss", I(p.PrevMissCount)),
-                    ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0),
+                    ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0), ("$em", I(p.Endmeasure) is > 0 and var em ? em : null),
                     /* Older cores send no kind: dead / quit inferred where sure */
                     ("$kind", p.ResultKind ?? (p.Prematureend == "true" ? PlayEnd.Infer(p.Gauge, I(p.Bad), I(p.Poor)) : null)));
                 added += cmd.ExecuteNonQuery();
@@ -1368,6 +1381,40 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             }
             tx.Commit();
             return changed;
+        }
+
+        /// <summary>
+        /// Plays ended prematurely without their measure (before the core read it, 2026-11-18) whose chart the core kept with the same
+        /// notes: key, chart, the notes passed (PG + GR + GD + combo breaks) and the assist. DOUBLE BATTLE aside (two charts in one)
+        /// </summary>
+        public List<(string id, string at, string song, string diff, int endNote, string assist)> PlaysWithoutEndMeasure(IReadOnlyCollection<ChartDataDto> kept)
+        {
+            var notes = kept.Where(c => c.SongId != null && c.Difficulty != null && c.Summary != null)
+                .GroupBy(c => (c.SongId, c.Difficulty)).ToDictionary(g => g.Key, g => g.First().Summary.Notes);
+            var list = new List<(string, string, string, string, int, string)>();
+            using var cmd = Command(@"SELECT infinitas_id, played_at, song_id, difficulty, pgreat + great + good + combo_break, assist, notes
+                FROM play WHERE premature_end = 1 AND end_measure IS NULL AND COALESCE(battle, 0) = 0
+                    AND pgreat IS NOT NULL AND great IS NOT NULL AND good IS NOT NULL AND combo_break IS NOT NULL");
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var chart = (r.GetString(2), r.GetString(3));
+                if (!notes.TryGetValue(chart, out var n) || (!r.IsDBNull(6) && r.GetInt32(6) != n)) { continue; }
+                list.Add((r.GetString(0), r.GetString(1), chart.Item1, chart.Item2, r.GetInt32(4), r.IsDBNull(5) ? null : r.GetString(5)));
+            }
+            return list;
+        }
+
+        /// <summary>Store worked out measures (0: tried, unknown)</summary>
+        public void SetEndMeasures(IEnumerable<(string id, string at, string song, string diff, int measure)> values)
+        {
+            using var tx = conn.BeginTransaction();
+            foreach (var v in values)
+            {
+                Exec("UPDATE play SET end_measure = $m WHERE infinitas_id = $id AND played_at = $at AND song_id = $song AND difficulty = $diff AND end_measure IS NULL", tx,
+                    ("$m", v.measure), ("$id", v.id), ("$at", v.at), ("$song", v.song), ("$diff", v.diff));
+            }
+            tx.Commit();
         }
 
         /// <summary>Masters kept in the local DB (fetched from the core): songs, charts and series</summary>
@@ -1504,7 +1551,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind,
                     {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()},
                     (SELECT n.scratch_notes || ',' || n.charge_notes || ',' || n.backspin_scratches FROM chart_notes n
-                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty)
+                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
                 ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
@@ -1546,6 +1593,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ResultKind = r.IsDBNull(31) ? null : r.GetString(31),
                     Assist = r.IsDBNull(23) ? null : r.GetString(23),
                     ChartCounts = AssistNotes.ParseCounts(r.IsDBNull(35) ? null : r.GetString(35)),
+                    EndMeasure = NullableInt(r, 36),
                 });
                 if (rows[^1].Battle)
                 {

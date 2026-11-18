@@ -34,6 +34,8 @@ namespace Reflux.ScoreManager
             new("SLOW", 45, HorizontalAlignment.Right, r => N(r.Slow), r => r.Slow ?? -1),
             new("ゲージ", 50, HorizontalAlignment.Right, r => r.GaugePercent.HasValue ? r.GaugePercent + "%" : "", r => r.GaugePercent ?? -1),
             new("途中終了", 60, HorizontalAlignment.Left, PlayEnd.Label, PlayEnd.Label),
+            /* The result screen's DEAD / MEASURE: sorted by the notes left */
+            new("終了位置", 120, HorizontalAlignment.Left, r => r.EndText, r => r.EndNote is int n && r.Notes is int all ? all - n : int.MaxValue),
             /* Notes taken out by AUTO SCRATCH / LEGACY NOTE (AssistNotes, from the chart the core read) */
             new("ノーツ", 50, HorizontalAlignment.Right, r => N(r.Notes), r => r.Notes ?? -1),
             new("アシスト除外", 130, HorizontalAlignment.Left, r => r.Assisted?.Label ?? "", r => r.Assisted?.Removed ?? -1),
