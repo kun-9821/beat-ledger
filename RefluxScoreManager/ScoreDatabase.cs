@@ -123,6 +123,13 @@ namespace Reflux.ScoreManager
         public string InfTitle { get; set; }
     }
 
+    /// <summary>A play ended prematurely on a HARD / EX HARD gauge (ScoreDatabase.GetDeadPlays). Reach: the notes passed / the chart's notes</summary>
+    public sealed record DeadPlay(string SongId, string Difficulty, string Gauge, DateTime Time, int EndNote, int Notes, int? EndMeasure)
+    {
+        public double Reach => (double)EndNote / Notes;
+        public string EndText => $"{EndNote}/{Notes}{(EndMeasure is int m and > 0 ? $"（{m}小節）" : "")}";
+    }
+
     /// <summary>One play of the play table</summary>
     public class PlayRow
     {
@@ -1523,6 +1530,31 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var map = new Dictionary<(string, string), int>();
             while (r.Read()) { map[(r.GetString(0), r.GetString(1))] = r.GetInt32(2); }
             return map;
+        }
+
+        /// <summary>
+        /// 狙い目 (途中落ち): the player's plays that ended prematurely on a HARD / EX HARD gauge with no assist, with the notes passed
+        /// (PG + GR + GD + combo breaks, the result screen's DEAD) and the chart's notes. DOUBLE BATTLE and H-RANDOM aside
+        /// </summary>
+        public List<DeadPlay> GetDeadPlays(string infinitasId)
+        {
+            using var cmd = Command(@"SELECT song_id, difficulty, gauge, played_at, pgreat + great + good + combo_break,
+                    COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), end_measure
+                FROM play
+                WHERE infinitas_id = $id AND premature_end = 1 AND gauge IN ('HARD', 'EX HARD') AND COALESCE(assist, 'OFF') = 'OFF'
+                  AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0
+                  AND pgreat IS NOT NULL AND great IS NOT NULL AND good IS NOT NULL AND combo_break IS NOT NULL");
+            Bind(cmd, ("$id", infinitasId ?? ""));
+            using var r = cmd.ExecuteReader();
+            var list = new List<DeadPlay>();
+            while (r.Read())
+            {
+                if (r.IsDBNull(5) || r.GetInt32(5) <= 0) { continue; }
+                list.Add(new DeadPlay(r.GetString(0), r.GetString(1), r.GetString(2),
+                    DateTime.Parse(r.GetString(3), null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime(),
+                    r.GetInt32(4), r.GetInt32(5), r.IsDBNull(6) ? null : r.GetInt32(6)));
+            }
+            return list;
         }
 
         /// <summary>Plays, newest first. Every filter is optional</summary>

@@ -97,5 +97,7 @@ namespace Reflux.ScoreManager
         public int Clear { get; set; } = 80;
         public int Easy { get; set; } = 100;
         public int Assist { get; set; } = 150;
+        /// <summary>ExHard / Hard狙い（途中落ち）: plays that ended on the gauge after passing at least this % of the notes</summary>
+        public int DeadReachPercent { get; set; } = 90;
     }
 }

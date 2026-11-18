@@ -154,6 +154,7 @@ namespace Reflux.ScoreManager
             var t = settings.Targets;
             yield return ("DJ LEVEL狙い", $"AAA-{t.Aaa}・AA-{t.Aa}・A-{t.A} 以内");
             yield return ("クリアランプ狙い（閾値）", $"FC: ComboBreak {t.FullComboCb} 以内またはミスカウント {t.FullComboMiss} 以内、ミスカウント EXHARD {t.ExHard}・HARD {t.Hard}・CLEAR {t.Clear}・EASY {t.Easy}・ASSIST {t.Assist} 以内");
+            yield return ("クリアランプ狙い（途中落ち）", $"HARD・EX HARD ゲージで落ちたプレー（アシスト・DB・H-RAN を除く）のうち、ノーツの {t.DeadReachPercent}% 以上まで行ったもの。Hard狙いには EX HARD で落ちたプレーも含む");
             yield return ("クリアランプ狙い（AC再現）", SelectedVersion is int v ? $"AC {VersionName(v)}" : "AC のスコアが未取り込み");
         }
 
@@ -165,10 +166,10 @@ namespace Reflux.ScoreManager
     /// </summary>
     public sealed class TargetView : UserControl
     {
-        enum Kind { DjLevel, Lamp, AcLamp }
+        enum Kind { DjLevel, Lamp, AcLamp, Dead }
 
-        /// <summary>One chart in a target list; Gap / Target only for DJ LEVEL targets, Ac only for arcade lamp targets</summary>
-        sealed record TargetRow(ChartRow Chart, int? Gap, string Target, AcChartRow Ac);
+        /// <summary>One chart in a target list; Gap / Target only for DJ LEVEL targets, Ac only for arcade lamp targets, Dead only for 途中落ち</summary>
+        sealed record TargetRow(ChartRow Chart, int? Gap, string Target, AcChartRow Ac, DeadPlay Dead = null);
 
         sealed record Category(string Key, string Group, string Name, Kind Kind, List<TargetRow> Rows);
 
@@ -213,14 +214,23 @@ namespace Reflux.ScoreManager
                 t => t.Ac?.AcMissCount is int m && m >= 0 ? m.ToString() : t.Ac == null ? "" : "-", t => t.Ac?.AcMissCount is int m && m >= 0 ? m : int.MaxValue),
         };
 
+        static readonly Column[] DeadColumns =
+        {
+            new("到達", 65, HorizontalAlignment.Right, t => t.Dead == null ? "" : (t.Dead.Reach * 100).ToString("F1") + "%", t => t.Dead?.Reach ?? -1),
+            new("終了位置", 130, HorizontalAlignment.Left, t => t.Dead?.EndText ?? "", t => t.Dead?.Reach ?? -1),
+            new("ゲージ", 70, HorizontalAlignment.Left, t => t.Dead?.Gauge ?? "", t => t.Dead?.Gauge ?? ""),
+            new("落ちた日時", 115, HorizontalAlignment.Left, t => t.Dead?.Time.ToString("yyyy/MM/dd HH:mm") ?? "", t => t.Dead?.Time ?? DateTime.MinValue),
+        };
+
         static Column[] ColumnsOf(Kind kind) => kind switch
         {
+            Kind.Dead => HeadColumns.Concat(DeadColumns).Concat(TailColumns).ToArray(),
             Kind.DjLevel => HeadColumns.Append(TargetColumn).Concat(TailColumns).ToArray(),
             Kind.AcLamp => HeadColumns.Concat(TailColumns).Concat(AcColumns).ToArray(),
             _ => HeadColumns.Concat(TailColumns).ToArray(),
         };
 
-        static readonly Column[] ExportColumns = HeadColumns.Append(TargetColumn).Concat(TailColumns).Concat(AcColumns).ToArray();
+        static readonly Column[] ExportColumns = HeadColumns.Append(TargetColumn).Concat(DeadColumns).Concat(TailColumns).Concat(AcColumns).ToArray();
 
         readonly string playSide;
         readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
@@ -275,6 +285,7 @@ namespace Reflux.ScoreManager
             var player = CurrentPlayer.InfinitasId ?? (players.Count == 1 ? players[0] : null);
             var breaks = player == null ? new Dictionary<(string, string), int>() : db.GetBestComboBreaks(player);
             foreach (var r in charts) { r.BestComboBreak = breaks.TryGetValue((r.SongId, r.Difficulty), out var cb) ? cb : null; }
+            var dead = player == null ? new List<DeadPlay>() : db.GetDeadPlays(player);
             Dictionary<(string, string), AcChartRow> ac = new();
             bool acImported = false;
             if (acVer is int ver)
@@ -285,7 +296,7 @@ namespace Reflux.ScoreManager
                     .GroupBy(a => (a.SongId, a.Difficulty))
                     .ToDictionary(g => g.Key, g => g.OrderBy(a => a.AcMatch == ScoreDatabase.AcDuplicate).First());
             }
-            categories = Build(charts, t, ac, acImported ? acName : null);
+            categories = Build(charts, t, ac, acImported ? acName : null, dead);
             RebuildTree();
         }
 
@@ -300,7 +311,7 @@ namespace Reflux.ScoreManager
             7 => t.FullComboMiss, 6 => t.ExHard, 5 => t.Hard, 4 => t.Clear, 3 => t.Easy, _ => t.Assist,
         };
 
-        static List<Category> Build(List<ChartRow> charts, TargetThresholds t, Dictionary<(string, string), AcChartRow> ac, string acName)
+        static List<Category> Build(List<ChartRow> charts, TargetThresholds t, Dictionary<(string, string), AcChartRow> ac, string acName, List<DeadPlay> dead)
         {
             var list = new List<Category>();
             const string dj = "DJ LEVEL狙い";
@@ -327,6 +338,21 @@ namespace Reflux.ScoreManager
                     .Select(r => new TargetRow(r, null, null, null)).ToList();
                 var label = fc ? $"{name}（CB {t.FullComboCb}・ミス {margin} 以内）" : $"{name}（ミス {margin} 以内）";
                 list.Add(new Category($"lamp{rank}", lamp, label, Kind.Lamp, rows));
+            }
+
+            /* 途中落ち: the play that went furthest on the gauge (an EX HARD play counts for Hard too), reach descending */
+            const string deadGroup = "クリアランプ狙い（途中落ち）";
+            var byChart = charts.ToDictionary(r => (r.SongId, r.Difficulty));
+            foreach (var (name, rank, gauges) in new[] { ("ExHard狙い", 6, new[] { "EX HARD" }), ("Hard狙い", 5, new[] { "HARD", "EX HARD" }) })
+            {
+                var rows = dead
+                    .Where(d => gauges.Contains(d.Gauge) && d.Reach * 100 >= t.DeadReachPercent)
+                    .GroupBy(d => (d.SongId, d.Difficulty))
+                    .Select(g => (chart: byChart.GetValueOrDefault(g.Key), best: g.OrderByDescending(d => d.Reach).ThenByDescending(d => d.Time).First()))
+                    .Where(x => x.chart != null && Rank(x.chart) >= 1 && Rank(x.chart) < rank)
+                    .OrderByDescending(x => x.best.Reach).ThenBy(x => x.chart.Title, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.chart.Difficulty)
+                    .Select(x => new TargetRow(x.chart, null, null, null, x.best)).ToList();
+                list.Add(new Category($"dead{rank}", deadGroup, $"{name}（到達 {t.DeadReachPercent}% 以上）", Kind.Dead, rows));
             }
 
             var acGroup = acName == null ? "クリアランプ狙い（AC再現・AC のスコアが未取り込み）" : $"クリアランプ狙い（AC再現・{acName}）";
@@ -389,7 +415,7 @@ namespace Reflux.ScoreManager
             list.EndUpdate();
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             summary.Text = $"{c.Group} / {c.Name}: {c.Rows.Count} 譜面" +
-                           (c.Kind == Kind.DjLevel ? "（目標まで の少ない順）" : "（ミスカウントの少ない順）") + "。ダブルクリック・Enter でプレー履歴";
+                           (c.Kind switch { Kind.DjLevel => "（目標まで の少ない順）", Kind.Dead => "（到達の高い順。落ちたプレーの中で一番先まで行ったもの）", _ => "（ミスカウントの少ない順）" }) + "。ダブルクリック・Enter でプレー履歴";
         }
 
         ListViewItem ToItem(TargetRow t)
@@ -471,15 +497,17 @@ namespace Reflux.ScoreManager
                 ("クリア狙い: ミスカウント", Box(), t => t.Clear, (t, v) => t.Clear = v),
                 ("Easy狙い: ミスカウント", Box(), t => t.Easy, (t, v) => t.Easy = v),
                 ("Assist狙い: ミスカウント", Box(), t => t.Assist, (t, v) => t.Assist = v),
+                ("ExHard・Hard狙い（途中落ち）: 到達 %", Box(), t => t.DeadReachPercent, (t, v) => t.DeadReachPercent = v),
             };
 
             var table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Padding = new Padding(10) };
             foreach (var f in fields)
             {
-                f.box.Value = Math.Clamp(f.get(current), 0, 9999);
+                if (f.label.Contains("到達")) { f.box.Maximum = 100; }
+                f.box.Value = Math.Clamp(f.get(current), 0, (int)f.box.Maximum);
                 table.Controls.Add(new Label { Text = f.label, AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
                 table.Controls.Add(f.box);
-                table.Controls.Add(new Label { Text = "以内", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+                table.Controls.Add(new Label { Text = f.label.Contains("到達") ? "以上" : "以内", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
             }
 
             var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
