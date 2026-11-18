@@ -168,8 +168,8 @@ namespace Reflux.ScoreManager
     {
         enum Kind { DjLevel, Lamp, AcLamp, Dead }
 
-        /// <summary>One chart in a target list; Gap / Target only for DJ LEVEL targets, Ac only for arcade lamp targets, Dead only for 途中落ち</summary>
-        sealed record TargetRow(ChartRow Chart, int? Gap, string Target, AcChartRow Ac, DeadPlay Dead = null);
+        /// <summary>One chart in a target list; Ac only for arcade lamp targets, Dead only for 途中落ち</summary>
+        sealed record TargetRow(ChartRow Chart, AcChartRow Ac, DeadPlay Dead = null);
 
         sealed record Category(string Key, string Group, string Name, Kind Kind, List<TargetRow> Rows);
 
@@ -195,9 +195,6 @@ namespace Reflux.ScoreManager
             new("DJ LEVEL", 75, HorizontalAlignment.Left, t => t.Chart.DjLevel, t => Array.IndexOf(Names.DjLevels, t.Chart.DjLevel)),
             new("EXスコア", 70, HorizontalAlignment.Right, t => Played(t.Chart) ? t.Chart.ExScore?.ToString() : "", t => t.Chart.ExScore ?? -1),
         };
-
-        static readonly Column TargetColumn =
-            new("目標まで", 80, HorizontalAlignment.Left, t => t.Target ?? "", t => t.Gap ?? int.MaxValue);
 
         static readonly Column[] TailColumns =
         {
@@ -225,12 +222,11 @@ namespace Reflux.ScoreManager
         static Column[] ColumnsOf(Kind kind) => kind switch
         {
             Kind.Dead => HeadColumns.Concat(DeadColumns).Concat(TailColumns).ToArray(),
-            Kind.DjLevel => HeadColumns.Append(TargetColumn).Concat(TailColumns).ToArray(),
-            Kind.AcLamp => HeadColumns.Concat(TailColumns).Concat(AcColumns).ToArray(),
+                        Kind.AcLamp => HeadColumns.Concat(TailColumns).Concat(AcColumns).ToArray(),
             _ => HeadColumns.Concat(TailColumns).ToArray(),
         };
 
-        static readonly Column[] ExportColumns = HeadColumns.Append(TargetColumn).Concat(DeadColumns).Concat(TailColumns).Concat(AcColumns).ToArray();
+        static readonly Column[] ExportColumns = HeadColumns.Concat(DeadColumns).Concat(TailColumns).Concat(AcColumns).ToArray();
 
         readonly string playSide;
         readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
@@ -322,7 +318,7 @@ namespace Reflux.ScoreManager
                     .Select(r => (r, gap: DjLevelBorder.Border(r.Notes, k) - r.ExScore.Value))
                     .Where(x => x.gap > 0 && x.gap <= margin)
                     .OrderBy(x => x.gap).ThenBy(x => x.r.Title, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.r.Difficulty)
-                    .Select(x => new TargetRow(x.r, x.gap, $"{level}-{x.gap}", null))
+                    .Select(x => new TargetRow(x.r, null))
                     .ToList();
                 list.Add(new Category($"dj{level}", dj, $"{level}狙い（{level}-{margin} 以内）", Kind.DjLevel, rows));
             }
@@ -335,7 +331,7 @@ namespace Reflux.ScoreManager
                 bool fc = rank == 7;
                 var rows = ByMiss(charts.Where(r => Rank(r) >= 1 && Rank(r) < rank &&
                         (r.MissCount is int m && m <= margin || fc && r.BestComboBreak is int cb && cb <= t.FullComboCb)))
-                    .Select(r => new TargetRow(r, null, null, null)).ToList();
+                    .Select(r => new TargetRow(r, null)).ToList();
                 var label = fc ? $"{name}（CB {t.FullComboCb}・ミス {margin} 以内）" : $"{name}（ミス {margin} 以内）";
                 list.Add(new Category($"lamp{rank}", lamp, label, Kind.Lamp, rows));
             }
@@ -351,7 +347,7 @@ namespace Reflux.ScoreManager
                     .Select(g => (chart: byChart.GetValueOrDefault(g.Key), best: g.OrderByDescending(d => d.Reach).ThenByDescending(d => d.Time).First()))
                     .Where(x => x.chart != null && Rank(x.chart) >= 1 && Rank(x.chart) < rank)
                     .OrderByDescending(x => x.best.Reach).ThenBy(x => x.chart.Title, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.chart.Difficulty)
-                    .Select(x => new TargetRow(x.chart, null, null, null, x.best)).ToList();
+                    .Select(x => new TargetRow(x.chart, null, x.best)).ToList();
                 list.Add(new Category($"dead{rank}", deadGroup, $"{name}（到達 {t.DeadReachPercent}% 以上）", Kind.Dead, rows));
             }
 
@@ -359,7 +355,7 @@ namespace Reflux.ScoreManager
             foreach (var (name, mark, rank) in LampTargets)
             {
                 var rows = ByMiss(charts.Where(r => Rank(r) >= 1 && Rank(r) < rank && ac.TryGetValue((r.SongId, r.Difficulty), out var a) && a.AcRank >= rank))
-                    .Select(r => new TargetRow(r, null, null, ac[(r.SongId, r.Difficulty)])).ToList();
+                    .Select(r => new TargetRow(r, ac[(r.SongId, r.Difficulty)])).ToList();
                 list.Add(new Category($"ac{rank}", acGroup, $"{name}（AC で {mark} 以上）", Kind.AcLamp, rows));
             }
             return list;
@@ -415,7 +411,7 @@ namespace Reflux.ScoreManager
             list.EndUpdate();
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             summary.Text = $"{c.Group} / {c.Name}: {c.Rows.Count} 譜面" +
-                           (c.Kind switch { Kind.DjLevel => "（目標まで の少ない順）", Kind.Dead => "（到達の高い順。落ちたプレーの中で一番先まで行ったもの）", _ => "（ミスカウントの少ない順）" }) + "。ダブルクリック・Enter でプレー履歴";
+                           (c.Kind switch { Kind.DjLevel => "（DJ LEVEL± の少ない順）", Kind.Dead => "（到達の高い順。落ちたプレーの中で一番先まで行ったもの）", _ => "（ミスカウントの少ない順）" }) + "。ダブルクリック・Enter でプレー履歴";
         }
 
         ListViewItem ToItem(TargetRow t)
