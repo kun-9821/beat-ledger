@@ -223,7 +223,7 @@ namespace Reflux.ScoreManager
                 AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(4, 7, 0, 0),
                 Text = page.Text switch
                 {
-                    "曲スコア一覧" or "ライバル比較" => "SP・DP を1シートずつ、全譜面（フォルダの選択に関係なく）。表の一部だけなら、選択して Ctrl+C / Ctrl+Shift+C",
+                    "曲スコア一覧" or "ライバル比較" => "SP・DP を1シートずつ、「譜面」で選んでいる範囲の全譜面（フォルダの選択に関係なく）。表の一部だけなら、選択して Ctrl+C / Ctrl+Shift+C",
                     "統計" => "SP・DP の4つの表を、今の表示（プレイヤー・分母・縦横・選択中のフォルダ）のまま",
                     "プレー履歴" => "全プレイヤー・全期間のプレー（絞り込みに関係なく）",
                     "自己ベスト更新" => "全プレイヤー・全期間の、ランプ・スコア・ミスの更新すべて（初記録を含む。絞り込みに関係なく）",
@@ -262,7 +262,9 @@ namespace Reflux.ScoreManager
                     book.Sheets.AddRange(dpStats.ExportSheets("DP_"));
                     break;
                 case "ライバル比較":
-                    book.Info.Add(("対象", "全譜面（フォルダの選択に関係なく）"));
+                    book.Info.Add(("対象", "全フォルダ（フォルダの選択・絞り込みに関係なく）"));
+                    book.Info.Add(("SP の譜面", spCompare.ScopeLabel));
+                    book.Info.Add(("DP の譜面", dpCompare.ScopeLabel));
                     book.Sheets.Add(spCompare.ExportSheet("SP"));
                     book.Sheets.Add(dpCompare.ExportSheet("DP"));
                     break;

@@ -56,8 +56,32 @@ namespace Reflux.ScoreManager
 
         string ScopeText => Scopes().First(s => s.key == scope).text;
 
-        /// <summary>Condition of the chart scope on the player's view, null for every chart (compare mode always)</summary>
-        string ScopeCondition => compare ? null : ScoreDatabase.ChartScopeCondition(scope, SelectedRival, playSide);
+        /// <summary>Condition of the chart scope on the player's view (compare mode: on my v_chart), null for every chart</summary>
+        string ScopeCondition => ScoreDatabase.ChartScopeCondition(scope, SelectedRival, playSide);
+
+        /// <summary>Chart scope buttons in the same row as the other options (no third level of tabs)</summary>
+        void AddScopeButtons(FlowLayoutPanel top, ToolTip tip, Padding labelPadding)
+        {
+            top.Controls.Add(new Label { Text = "譜面:", AutoSize = true, Padding = labelPadding });
+            foreach (var (key, text, scopeTip) in Scopes())
+            {
+                var button = new RadioButton
+                {
+                    Text = text, Tag = key, Appearance = Appearance.Button, AutoSize = true, Checked = key == scope,
+                    TextAlign = ContentAlignment.MiddleCenter, Margin = new Padding(0, 2, 0, 2), MinimumSize = new Size(44, 0),
+                };
+                tip.SetToolTip(button, scopeTip);
+                button.CheckedChanged += (_, _) =>
+                {
+                    if (!button.Checked) { return; }
+                    scope = (string)button.Tag;
+                    if (db == null) { return; }
+                    if (compare) { CountSide(); }
+                    RebuildTree();
+                };
+                top.Controls.Add(button);
+            }
+        }
 
         /* Column definition: header, width, value for display, key for sorting */
         record Column(string Header, int Width, HorizontalAlignment Align, Func<ChartRow, string> Text, Func<ChartRow, IComparable> Key);
@@ -262,7 +286,16 @@ namespace Reflux.ScoreManager
             foreach (var r in rows) { r.Rivals = scores.GetValueOrDefault((r.SongId, r.Difficulty)); }
         }
 
-        /// <summary>Win / lose table: every chart of the side, and the selected folder (both regardless of the filter)</summary>
+        /// <summary>Wins / losses of every chart of the side in the chart scope (regardless of the outcome filter)</summary>
+        void CountSide()
+        {
+            var all = db.GetCharts(playSide, ScopeCondition);
+            AttachRivals(all);
+            sideTally = Count(all);
+            FillStandings(null);
+        }
+
+        /// <summary>Win / lose table: every chart of the side, and the selected folder (both in the chart scope, regardless of the filter)</summary>
         void FillStandings(Dictionary<int, (Tally clear, Tally score)> folder)
         {
             standings.BeginUpdate();
@@ -362,22 +395,24 @@ namespace Reflux.ScoreManager
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
             if (compare)
             {
-                top.Controls.Add(new Label
-                {
-                    AutoSize = true, Padding = new Padding(0, 4, 0, 0),
-                    Text = "自分と、この画面（SP/DP）のライバル全員の EX スコア・ランプを並べます。フォルダの件数・抽出は自分のデータで数えます。" +
-                           "ライバルのランプはゲームの保存どおりで、PERFECT は FULLCOMBO（FC）になります。",
-                });
-                var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
-                bar.Controls.Add(new Label { Text = "比べる相手:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
-                bar.Controls.Add(rivalBox);
-                bar.Controls.Add(new Label { Text = "絞り込み:", AutoSize = true, Padding = new Padding(8, 6, 0, 0) });
-                bar.Controls.Add(outcomeBox);
-                bar.Controls.Add(new Label
-                {
-                    AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText,
-                    Text = "フォルダの件数も絞り込みのとおりに数えます。勝敗は、どちらかが NO PLAY（自分の未解禁・非表示を含む）の譜面を数えません。PERFECT は FC と同じ。",
-                });
+                /* Everything in one row (wraps only when the window is narrow), the notes in a tooltip, like AC比較 */
+                var tip = new ToolTip { AutoPopDelay = 30000 };
+                AddScopeButtons(top, tip, new Padding(0, 6, 0, 0));
+                rivalBox.Width = 180;
+                outcomeBox.Width = 170;
+                top.Controls.Add(new Label { Text = "比べる相手:", AutoSize = true, Padding = new Padding(12, 6, 0, 0) });
+                top.Controls.Add(rivalBox);
+                top.Controls.Add(new Label { Text = "絞り込み:", AutoSize = true, Padding = new Padding(8, 6, 0, 0) });
+                top.Controls.Add(outcomeBox);
+                tip.SetToolTip(outcomeBox, "比べる相手との勝ち・負け・引き分けで絞り込みます。フォルダの件数も絞り込みのとおりに数えます");
+                var help = new Label { Text = "ⓘ 表の見かた", AutoSize = true, ForeColor = SystemColors.HotTrack, Padding = new Padding(12, 6, 0, 0), Cursor = Cursors.Help };
+                tip.SetToolTip(help,
+                    "自分と、この画面（SP/DP）のライバル全員の EX スコア・ランプを1譜面1行で並べます。フォルダの件数・抽出・譜面のボタン（最上位・DJP対象）は自分のデータで決めます。\n" +
+                    "ライバルのランプはゲームの保存どおりで、PERFECT は FULLCOMBO（FC）になります。\n" +
+                    "勝敗表は、全体（譜面のボタンの範囲）と選んだフォルダの、全ライバルとのクリア・スコアの勝敗です（絞り込みには関係なく、譜面のボタンには従う）。\n" +
+                    "どちらかが NO PLAY（自分の未解禁・非表示を含む）の譜面は勝敗に数えません。PERFECT は FC と同じに比べます。\n" +
+                    "勝敗表の行をクリックすると、その人が比べる相手になります。");
+                top.Controls.Add(help);
                 outcomeBox.Items.AddRange(Outcomes);
                 outcomeBox.SelectedIndex = 0;
                 outcomeBox.SelectedIndexChanged += (_, _) => { if (db != null) { RebuildTree(); } };
@@ -387,7 +422,6 @@ namespace Reflux.ScoreManager
                     if (db != null && SelectedOutcome.Score != null) { RebuildTree(); }
                 };
                 Controls.Add(standings);
-                Controls.Add(bar);
             }
             else
             {
@@ -397,24 +431,7 @@ namespace Reflux.ScoreManager
                 top.Controls.Add(player);
                 tip.SetToolTip(player, "ライバルを選ぶと、フォルダの件数・ランプ・一覧がライバルの値になります（ライバルはミスカウント・判定の内訳なし）");
 
-                /* Chart scope: buttons in the same row (no third level of tabs) */
-                top.Controls.Add(new Label { Text = "譜面:", AutoSize = true, Padding = new Padding(16, 6, 0, 0) });
-                foreach (var (key, text, scopeTip) in Scopes())
-                {
-                    var button = new RadioButton
-                    {
-                        Text = text, Tag = key, Appearance = Appearance.Button, AutoSize = true, Checked = key == scope,
-                        TextAlign = ContentAlignment.MiddleCenter, Margin = new Padding(0, 2, 0, 2), MinimumSize = new Size(44, 0),
-                    };
-                    tip.SetToolTip(button, scopeTip);
-                    button.CheckedChanged += (_, _) =>
-                    {
-                        if (!button.Checked) { return; }
-                        scope = (string)button.Tag;
-                        if (db != null) { RebuildTree(); }
-                    };
-                    top.Controls.Add(button);
-                }
+                AddScopeButtons(top, tip, new Padding(16, 6, 0, 0));
 
                 top.Controls.Add(new Label { Text = "フォルダランプ:", AutoSize = true, Padding = new Padding(16, 6, 0, 0) });
                 top.Controls.Add(chkDjLevel);
@@ -481,10 +498,7 @@ namespace Reflux.ScoreManager
                     rivalBox.EndUpdate();
                     rivalBox.SelectedItem = rivals.FirstOrDefault(r => r.Index == keep) ?? rivals.FirstOrDefault();
                 }
-                var all = db.GetCharts(playSide, null);
-                AttachRivals(all);
-                sideTally = Count(all);
-                FillStandings(null);
+                CountSide();
             }
             else if (rivalsChanged)
             {
@@ -584,7 +598,7 @@ namespace Reflux.ScoreManager
                 var folderAll = rows;
                 if (filter != null)
                 {
-                    folderAll = db.GetCharts(playSide, folderCondition);
+                    folderAll = db.GetCharts(playSide, And(folderCondition, ScopeCondition));
                     AttachRivals(folderAll);
                 }
                 FillStandings(Count(folderAll));
@@ -598,12 +612,15 @@ namespace Reflux.ScoreManager
             list.EndUpdate();
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.DjName}］" : "";
-            var scopeText = compare || scope == "all" ? "" : $"［{ScopeText}］";
+            var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
             summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : DownloadSummary(rows));
         }
 
         /// <summary>Who is shown (self or the selected rival), for the export information</summary>
         public string PlayerLabel => (player.SelectedItem?.ToString() ?? "") + (compare || scope == "all" ? "" : $"（{ScopeText}）");
+
+        /// <summary>Chart scope shown, for the export information</summary>
+        public string ScopeLabel => ScopeText;
 
         /// <summary>Every chart of this side in the chart scope (whatever folder is selected) with the columns shown, for Excel</summary>
         public ExcelSheet ExportSheet(string name)
