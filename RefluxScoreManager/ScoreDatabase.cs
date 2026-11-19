@@ -814,6 +814,7 @@ LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficul
         ///   in_inf / in_ac       the chart exists on that side;  inf_hidden  INFINITAS chart is LOCKED or NOT DISPLAYED
         ///   song_in_inf / song_in_ac  the song exists on that side (a chart may exist on one side only, e.g. LEGGENDARIA)
         ///   inf_rank / ac_rank   lamp rank 0 (NO PLAY, LOCKED ...) .. 7 (FULL COMBO, PERFECT)
+        ///   is_song_best         the INFINITAS chart the song's DJ POINT comes from (0 for arcade-only charts)
         ///   ac_ver               arcade version: every INFINITAS chart is repeated for each imported version, so always filter by it
         /// </summary>
         void CreateAcView()
@@ -825,7 +826,7 @@ CREATE VIEW v_ac_chart AS
 SELECT c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
     c.title, c.title2, c.artist, c.genre, c.series_no, c.series_name, c.unlock_type, c.label, c.pack_item_id,
     c.unlocked, c.lamp, c.grade, c.ex_score, c.miss_count, c.pgreat, c.great, c.bad, c.poor, c.clear_count, c.play_count,
-    c.clear_mark, c.dj_level, c.dj_point, c.clear_rate,
+    c.clear_mark, c.dj_level, c.dj_point, c.clear_rate, c.is_song_best,
     1 AS in_inf,
     CASE WHEN c.clear_mark IN ('LOCKED', 'NOT DISPLAYED') THEN 1 ELSE 0 END AS inf_hidden,
     CASE WHEN x.ac_title IS NULL THEN 0 ELSE 1 END AS in_ac,
@@ -837,7 +838,7 @@ SELECT c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.b
     x.level AS ac_level, x.ex_score AS ac_ex_score, x.pgreat AS ac_pgreat, x.great AS ac_great,
     x.miss_count AS ac_miss_count, x.lamp AS ac_lamp, x.dj_level AS ac_dj_level,
     i.ac_ver
-FROM v_chart_base c
+FROM v_chart c
 JOIN ac_import i ON i.side = c.play_side
 LEFT JOIN ac_song a ON a.ac_ver = i.ac_ver AND a.side = c.play_side AND a.song_id = c.song_id
 LEFT JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title AND x.difficulty = c.difficulty
@@ -846,7 +847,7 @@ SELECT a.song_id, x.difficulty, a.side, CASE substr(x.difficulty, 3, 1) {types} 
     COALESCE(s.title, a.ac_title), s.title2, COALESCE(s.artist, a.artist), COALESCE(s.genre, a.genre),
     COALESCE(s.series_no, a.series_no, -1), COALESCE(se.name, a.version), s.unlock_type, s.label, s.pack_item_id,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, 0,
     0, 0, 1,
     CASE WHEN s.song_id IS NULL THEN 0 ELSE 1 END, 1,
     NULL, {LampRank("x.lamp")},
@@ -1885,6 +1886,21 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         }
 
         /// <summary>Folder tree counted on v_ac_chart of one arcade version with a preset filter ("AND ..." or "")</summary>
+        /// <summary>
+        /// Chart scope on v_ac_chart ("AND ...", "" for every chart): "top" each song's highest chart on either side
+        /// (an arcade-only LEGGENDARIA too), "djp" the INFINITAS chart the song's DJ POINT comes from, or one difficulty ("SPA")
+        /// </summary>
+        public static string AcChartScopeCondition(string scope)
+        {
+            if (scope == null || scope == "all") { return ""; }
+            if (scope == "djp") { return "AND is_song_best = 1"; }
+            if (scope != "top") { return $"AND difficulty = '{scope}'"; }
+            return "AND difficulty = (SELECT d FROM (" +
+                   "SELECT c2.difficulty AS d FROM chart c2 WHERE c2.song_id = v_ac_chart.song_id AND c2.play_side = v_ac_chart.play_side " +
+                   "UNION SELECT x2.difficulty FROM ac_score x2 WHERE x2.ac_ver = v_ac_chart.ac_ver AND x2.side = v_ac_chart.play_side AND x2.ac_title = v_ac_chart.ac_title) " +
+                   "ORDER BY instr('BNHAL', substr(d, 3, 1)) DESC LIMIT 1)";
+        }
+
         public List<FolderGroupInfo> GetAcFolderTree(string playSide, int acVer, string filter) =>
             GetFolderTree(playSide, "v_ac_chart", $"AND ac_ver = {acVer} {filter}", null);
 

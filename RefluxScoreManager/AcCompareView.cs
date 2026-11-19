@@ -286,6 +286,7 @@ namespace Reflux.ScoreManager
             }
             yield return ("照合", settings.AcNormalizeTitles ? "曲名・別名の完全一致と、機械的な正規化" : "曲名・別名の完全一致のみ");
             yield return ("INF の未解禁・非表示", $"SP: {(sp.IncludeHidden ? "含める" : "除く")} / DP: {(dp.IncludeHidden ? "含める" : "除く")}");
+            yield return ("譜面", $"SP: {sp.ScopeLabel} / DP: {dp.ScopeLabel}");
             yield return ("片方が NO PLAY の譜面", $"SP: {(sp.PlayedOnly ? "除く" : "含める")} / DP: {(dp.PlayedOnly ? "除く" : "含める")}");
             yield return ("INF の AC に対する勝敗 SP", sp.RecordText);
             yield return ("INF の AC に対する勝敗 DP", dp.RecordText);
@@ -317,6 +318,7 @@ namespace Reflux.ScoreManager
 
         public bool IncludeHidden => chkHidden.Checked;
         public bool PlayedOnly => chkPlayed.Checked;
+        public string ScopeLabel => ScopeText;
         /// <summary>The side's wins / losses / draws, for Excel</summary>
         public string RecordText => HasData ? sideRecord : "";
         bool HasData => db != null && acVer != null && imported;
@@ -344,7 +346,24 @@ namespace Reflux.ScoreManager
         /// A chart only on one side stays when it is played on that side
         /// </summary>
         string PlayedCond => chkPlayed.Checked ? $"AND (NOT ({InfCond}) OR inf_rank > 0) AND (NOT ({AcCond}) OR ac_rank > 0)" : "";
-        string Filter => (preset.SelectedItem as Preset ?? Presets[0]).Sql(InfCond, AcCond) + " " + PlayedCond;
+        /// <summary>Chart scope of the buttons: all / top / djp / one difficulty ("SPA")</summary>
+        string scope = "all";
+        string ScopeCond => ScoreDatabase.AcChartScopeCondition(scope);
+        string ScopeText => Scopes().First(s => s.key == scope).text;
+
+        IEnumerable<(string key, string text, string tip)> Scopes()
+        {
+            yield return ("all", "全譜面", "すべての譜面");
+            yield return ("top", "最上位譜面", "曲ごとにいちばん上の譜面だけ（INF・AC のどちらかにある譜面のうち、LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）");
+            yield return ("djp", "DJP対象譜面", "曲ごとに、INF で今いちばん DJ POINT が高い譜面だけ（曲スコア一覧の DJ POINT の * の譜面）。INF でプレーしていない曲は出ません");
+            foreach (var t in "BNHAL")
+            {
+                if (PlaySide == "DP" && t == 'B') { continue; } /* DP has no BEGINNER */
+                yield return ($"{PlaySide}{t}", $"{PlaySide}{t}", $"{Names.ChartTypes[t]} だけ");
+            }
+        }
+
+        string Filter => (preset.SelectedItem as Preset ?? Presets[0]).Sql(InfCond, AcCond) + " " + PlayedCond + " " + ScopeCond;
 
         public AcCompareView(string playSide)
         {
@@ -394,9 +413,31 @@ namespace Reflux.ScoreManager
                        "AC の EX スコアが空欄の譜面は、そのバージョンでプレーしていない譜面（ランプだけが前作から引き継がれている）です。ランプ対照表のセルをダブルクリック（Enter）で譜面一覧。",
             };
 
+            /* Chart scope: buttons like the score list's */
+            var scopeRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
+            scopeRow.Controls.Add(new Label { Text = "譜面:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            var tip = new ToolTip();
+            foreach (var (key, text, scopeTip) in Scopes())
+            {
+                var button = new RadioButton
+                {
+                    Text = text, Tag = key, Appearance = Appearance.Button, AutoSize = true, Checked = key == scope,
+                    TextAlign = ContentAlignment.MiddleCenter, Margin = new Padding(0, 2, 0, 2), MinimumSize = new Size(44, 0),
+                };
+                tip.SetToolTip(button, scopeTip);
+                button.CheckedChanged += (_, _) =>
+                {
+                    if (!button.Checked) { return; }
+                    scope = (string)button.Tag;
+                    Reload();
+                };
+                scopeRow.Controls.Add(button);
+            }
+
             Controls.Add(split);
             Controls.Add(record);
             Controls.Add(sideSummary);
+            Controls.Add(scopeRow);
             Controls.Add(top);
             Controls.Add(note);
         }
@@ -422,10 +463,11 @@ namespace Reflux.ScoreManager
                 RebuildTree();
                 return;
             }
-            var all = db.GetAcCharts(PlaySide, acVer.Value, null, "");
-            sideSummary.Text = $"{PlaySide} 全体（INF と AC {acVerName}）　" + AcCounts.Of(all, chkHidden.Checked).Text;
+            var all = db.GetAcCharts(PlaySide, acVer.Value, null, ScopeCond);
+            var scopeLabel = scope == "all" ? "" : $"［{ScopeText}］";
+            sideSummary.Text = $"{PlaySide} 全体{scopeLabel}（INF と AC {acVerName}）　" + AcCounts.Of(all, chkHidden.Checked).Text;
             sideRecord = AcRecord.Of(all, chkHidden.Checked, chkPlayed.Checked).Text;
-            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体　{sideRecord}";
+            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体{scopeLabel}　{sideRecord}";
             RebuildTree();
         }
 
@@ -495,18 +537,19 @@ namespace Reflux.ScoreManager
             }
             var (condition, title) = selected.Value;
             var shown = db.GetAcCharts(PlaySide, acVer.Value, condition, Filter);
-            var folderAll = db.GetAcCharts(PlaySide, acVer.Value, condition, "");
+            var folderAll = db.GetAcCharts(PlaySide, acVer.Value, condition, ScopeCond);
+            if (scope != "all") { title += $"［{ScopeText}］"; }
             list.SetRows(shown);
             cross.SetRows(shown);
             var name = (preset.SelectedItem as Preset)?.Name ?? "";
             folderSummary.Text = $"{title}　{AcCounts.Of(folderAll, chkHidden.Checked).Text}　｜　表示（{name}）: {shown.Count:N0} 譜面";
-            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体　{sideRecord}　｜　{title}　{AcRecord.Of(folderAll, chkHidden.Checked, chkPlayed.Checked).Text}";
+            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体{(scope == "all" ? "" : $"［{ScopeText}］")}　{sideRecord}　｜　{title}　{AcRecord.Of(folderAll, chkHidden.Checked, chkPlayed.Checked).Text}";
         }
 
         /// <summary>Every chart of the side (whatever folder or filter is selected), for Excel</summary>
         public ExcelSheet ExportList(string name) => list.ExportSheet(name, AllRows());
 
-        List<AcChartRow> AllRows() => HasData ? db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond) + " " + PlayedCond) : new List<AcChartRow>();
+        List<AcChartRow> AllRows() => HasData ? db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond) + " " + PlayedCond + " " + ScopeCond) : new List<AcChartRow>();
 
         public ExcelSheet ExportCross(string name)
         {

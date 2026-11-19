@@ -23,7 +23,7 @@
     { name: 'AC だけにある譜面', f: function (r, inf) { return r.inAc && !inf; } }
   ];
 
-  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, played: true, sel: '', open: {}, sort: -1, desc: false };
+  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, played: true, scope: 'all', sel: '', open: {}, sort: -1, desc: false };
   var cache = {};
 
   function version(no) { return A.versions.filter(function (v) { return v.no === no; })[0]; }
@@ -50,7 +50,7 @@
       var hidden = !RSM.unlocked(c);
       var r = {
         i: c.i, k: null, title: c.title, typeIdx: c.typeIdx, type: c.type, seriesNo: c.seriesNo, seriesName: c.seriesName, songKey: c.songId,
-        inInf: true, infHidden: hidden, level: c.level, cm: c.cm, dl: c.dl, ex: c.ex, miss: c.miss, infRank: hidden ? 0 : MARK_RANK[c.cm] || 0,
+        best: c.best, inInf: true, infHidden: hidden, level: c.level, cm: c.cm, dl: c.dl, ex: c.ex, miss: c.miss, infRank: hidden ? 0 : MARK_RANK[c.cm] || 0,
         inAc: false, acRank: null, acTitle: null, match: null
       };
       var a = acByChart[c.i];
@@ -64,14 +64,17 @@
       var r = {
         i: null, k: k, title: title, typeIdx: typeIdx, type: RSM.chartTypes[typeIdx], seriesNo: a[7],
         seriesName: song ? song.seriesName : series[a[7]] || RSM.seriesName(a[7]), songKey: a[0] != null ? a[0] : 'ac:' + a[8],
-        inInf: false, infHidden: false, level: null, cm: null, dl: null, ex: null, miss: null, infRank: 0,
+        best: false, inInf: false, infHidden: false, level: null, cm: null, dl: null, ex: null, miss: null, infRank: 0,
         acTitle: song ? at(a, 8) : null, match: A.matches[at(a, 9) || 0]
       };
       ac(r, a, 2);
       rows.push(r);
       return r;
     });
-    return (cache[key] = { rows: rows, byChart: byChart, only: only, folders: D.folders || {} });
+    /* Each song's highest chart type on either side (an arcade-only LEGGENDARIA too) */
+    var topType = {};
+    rows.forEach(function (r) { if (topType[r.songKey] == null || r.typeIdx > topType[r.songKey]) { topType[r.songKey] = r.typeIdx; } });
+    return (cache[key] = { rows: rows, byChart: byChart, only: only, folders: D.folders || {}, topType: topType });
   }
 
   /* The rows of a folder key (g<id>: every chart of the side, f<id>: the folder) */
@@ -100,6 +103,27 @@
     var bs = Object.keys(infSongs).filter(function (k) { return acSongs[k]; }).length;
     return 'INF 全 ' + RSM.n0(Object.keys(infSongs).length) + '曲 ' + RSM.n0(ic) + '譜面　AC 全 ' + RSM.n0(Object.keys(acSongs).length) + '曲 ' + RSM.n0(ac)
       + '譜面　共通 ' + RSM.n0(bs) + '曲 ' + RSM.n0(bc) + '譜面';
+  }
+
+  /* Chart scopes like the score list's: key, caption, tooltip */
+  function scopes(side) {
+    var list = [['all', '全譜面', 'すべての譜面'],
+      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（INF・AC のどちらかにある譜面のうち、LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）'],
+      ['djp', 'DJP対象譜面', '曲ごとに、INF で今いちばん DJ POINT が高い譜面だけ。INF でプレーしていない曲は出ません']];
+    'BNHAL'.split('').forEach(function (t, i) {
+      if (side === 'DP' && t === 'B') { return; } /* DP has no BEGINNER */
+      list.push([String(i), side + t, RSM.chartTypes[i] + ' だけ']);
+    });
+    return list;
+  }
+  function inScope(data, r) {
+    var s = state.scope;
+    return s === 'all' ? true : s === 'top' ? r.typeIdx === data.topType[r.songKey] : s === 'djp' ? !!r.best : r.typeIdx === Number(s);
+  }
+  function scopeLabel() {
+    if (state.scope === 'all') { return ''; }
+    var s = scopes(state.side).filter(function (x) { return x[0] === state.scope; })[0];
+    return s ? '［' + s[1] + '］' : '';
   }
 
   /* "片方が NO PLAY の譜面を除く": a chart on a side must be played there (INF LOCKED / NOT DISPLAYED = NO PLAY) */
@@ -244,7 +268,11 @@
   }
 
   function render() {
-    RSM.seg($('ac-side'), state.side, function (v) { state.side = v; render(); });
+    RSM.seg($('ac-side'), state.side, function (v) { state.side = v; if (v === 'DP' && state.scope === '0') { state.scope = 'all'; } render(); });
+    $('ac-scope').innerHTML = scopes(state.side).map(function (s) {
+      return '<button type="button" data-v="' + s[0] + '" title="' + s[2] + '">' + s[1] + '</button>';
+    }).join('');
+    RSM.seg($('ac-scope'), state.scope, function (v) { state.scope = v; render(); });
     RSM.seg($('ac-view'), state.view, function (v) { state.view = v; render(); });
     var v = version(state.ver);
     RSM.setHash(['ac', state.ver, state.side, state.view, state.sel]);
@@ -258,12 +286,14 @@
     if (!file) { showEmpty(v.name + ' の ' + state.side + ' の CSV は取り込まれていません。'); return; }
     if (!window.RSM_AC_DATA[v.no]) { showEmpty('読み込み中…'); load(v, render); return; }
     var data = rowsOf(v.no, state.side), preset = PRESETS[state.preset];
-    var pass = function (r) { return preset.f(r, onInf(r)) && played(r); };
-    $('ac-side-summary').textContent = state.side + ' 全体（INF と AC ' + v.name + '）　' + counts(data.rows);
+    var scoped = function (r) { return inScope(data, r); };
+    var pass = function (r) { return scoped(r) && preset.f(r, onInf(r)) && played(r); };
+    var sideRows = data.rows.filter(scoped), sl = scopeLabel();
+    $('ac-side-summary').textContent = state.side + ' 全体' + sl + '（INF と AC ' + v.name + '）　' + counts(sideRows);
     RSM.folderTree($('ac-tree'), state.side, state, function (k) { state.sel = k; render(); }, function (f) {
       return folderRows(data, 'f' + f.id).filter(pass).length;
     });
-    var all = state.sel ? folderRows(data, state.sel) : [];
+    var all = state.sel ? folderRows(data, state.sel).filter(scoped) : [];
     var text = $('ac-search').value.trim().toLowerCase();
     var rows = all.filter(pass).filter(function (r) {
       return !text || r.title.toLowerCase().indexOf(text) >= 0 || (r.acTitle || '').toLowerCase().indexOf(text) >= 0;
@@ -279,10 +309,10 @@
     }
     $('ac-empty').hidden = rows.length > 0 || !list;
     $('ac-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
-    $('ac-record').textContent = 'INF の AC に対する勝敗　' + state.side + ' 全体　' + record(data.rows)
-      + (state.sel ? '　｜　' + RSM.folderLabel(state.sel) + '　' + record(all) : '');
+    $('ac-record').textContent = 'INF の AC に対する勝敗　' + state.side + ' 全体' + sl + '　' + record(sideRows)
+      + (state.sel ? '　｜　' + RSM.folderLabel(state.sel) + sl + '　' + record(all) : '');
     $('ac-summary').textContent = state.sel
-      ? RSM.folderLabel(state.sel) + '　' + counts(all) + '　｜　表示（' + preset.name + (text ? '・「' + text + '」' : '') + '）: ' + RSM.n0(rows.length) + ' 譜面'
+      ? RSM.folderLabel(state.sel) + sl + '　' + counts(all) + '　｜　表示（' + preset.name + (text ? '・「' + text + '」' : '') + '）: ' + RSM.n0(rows.length) + ' 譜面'
       : '';
   }
 
