@@ -10,9 +10,10 @@ namespace Reflux.ScoreManager
         readonly AcCompareView sp = new("SP") { Dock = DockStyle.Fill };
         readonly AcCompareView dp = new("DP") { Dock = DockStyle.Fill };
         readonly Label importInfo = new() { AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = SystemColors.GrayText };
-        readonly CheckBox chkNormalize = new() { Text = "タイトルを機械的に正規化しても照合する", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
+        readonly CheckBox chkNormalize = new() { Text = "曲名を正規化しても照合", AutoSize = true, Padding = new Padding(8, 4, 0, 0) };
+        readonly ToolTip infoTip = new() { AutoPopDelay = 30000 };
         readonly ComboBox versionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-        readonly Button btnDelete = new() { Text = "このバージョンを削除...", AutoSize = true };
+        readonly Button btnDelete = new() { Text = "削除...", AutoSize = true };
         ScoreDatabase db;
         List<AcImportInfo> imports = new();
         bool filling;
@@ -32,9 +33,11 @@ namespace Reflux.ScoreManager
         public AcCompareTab(ClientSettings settings)
         {
             this.settings = settings;
-            var btnImport = new Button { Text = "ACのスコアCSVを取り込む...", AutoSize = true };
-            var btnFolder = new Button { Text = "フォルダからまとめて取り込む...", AutoSize = true };
+            var btnImport = new Button { Text = "CSVを取り込む...", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
+            var btnFolder = new Button { Text = "フォルダから取り込む...", AutoSize = true };
             var btnMatch = new Button { Text = "曲の照合を確認...", AutoSize = true };
+            infoTip.SetToolTip(btnImport, "KONAMI のサイトからダウンロードした AC のスコア CSV（SP・DP）を取り込みます");
+            infoTip.SetToolTip(btnDelete, "選んでいる AC のバージョンの取り込みを削除します");
             btnImport.Click += (_, _) => Import();
             btnFolder.Click += (_, _) => ImportFolder();
             btnMatch.Click += (_, _) => ShowMatches();
@@ -60,12 +63,12 @@ namespace Reflux.ScoreManager
                 "OFF（初期値）: INF の曲名か music-alias.tsv の別名と完全に一致したものだけを同じ曲とみなします。\n" +
                 "ON: 全角英数字・波ダッシュ・ダッシュ・三点リーダなどをそろえてからも比べます（照合の確認画面で「機械的な正規化」と表示）。");
 
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 2, 2, 0), WrapContents = false };
-            bar.Controls.AddRange(new Control[] { btnImport, btnFolder, btnMatch, chkNormalize });
-            var bar2 = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 0, 2, 0), WrapContents = false };
-            bar2.Controls.AddRange(new Control[]
+            /* One row (wraps only when the window is narrow): the version, then the import operations */
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 2, 2, 0), WrapContents = true };
+            bar.Controls.AddRange(new Control[]
             {
-                new Label { Text = "比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, btnDelete, importInfo,
+                new Label { Text = "比べる AC:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, btnDelete,
+                btnImport, btnFolder, btnMatch, chkNormalize, importInfo,
             });
 
             var sideTabs = new TabControl { Dock = DockStyle.Fill };
@@ -77,7 +80,6 @@ namespace Reflux.ScoreManager
             sideTabs.TabPages.Add(dpPage);
 
             Controls.Add(sideTabs);
-            Controls.Add(bar2);
             Controls.Add(bar);
         }
 
@@ -113,15 +115,27 @@ namespace Reflux.ScoreManager
             ShowVersion();
         }
 
+        static string DateOnly(string played) => string.IsNullOrEmpty(played) ? "-" : played.Length >= 10 ? played[..10] : played;
+
         void ShowVersion()
         {
             var ver = SelectedVersion;
             btnDelete.Enabled = ver != null;
             var files = imports.Where(i => i.VersionNo == ver).ToList();
+            /* Short on the row (the date of the last play), the rest in the tooltip */
             importInfo.Text = ver == null
-                ? "AC のスコア CSV はまだ取り込まれていません（KONAMI のサイトの「スコアデータのダウンロード」の SP・DP の CSV）"
-                : string.Join("　", files.Select(i => $"{i.Side}: {i.Songs:N0}曲・最終プレー {i.NewestPlay ?? "-"}・取り込み {i.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm}"));
-            if (aliasWarnings > 0) { importInfo.Text += $"　別名ファイルの警告 {aliasWarnings} 件（曲の照合を確認...）"; }
+                ? "AC のスコア CSV はまだ取り込まれていません"
+                : string.Join("　", files.Select(i => $"{i.Side} 最終プレー {DateOnly(i.NewestPlay)}"));
+            var detail = ver == null
+                ? "KONAMI のサイトの「スコアデータのダウンロード」の SP・DP の CSV を取り込んでください"
+                : string.Join("\n", files.Select(i => $"{i.Side}: {i.Songs:N0}曲・最終プレー {i.NewestPlay ?? "-"}・取り込み {i.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm}（{i.FileName}）"));
+            if (aliasWarnings > 0)
+            {
+                importInfo.Text += $"　別名ファイルの警告 {aliasWarnings} 件";
+                detail += $"\n別名ファイルの警告 {aliasWarnings} 件（曲の照合を確認...）";
+            }
+            infoTip.SetToolTip(importInfo, detail);
+            infoTip.SetToolTip(versionBox, detail);
             foreach (var v in new[] { sp, dp })
             {
                 v.SetVersion(db, ver, ver == null ? null : VersionName(ver.Value), files.Any(i => i.Side == v.PlaySide));
@@ -304,11 +318,11 @@ namespace Reflux.ScoreManager
         readonly AcChartList list = new() { Dock = DockStyle.Fill };
         readonly AcCrossTable cross = new() { Dock = DockStyle.Fill };
         readonly ComboBox preset = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-        readonly CheckBox chkHidden = new() { Text = "INF の未解禁・非表示（LOCKED・NOT DISPLAYED）の譜面も INF にあるものとして数える", AutoSize = true, Padding = new Padding(8, 4, 0, 0) };
+        readonly CheckBox chkHidden = new() { Text = "INF の未解禁・非表示も数える", AutoSize = true, Padding = new Padding(8, 4, 0, 0) };
         readonly CheckBox chkPlayed = new() { Text = "片方が NO PLAY の譜面を除く", AutoSize = true, Checked = true, Padding = new Padding(8, 4, 0, 0) };
-        readonly Label sideSummary = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
-        readonly Label record = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
-        readonly Label folderSummary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
+        /* The side's counts and wins / losses / draws in one line (wraps only when the window is narrow) */
+        readonly WrapLabel sideSummary = new() { Dock = DockStyle.Top, Padding = new Padding(4, 3, 0, 3) };
+        readonly WrapLabel folderSummary = new() { Dock = DockStyle.Bottom, Padding = new Padding(4, 3, 0, 3) };
         ScoreDatabase db;
         bool firstLoad = true;
         /// <summary>Arcade version shown, null when none; the side may have no file of that version (imported)</summary>
@@ -399,24 +413,10 @@ namespace Reflux.ScoreManager
             split.Panel2.Controls.Add(right);
             HandleCreated += (_, _) => split.SplitterDistance = 230;
 
-            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
-            top.Controls.Add(new Label { Text = "絞り込み:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
-            top.Controls.Add(preset);
-            top.Controls.Add(chkPlayed);
-            top.Controls.Add(chkHidden);
-
-            var note = new Label
-            {
-                Dock = DockStyle.Bottom, Height = 36, ForeColor = SystemColors.GrayText, Padding = new Padding(4, 2, 4, 2),
-                Text = "フォルダの件数は絞り込みのとおりに数えます（Lv・シリーズは INF の値。AC だけの譜面は AC の値）。クリアマークのフォルダは INF のクリアマークです。" +
-                       "INF の PERFECT は FULLCOMBO と同じに比べます（AC の CSV に PERFECT は無い）。\n" +
-                       "AC の EX スコアが空欄の譜面は、そのバージョンでプレーしていない譜面（ランプだけが前作から引き継がれている）です。ランプ対照表のセルをダブルクリック（Enter）で譜面一覧。",
-            };
-
-            /* Chart scope: buttons like the score list's */
-            var scopeRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
-            scopeRow.Controls.Add(new Label { Text = "譜面:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
-            var tip = new ToolTip();
+            /* Options in one row (wraps only when the window is narrow): chart scope buttons like the score list's, the preset, the checks */
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = true };
+            top.Controls.Add(new Label { Text = "譜面:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            var tip = new ToolTip { AutoPopDelay = 30000 };
             foreach (var (key, text, scopeTip) in Scopes())
             {
                 var button = new RadioButton
@@ -431,15 +431,27 @@ namespace Reflux.ScoreManager
                     scope = (string)button.Tag;
                     Reload();
                 };
-                scopeRow.Controls.Add(button);
+                top.Controls.Add(button);
             }
+            preset.Width = 240;
+            top.Controls.Add(new Label { Text = "絞り込み:", AutoSize = true, Padding = new Padding(12, 6, 0, 0) });
+            top.Controls.Add(preset);
+            top.Controls.Add(chkPlayed);
+            top.Controls.Add(chkHidden);
+            tip.SetToolTip(chkPlayed, "INF・AC の両方でプレーした譜面だけを比べます（INF の未解禁・非表示も NO PLAY 扱い）。\n片方にしか無い譜面は、ある側でプレーしていれば残します");
+            tip.SetToolTip(chkHidden, "INF の未解禁・非表示（LOCKED・NOT DISPLAYED）の譜面も INF にあるものとして数えます");
+            var help = new Label { Text = "ⓘ 表の見かた", AutoSize = true, ForeColor = SystemColors.HotTrack, Padding = new Padding(12, 6, 0, 0), Cursor = Cursors.Help };
+            tip.SetToolTip(help,
+                "フォルダの件数は絞り込みのとおりに数えます（Lv・シリーズは INF の値。AC だけの譜面は AC の値）。クリアマークのフォルダは INF のクリアマークです。\n" +
+                "INF の PERFECT は FULLCOMBO と同じに比べます（AC の CSV に PERFECT は無い）。\n" +
+                "AC の EX スコアが空欄の譜面は、そのバージョンでプレーしていない譜面（ランプだけが前作から引き継がれている）です。\n" +
+                "INF の勝敗は、INF から見た AC に対する勝・敗・分で、INF・AC の両方にある譜面だけを数えます（絞り込みには関係なく、譜面のボタンには従う）。\n" +
+                "ランプ対照表のセルをダブルクリック（Enter）で譜面一覧。");
+            top.Controls.Add(help);
 
             Controls.Add(split);
-            Controls.Add(record);
             Controls.Add(sideSummary);
-            Controls.Add(scopeRow);
             Controls.Add(top);
-            Controls.Add(note);
         }
 
         /// <summary>Show one arcade version (null: none imported); <paramref name="hasFile"/> = this side has a file of that version</summary>
@@ -459,15 +471,13 @@ namespace Reflux.ScoreManager
                 sideSummary.Text = acVer == null
                     ? "AC のスコア CSV を取り込むと、ここに INF と AC の比較が出ます"
                     : $"{acVerName} の {PlaySide} の CSV は取り込まれていません";
-                record.Text = "";
                 RebuildTree();
                 return;
             }
             var all = db.GetAcCharts(PlaySide, acVer.Value, null, ScopeCond);
             var scopeLabel = scope == "all" ? "" : $"［{ScopeText}］";
-            sideSummary.Text = $"{PlaySide} 全体{scopeLabel}（INF と AC {acVerName}）　" + AcCounts.Of(all, chkHidden.Checked).Text;
             sideRecord = AcRecord.Of(all, chkHidden.Checked, chkPlayed.Checked).Text;
-            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体{scopeLabel}　{sideRecord}";
+            sideSummary.Text = $"{PlaySide} 全体{scopeLabel}（AC {acVerName}）　" + AcCounts.Of(all, chkHidden.Checked).Text + $"　｜　INF の勝敗　{sideRecord}";
             RebuildTree();
         }
 
@@ -542,8 +552,8 @@ namespace Reflux.ScoreManager
             list.SetRows(shown);
             cross.SetRows(shown);
             var name = (preset.SelectedItem as Preset)?.Name ?? "";
-            folderSummary.Text = $"{title}　{AcCounts.Of(folderAll, chkHidden.Checked).Text}　｜　表示（{name}）: {shown.Count:N0} 譜面";
-            record.Text = $"INF の AC に対する勝敗　{PlaySide} 全体{(scope == "all" ? "" : $"［{ScopeText}］")}　{sideRecord}　｜　{title}　{AcRecord.Of(folderAll, chkHidden.Checked, chkPlayed.Checked).Text}";
+            folderSummary.Text = $"{title}　{AcCounts.Of(folderAll, chkHidden.Checked).Text}　｜　INF の勝敗　{AcRecord.Of(folderAll, chkHidden.Checked, chkPlayed.Checked).Text}" +
+                                 $"　｜　表示（{name}）: {shown.Count:N0} 譜面";
         }
 
         /// <summary>Every chart of the side (whatever folder or filter is selected), for Excel</summary>
@@ -884,5 +894,32 @@ namespace Reflux.ScoreManager
             var data = rl.Append(Total).Select(r => new[] { r }.Concat(cl.Append(Total).Select(c => Count(cells, r, c).ToString("N0"))).ToArray());
             return new ExcelSheet(name, headers, headers.Select((_, i) => i > 0), data) { Caption = "縦: INF のクリアマーク、横: AC のクリアマーク（全譜面）" };
         }
+    }
+
+    /// <summary>Label docked top / bottom that is one line high, and grows only when its text wraps (a narrow window)</summary>
+    public sealed class WrapLabel : Label
+    {
+        public WrapLabel()
+        {
+            AutoSize = false;
+            TextAlign = ContentAlignment.MiddleLeft;
+            Fit();
+        }
+
+        void Fit()
+        {
+            int width = ClientSize.Width - Padding.Horizontal;
+            var text = string.IsNullOrEmpty(Text) ? "あ" : Text;
+            var size = width <= 0
+                ? TextRenderer.MeasureText("あ", Font)
+                : TextRenderer.MeasureText(text, Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak);
+            int h = size.Height + Padding.Vertical;
+            if (Height != h) { Height = h; }
+        }
+
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Fit(); }
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Fit(); }
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Fit(); }
+        protected override void OnPaddingChanged(EventArgs e) { base.OnPaddingChanged(e); Fit(); }
     }
 }
