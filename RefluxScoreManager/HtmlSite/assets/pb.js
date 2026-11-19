@@ -341,10 +341,32 @@
     if (!r) { return; }
     $('lbImg').src = r.img;
     $('lbImg').alt = r.ti + ' [' + r.dfs + ']';
-    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　' + r.ti + ' [' + r.dfs + ']　' + withBest(r.lt, r.lb) + '　EX ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
+    $('lbTitle').textContent = r.ti + ' [' + r.dfs + ']';
+    $('lbSummary').innerHTML = summaryHtml(r);
+    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　EX ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
     $('lbPrev').disabled = lb.pos === 0;
     $('lbNext').disabled = lb.pos >= lb.list.length - 1;
+    /* The row behind follows the image shown (highlighted, and the address is the link to it) */
+    pick(r.key);
   }
+  /* What the play updated, in short: CLEAR → HARD CLEAR , AA → AAA (the lamp in its color); a first record: what it set */
+  function summaryHtml(r) {
+    var lamp = '<span class="lb-lamp" style="background: var(--lamp-' + esc(r.nl) + ', #ddd)">' + esc(lampName(r.nl)) + '</span>';
+    var parts = [];
+    if (r.f) {
+      if (r.nl != null) { parts.push(lamp); }
+      if (r.ng) { parts.push(esc(r.ng)); }
+      if (r.ex != null) { parts.push('EX ' + r.ex); }
+      return '初記録　' + join(parts);
+    }
+    if (r.lf) { parts.push(esc(lampName(r.pl)) + ' → ' + lamp); }
+    if (r.gf) { parts.push(esc(r.pg) + ' → ' + esc(r.ng)); }
+    if (r.ef) { parts.push('EX ' + N(r.pex) + ' → ' + r.ex + '（+' + (r.ex - (r.pex || 0)) + '）'); }
+    if (r.mf) { parts.push('ミス ' + (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms)); }
+    return join(parts);
+  }
+  /* Each part on one line (a phone wraps between them) */
+  function join(parts) { return parts.map(function (p) { return '<span class="lb-part">' + p + '</span>'; }).join(' , '); }
   function move(d) {
     var p = lb.pos + d;
     if (p >= 0 && p < lb.list.length) { lb.pos = p; showImage(); }
@@ -434,6 +456,8 @@
           if (sc) { sc.scrollTop -= $('pb-list').tHead.offsetHeight; }
         }
       }
+      /* A link to one update opens its result screen image at once (the row stays highlighted behind it) */
+      if (r && r.img && shown.indexOf(r) >= 0) { openImage(r.i); }
     }
   };
 })();

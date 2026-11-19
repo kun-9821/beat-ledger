@@ -223,8 +223,14 @@ table.stats td.x-inf:hover, table.stats td.x-ac:hover, table.stats td.x-same:hov
   position: fixed; inset: 0; background: rgba(0, 0, 0, .88); display: flex; flex-direction: column; z-index: 20;
 }
 .lightbox[hidden] { display: none; }
-.lb-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; color: #fff; }
-.lb-caption { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-bar { display: flex; align-items: flex-start; gap: 6px; padding: 8px 12px; color: #fff; }
+/* Song [chart], the update in short and the date: wraps on a phone */
+.lb-text { flex: 1; min-width: 0; }
+.lb-title { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.lb-summary { margin-top: 2px; font-size: 15px; overflow-wrap: anywhere; }
+.lb-summary .lb-part { white-space: nowrap; }
+.lb-summary .lb-lamp { display: inline-block; padding: 0 6px; border-radius: 3px; color: #111; font-weight: 700; }
+.lb-caption { margin-top: 2px; font-size: 12px; color: #bbb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-bar button, .dlg-bar button {
   background: #333; color: #fff; border: 1px solid #555; border-radius: 3px; font: inherit; padding: 4px 10px; cursor: pointer;
 }
