@@ -8,7 +8,7 @@ namespace Reflux.ScoreManager
     /// </summary>
     public sealed class ApiClient : IDisposable
     {
-        static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+        internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
         readonly HttpClient http;
 
         public ApiClient(string host, int port, string apiKey)
@@ -37,10 +37,21 @@ namespace Reflux.ScoreManager
             Get<List<PlayDto>>("api/plays?limit=100000" + (since.HasValue ? "&since=" + Uri.EscapeDataString(since.Value.ToString("o")) : ""), ct);
         public Task<MastersResponse> GetMastersAsync(CancellationToken ct = default) => Get<MastersResponse>("api/masters", ct);
         public Task<List<ClearRateDto>> GetClearRatesAsync(CancellationToken ct = default) => Get<List<ClearRateDto>>("api/clearrates", ct);
-        public Task<List<DownloadDto>> GetDownloadsAsync(CancellationToken ct = default) => Get<List<DownloadDto>>("api/downloads", ct);
-        /// <summary>Charts the core kept from plays, with their counts (no events)</summary>
-        public Task<List<ChartDataDto>> GetChartDataAsync(CancellationToken ct = default) => Get<List<ChartDataDto>>("api/chartdata", ct);
 
+        /// <summary>Any GET ("api/..."), for the plugins: the body as text / bytes, HttpRequestException for an error status</summary>
+        public async Task<string> GetStringAsync(string path, CancellationToken ct = default)
+        {
+            using var res = await http.GetAsync(path, ct);
+            res.EnsureSuccessStatusCode();
+            return await res.Content.ReadAsStringAsync(ct);
+        }
+
+        public async Task<byte[]> GetBytesAsync(string path, CancellationToken ct = default)
+        {
+            using var res = await http.GetAsync(path, ct);
+            res.EnsureSuccessStatusCode();
+            return await res.Content.ReadAsByteArrayAsync(ct);
+        }
 
         public Task<CoreSettingsResponse> GetSettingsAsync(CancellationToken ct = default) => Get<CoreSettingsResponse>("api/settings", ct);
 

@@ -142,9 +142,12 @@ namespace Reflux.ScoreManager
                 db.SetSynced("clearRates", DateTime.UtcNow);
             }
             var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
-            try { db.SaveChartNotes(await api.GetChartDataAsync()); }
-            catch (HttpRequestException) { /* Core without chart data (before 2026-11-15) */ }
             db.SetSynced("plays", DateTime.UtcNow);
+            Plugins.PluginHost.Database = db;
+            Plugins.PluginHost.Client = () => api;
+            Plugins.PluginHost.Status = Log;
+            await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = true, PlaysAdded = added > 0 });
+            Plugins.PluginHost.Client = () => null;
             got.Add($"新しいプレー {added}");
             try
             {

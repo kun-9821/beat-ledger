@@ -124,7 +124,7 @@ namespace Reflux.ScoreManager
         {
             var keep = (masters.SelectedItem as Item)?.Master.Key;
             var all = new List<MasterDto>();
-            if (db != null) { all.AddRange(db.GetLocalMasters()); }
+            if (db != null) { all.AddRange(db.GetLocalMasters()); all.AddRange(Plugins.PluginHost.Masters(db)); }
             all.AddRange(coreMasters);
             masters.BeginUpdate();
             masters.Items.Clear();
@@ -139,7 +139,7 @@ namespace Reflux.ScoreManager
         {
             if (coreMasters.Count == 0) { await LoadFromCore(); }
             var all = new List<MasterDto>();
-            if (db != null) { all.AddRange(db.GetLocalMasters()); }
+            if (db != null) { all.AddRange(db.GetLocalMasters()); all.AddRange(Plugins.PluginHost.Masters(db)); }
             all.AddRange(coreMasters);
             return all.Select(m => new ExcelSheet(m.Name, m.Columns.Select(c => c.Header), m.Columns.Select(c => c.Numeric),
                 (m.LocalRows ?? m.Rows.Select(r => m.Columns.Select(c => (object)(r.TryGetValue(c.Key, out var v) ? CellText(v) : "")).ToArray()).ToList())

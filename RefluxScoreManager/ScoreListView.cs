@@ -100,27 +100,14 @@ namespace Reflux.ScoreManager
         };
 
         /* Not play data: at the right end of every view */
-        static readonly Column[] InfoColumns =
+        static readonly Column[] InfoColumns = new[]
         {
             C("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
             C("追加日", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
-            /* The game PC's downloaded song data (local to that PC, not in the HTML export) */
-            C("曲DL", 45, HorizontalAlignment.Center, r => r.Downloaded ? "済" : "", r => r.Downloaded ? 1 : 0),
-            C("容量(MB)", 70, HorizontalAlignment.Right, r => r.DlTotal is long b ? (b / 1048576.0).ToString("F1") : "", r => r.DlTotal ?? -1),
-            /* The core has kept the chart's data (notes per lane: マスター → 譜面) */
-            C("譜面保存", 60, HorizontalAlignment.Center, r => r.ChartSaved ? "済" : "", r => r.ChartSaved ? 1 : 0),
-        };
+        }.Concat(Plugins.PluginHost.ScoreColumns.Select(p => C(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")))).ToArray();
 
-        static string Gb(long bytes) => (bytes / 1073741824.0).ToString("N1") + " GB";
-
-        /// <summary>Downloaded songs of the rows and their sizes by kind (each song once)</summary>
-        static string DownloadSummary(List<ChartRow> rows)
-        {
-            var songs = rows.GroupBy(r => r.SongId).Select(g => g.First()).ToList();
-            if (songs.Count == 0) { return ""; }
-            var dl = songs.Where(r => r.Downloaded).ToList();
-            return $"　DL済み {dl.Count}/{songs.Count} 曲（音 {Gb(dl.Sum(r => r.DlSound ?? 0))}・動画 {Gb(dl.Sum(r => r.DlMovie ?? 0))}・画像 {Gb(dl.Sum(r => r.DlGraphic ?? 0))}）";
-        }
+        /// <summary>Plugin columns not shown in the DOUBLE BATTLE lists</summary>
+        static readonly HashSet<string> NotForDoubleBattle = Plugins.PluginHost.ScoreColumns.Where(p => !p.DoubleBattle).Select(p => p.Header).ToHashSet();
 
         static readonly Column[] SelfColumns = ChartColumns.Concat(new[]
         {
@@ -138,9 +125,9 @@ namespace Reflux.ScoreManager
             C("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),
         }).Concat(InfoColumns).ToArray();
 
-        /* DOUBLE BATTLE: no clear rate, downloads (the SP chart's), DJ POINT */
+        /* DOUBLE BATTLE: no clear rate, DJ POINT, nor the plugin columns about the SP chart */
         static readonly Column[] DbColumns = SelfColumns
-            .Where(c => c.Header is not ("クリアレート" or "曲DL" or "容量(MB)" or "DJ POINT" or "曲DJP")).ToArray();
+            .Where(c => c.Header is not ("クリアレート" or "DJ POINT" or "曲DJP") && !NotForDoubleBattle.Contains(c.Header)).ToArray();
 
         Column[] OwnColumns => DoubleBattle.IsDb(playSide) ? DbColumns : SelfColumns;
 
@@ -613,7 +600,7 @@ namespace Reflux.ScoreManager
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.DjName}］" : "";
             var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
-            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : DownloadSummary(rows));
+            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
         }
 
         /// <summary>Who is shown (self or the selected rival), for the export information</summary>

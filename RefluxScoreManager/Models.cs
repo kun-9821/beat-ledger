@@ -23,8 +23,10 @@ namespace Reflux.ScoreManager
         public int ScoresRevision { get; set; }
         public int ClearRatesRevision { get; set; }
         public int RivalsRevision { get; set; }
-        /// <summary>Song data the game PC has downloaded (0 from older cores or before the core listed it)</summary>
-        public int DownloadsRevision { get; set; }
+        /// <summary>Plugins the core loaded (name and version; null from older cores)</summary>
+        public List<string> Plugins { get; set; }
+        /// <summary>Revisions of the core plugins' data (name → count; null from older cores)</summary>
+        public Dictionary<string, int> PluginRevisions { get; set; }
         public int SessionPlays { get; set; }
         /// <summary>rivals / clearRates / playCounts the core can't read (null from older cores)</summary>
         public List<string> DataWarnings { get; set; }
@@ -72,35 +74,6 @@ namespace Reflux.ScoreManager
         public string SongId { get; set; }
         public string Difficulty { get; set; }
         public double Rate { get; set; }
-    }
-
-    /// <summary>A chart the core has kept from a play (GET /api/chartdata, core 2026-11-15 and later)</summary>
-    public class ChartDataDto
-    {
-        public string SongId { get; set; }
-        public string Difficulty { get; set; }
-        public DateTime SavedAt { get; set; }
-        public ChartSummaryDto Summary { get; set; }
-    }
-
-    /// <summary>Counts of a kept chart: lanes = 1P key 1..7, 1P scratch (+ 2P the same); charge notes / backspin scratches counted once in the lanes</summary>
-    public class ChartSummaryDto
-    {
-        public int[] Lanes { get; set; }
-        public int ChargeNotes { get; set; }
-        public int BackspinScratches { get; set; }
-        public int Scratches { get; set; }
-        public int Notes { get; set; }
-    }
-
-    /// <summary>A song the game PC has downloaded (GET /api/downloads): bytes per kind, movie / graphic null when the song has none</summary>
-    public class DownloadDto
-    {
-        public string SongId { get; set; }
-        public long Sound { get; set; }
-        public long? Movie { get; set; }
-        public long? Graphic { get; set; }
-        public DateTime DownloadedAt { get; set; }
     }
 
     /// <summary>Core runtime settings (GET|PUT /api/settings)</summary>

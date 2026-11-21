@@ -44,16 +44,6 @@ namespace Reflux.ScoreManager
         public string MyClearMark { get; set; }
         /// <summary>狙い目 only: fewest combo breaks among my recorded plays, null when none has one</summary>
         public int? BestComboBreak { get; set; }
-        /// <summary>Song data the game PC has downloaded (bytes), null when not downloaded. Local to the game PC, not in the HTML export</summary>
-        public long? DlSound { get; set; }
-        public long? DlMovie { get; set; }
-        public long? DlGraphic { get; set; }
-        /// <summary>Downloaded: the game has the song's sound file</summary>
-        public bool Downloaded => DlSound.HasValue;
-        /// <summary>Bytes of every downloaded file of the song</summary>
-        public long? DlTotal => DlSound.HasValue ? DlSound + (DlMovie ?? 0) + (DlGraphic ?? 0) : null;
-        /// <summary>The core has kept the chart's data (chart_notes: played with a core that reads the chart)</summary>
-        public bool ChartSaved { get; set; }
         /// <summary>Rival comparison only: (EX score, lamp code) by rival index</summary>
         public Dictionary<int, (int ex, string lamp)> Rivals { get; set; }
     }
@@ -225,8 +215,7 @@ namespace Reflux.ScoreManager
     ///   clear_rate   – clear rate per chart among every player (server statistics read from game memory)
     ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart
     ///   score_history – each player's best per chart from the time it changed (the statistics as of a past day, ScoreHistory.cs)
-    ///   song_download – song data the game PC has downloaded (Resource\dlcache sizes, local to that PC; replaced on every sync)
-    ///   chart_notes  – notes per lane, charge notes, backspin scratches of the charts played (from the core's play records, v18)
+    ///   chart_notes  – notes per lane, charge notes, backspin scratches of the charts played (from the play records when a core plugin reads the chart, v18)
     ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
     /// </summary>
     public sealed partial class ScoreDatabase : IDisposable
@@ -276,6 +265,8 @@ CREATE TABLE IF NOT EXISTS ac_score (
 );";
 
         readonly SqliteConnection conn;
+        /// <summary>For the plugins (PluginHost)</summary>
+        internal SqliteConnection Connection => conn;
 
         public ScoreDatabase(string path)
         {
@@ -388,16 +379,8 @@ CREATE TABLE IF NOT EXISTS score_history (
     source       TEXT NOT NULL,       -- baseline / snapshot (first time seen) / play (a play's time) / sync (when the client saw it) / unlock
     PRIMARY KEY (infinitas_id, song_id, difficulty, valid_from)
 );
-CREATE TABLE IF NOT EXISTS song_download (
-    song_id       TEXT PRIMARY KEY,    -- songs the game PC has downloaded (the first play of a song downloads it)
-    sound_size    INTEGER NOT NULL,    -- bytes of sound\<id>.ifs
-    movie_size    INTEGER,             -- bytes of movie\<id>.bin, null when the song has none
-    graphic_size  INTEGER,             -- bytes of graphic\<id>.ifs, null when the song has none
-    downloaded_at TEXT NOT NULL,       -- UTC, ISO 8601: last write time of the sound file
-    updated_at    TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS chart_notes (
-    song_id       TEXT NOT NULL,       -- charts played with a core that reads the chart (2026-11-15 and later), from the play records
+    song_id       TEXT NOT NULL,       -- charts played with a core plugin that reads the chart, from the play records
     difficulty    TEXT NOT NULL,
     lanes         TEXT NOT NULL,       -- notes per lane, comma separated: 1P key 1..7, 1P scratch (+ 2P the same when the chart has 2P notes)
     charge_notes  INTEGER NOT NULL,    -- charge notes on the keys (their ends are notes too)
@@ -1005,21 +988,6 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             tx.Commit();
         }
 
-        /// <summary>Replace the downloaded song data (the core sends the whole set; it is the game PC's, not the player's)</summary>
-        public void SaveDownloads(IReadOnlyCollection<DownloadDto> list)
-        {
-            var now = DateTime.UtcNow.ToString("o");
-            using var tx = conn.BeginTransaction();
-            Exec("DELETE FROM song_download", tx);
-            using var cmd = Command("INSERT INTO song_download (song_id, sound_size, movie_size, graphic_size, downloaded_at, updated_at) VALUES ($id, $s, $m, $g, $at, $now)", tx);
-            foreach (var d in list)
-            {
-                Bind(cmd, ("$id", d.SongId), ("$s", d.Sound), ("$m", d.Movie), ("$g", d.Graphic), ("$at", d.DownloadedAt.ToUniversalTime().ToString("o")), ("$now", now));
-                cmd.ExecuteNonQuery();
-            }
-            tx.Commit();
-        }
-
         /// <summary>"075~150" → ("75~150", 75, 150)</summary>
         static (string text, int? min, int? max) ParseBpm(string raw)
         {
@@ -1195,11 +1163,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
-                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version,
-                    (SELECT d.sound_size FROM song_download d WHERE d.song_id = {from}.song_id),
-                    (SELECT d.movie_size FROM song_download d WHERE d.song_id = {from}.song_id),
-                    (SELECT d.graphic_size FROM song_download d WHERE d.song_id = {from}.song_id),
-                    EXISTS (SELECT 1 FROM chart_notes n WHERE n.song_id = {from}.song_id AND n.difficulty = {from}.difficulty)
+                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version
                 FROM {from} WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -1240,10 +1204,6 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ClearCount = NullableInt(r, 27),
                     PlayCount = NullableInt(r, 28),
                     AddedVersion = r.IsDBNull(29) ? null : r.GetString(29),
-                    DlSound = r.IsDBNull(30) ? null : r.GetInt64(30),
-                    DlMovie = r.IsDBNull(31) ? null : r.GetInt64(31),
-                    DlGraphic = r.IsDBNull(32) ? null : r.GetInt64(32),
-                    ChartSaved = r.GetInt32(33) == 1,
                 });
             }
             return rows;
@@ -1364,67 +1324,6 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 ("$notes", notes), ("$at", at));
         }
 
-        /// <summary>
-        /// Counts of the charts the core kept (GET /api/chartdata), so charts of plays stored before schema v18 are filled in too.
-        /// Returns the number of rows added or changed
-        /// </summary>
-        public int SaveChartNotes(IReadOnlyCollection<ChartDataDto> list)
-        {
-            int changed = 0;
-            using var tx = conn.BeginTransaction();
-            foreach (var c in list)
-            {
-                var s = c.Summary;
-                if (s?.Lanes == null || (s.Lanes.Length != 8 && s.Lanes.Length != 16) || c.SongId == null || c.Difficulty == null) { continue; }
-                changed += Exec(@"INSERT INTO chart_notes (song_id, difficulty, lanes, charge_notes, backspin_scratches, scratch_notes, notes, updated_at)
-                    VALUES ($song, $diff, $lanes, $cn, $bss, $scr, $notes, $at)
-                    ON CONFLICT (song_id, difficulty) DO UPDATE SET lanes = excluded.lanes, charge_notes = excluded.charge_notes,
-                        backspin_scratches = excluded.backspin_scratches, scratch_notes = excluded.scratch_notes, notes = excluded.notes,
-                        updated_at = excluded.updated_at
-                    WHERE excluded.updated_at >= chart_notes.updated_at AND (chart_notes.lanes, chart_notes.charge_notes, chart_notes.backspin_scratches)
-                        IS NOT (excluded.lanes, excluded.charge_notes, excluded.backspin_scratches)", tx,
-                    ("$song", c.SongId), ("$diff", c.Difficulty), ("$lanes", string.Join(",", s.Lanes)), ("$cn", s.ChargeNotes),
-                    ("$bss", s.BackspinScratches), ("$scr", s.Scratches), ("$notes", s.Notes),
-                    ("$at", c.SavedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")));
-            }
-            tx.Commit();
-            return changed;
-        }
-
-        /// <summary>
-        /// Plays ended prematurely without their measure (before the core read it, 2026-11-18) whose chart the core kept with the same
-        /// notes: key, chart, the notes passed (PG + GR + GD + combo breaks) and the assist. DOUBLE BATTLE aside (two charts in one)
-        /// </summary>
-        public List<(string id, string at, string song, string diff, int endNote, string assist)> PlaysWithoutEndMeasure(IReadOnlyCollection<ChartDataDto> kept)
-        {
-            var notes = kept.Where(c => c.SongId != null && c.Difficulty != null && c.Summary != null)
-                .GroupBy(c => (c.SongId, c.Difficulty)).ToDictionary(g => g.Key, g => g.First().Summary.Notes);
-            var list = new List<(string, string, string, string, int, string)>();
-            using var cmd = Command(@"SELECT infinitas_id, played_at, song_id, difficulty, pgreat + great + good + combo_break, assist, notes
-                FROM play WHERE premature_end = 1 AND end_measure IS NULL AND COALESCE(battle, 0) = 0
-                    AND pgreat IS NOT NULL AND great IS NOT NULL AND good IS NOT NULL AND combo_break IS NOT NULL");
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                var chart = (r.GetString(2), r.GetString(3));
-                if (!notes.TryGetValue(chart, out var n) || (!r.IsDBNull(6) && r.GetInt32(6) != n)) { continue; }
-                list.Add((r.GetString(0), r.GetString(1), chart.Item1, chart.Item2, r.GetInt32(4), r.IsDBNull(5) ? null : r.GetString(5)));
-            }
-            return list;
-        }
-
-        /// <summary>Store worked out measures (0: tried, unknown)</summary>
-        public void SetEndMeasures(IEnumerable<(string id, string at, string song, string diff, int measure)> values)
-        {
-            using var tx = conn.BeginTransaction();
-            foreach (var v in values)
-            {
-                Exec("UPDATE play SET end_measure = $m WHERE infinitas_id = $id AND played_at = $at AND song_id = $song AND difficulty = $diff AND end_measure IS NULL", tx,
-                    ("$m", v.measure), ("$id", v.id), ("$at", v.at), ("$song", v.song), ("$diff", v.diff));
-            }
-            tx.Commit();
-        }
-
         /// <summary>Masters kept in the local DB (fetched from the core): songs, charts and series</summary>
         public List<MasterDto> GetLocalMasters()
         {
@@ -1447,41 +1346,36 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var songs = new MasterDto
             {
                 Key = "song", Name = "曲", Source = "client",
-                Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など）。読みはゲームの並び替え用の表（カタカナ。選曲画面のフォルダの中はこの順）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル。" +
-                       "DL 以降はゲームPCがダウンロード済みの曲データ（初めてプレーしたときにダウンロードされる。容量は MB、DL日はダウンロードした日。そのPCだけの情報）",
+                Note = "曲名（英字）はゲームの英字タイトル（ローマ字読み・英訳など）。読みはゲームの並び替え用の表（カタカナ。選曲画面のフォルダの中はこの順）。表示 = ×はゲームの解禁データに無い曲（NOT DISPLAYED）。数字は譜面のレベル",
                 Columns = new[] { C("id", "ID", true), C("title", "曲名"), C("titleReading", "曲名の読み"), C("title2", "曲名（英字）"), C("artist", "アーティスト"),
                     C("artistReading", "アーティストの読み"), C("genre", "ジャンル"),
                     C("seriesNo", "シリーズ番号", true), C("series", "登場作品"), C("unlock", "解禁種別"), C("label", "ラベル"), C("pack", "楽曲パック"), C("listed", "表示") }
-                    .Concat(diffs.Select(d => C(d, d, true)))
-                    .Concat(new[] { C("dl", "DL"), C("dlSound", "音（MB）", true), C("dlMovie", "動画（MB）", true), C("dlGraphic", "画像（MB）", true), C("dlDate", "DL日") }).ToList(),
+                    .Concat(diffs.Select(d => C(d, d, true))).ToList(),
                 LocalRows = Rows($@"SELECT s.song_id, s.title, s.title_reading, s.title2, s.artist, s.artist_reading, s.genre, s.series_no, COALESCE(se.name, 'Ver.' || s.series_no), s.unlock_type,
-                        s.label, s.pack_item_id, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels},
-                        CASE WHEN d.song_id IS NOT NULL THEN '済' ELSE '' END, ROUND(d.sound_size / 1048576.0, 1), ROUND(d.movie_size / 1048576.0, 1),
-                        ROUND(d.graphic_size / 1048576.0, 1), date(d.downloaded_at, 'localtime')
+                        s.label, s.pack_item_id, CASE s.listed WHEN 0 THEN '×' ELSE '' END, {levels}
                     FROM song s LEFT JOIN series se ON se.series_no = s.series_no LEFT JOIN chart c ON c.song_id = s.song_id
-                    LEFT JOIN song_download d ON d.song_id = s.song_id
                     GROUP BY s.song_id ORDER BY s.song_id"),
             };
             var charts = new MasterDto
             {
                 Key = "chart", Name = "譜面", Source = "client",
                 Note = "譜面専用の ID は無く、ゲームはどこでも「曲ID ＋ 難易度」で譜面を表す。BPM は譜面ごと（曲全体の BPM はゲームに無い）。" +
-                       "鍵盤・皿・CN・BSS は、コアが譜面を読むようになってから（2026-11-15）プレーした譜面だけ（プレー中にゲームが読み込んだ元の譜面。RANDOM などに関係しない）。" +
+                       "鍵盤・皿・CN・BSS は、譜面を読むコアのプラグインがあるときにプレーした譜面だけ（プレー中にゲームが読み込んだ元の譜面。RANDOM などに関係しない）。" +
                        "CN・BSS は始点を鍵盤・皿に数え、終点の分が CN・BSS の数（ノーツ数 = 鍵盤 + 皿 + CN + BSS）",
                 Columns = new List<MasterColumnDto> { C("songId", "曲ID", true), C("title", "曲名"), C("difficulty", "難易度"), C("chartType", "譜面の種類"),
-                    C("level", "レベル", true), C("notes", "ノーツ数", true), C("bpm", "BPM"), C("clearRate", "全国クリアレート（%）", true), C("saved", "譜面保存") }
+                    C("level", "レベル", true), C("notes", "ノーツ数", true), C("bpm", "BPM"), C("clearRate", "全国クリアレート（%）", true) }
                     .Concat(Enumerable.Range(1, 7).Select(i => C($"key{i}", $"1P鍵盤{i}", true))).Append(C("scratch", "1P皿", true))
                     .Concat(Enumerable.Range(1, 7).Select(i => C($"p2key{i}", $"2P鍵盤{i}", true))).Append(C("p2scratch", "2P皿", true))
                     .Append(C("chargeNotes", "CN", true)).Append(C("backspinScratches", "BSS", true)).ToList(),
-                LocalRows = Rows(@"SELECT c.song_id, s.title, c.difficulty, c.chart_type, c.level, c.notes, c.bpm, cr.rate, date(n.updated_at, 'localtime'),
+                LocalRows = Rows(@"SELECT c.song_id, s.title, c.difficulty, c.chart_type, c.level, c.notes, c.bpm, cr.rate,
                         n.lanes, n.charge_notes, n.backspin_scratches
                     FROM chart c JOIN song s ON s.song_id = c.song_id LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty
                     LEFT JOIN chart_notes n ON n.song_id = c.song_id AND n.difficulty = c.difficulty
                     ORDER BY c.song_id, c.difficulty").Select(row =>
                     {
                         /* lanes text → 16 lane columns (an SP chart has no 2P lanes) */
-                        var lanes = (row[9] as string)?.Split(',').Select(v => (object)long.Parse(v)).ToArray() ?? new object[0];
-                        return row.Take(9).Concat(Enumerable.Range(0, 16).Select(i => i < lanes.Length ? lanes[i] : null)).Concat(row.Skip(10)).ToArray();
+                        var lanes = (row[8] as string)?.Split(',').Select(v => (object)long.Parse(v)).ToArray() ?? new object[0];
+                        return row.Take(8).Concat(Enumerable.Range(0, 16).Select(i => i < lanes.Length ? lanes[i] : null)).Concat(row.Skip(9)).ToArray();
                     }).ToList(),
             };
             var series = new MasterDto

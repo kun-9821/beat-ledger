@@ -28,7 +28,6 @@ namespace Reflux.ScoreManager
         int syncedSongsRevision = -1;
         int syncedScoresRevision = -1;
         int syncedClearRatesRevision = -1;
-        int syncedDownloadsRevision = -1;
         int syncedRivalsRevision = -1;
 
         readonly TextBox txtHost = new() { Width = 160 };
@@ -81,6 +80,10 @@ namespace Reflux.ScoreManager
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             db = new ScoreDatabase(AppPaths.Data("reflux-client.db"));
+            Plugins.PluginHost.Database = db;
+            Plugins.PluginHost.Client = () => api;
+            Plugins.PluginHost.DatabaseLock = WithDb;
+            Plugins.PluginHost.Status = SetStatus;
 
             txtHost.Text = settings.Host;
             numPort.Value = settings.Port;
@@ -88,7 +91,7 @@ namespace Reflux.ScoreManager
 
             BuildLayout();
             UpdateSyncedLabel();
-            SetStatus($"データの保存先: {AppPaths.DataDirectory}");
+            SetStatus(Plugins.PluginHost.Messages.Count > 0 ? string.Join("　", Plugins.PluginHost.Messages) : $"データの保存先: {AppPaths.DataDirectory}");
 
             btnConnect.Click += (_, _) => { if (api == null) Connect(); else Disconnect(); };
             btnRetry.Click += async (_, _) => await RequestRetry();
@@ -114,8 +117,22 @@ namespace Reflux.ScoreManager
             connBar.Controls.AddRange(new Control[]
             {
                 NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey,
-                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml, chkDoubleBattle, lnkDbRules,
+                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml,
             });
+            foreach (var (text, toolTip, onClick) in Plugins.PluginHost.Buttons)
+            {
+                var b = new Button { Text = text, AutoSize = true };
+                if (!string.IsNullOrEmpty(toolTip)) { new ToolTip().SetToolTip(b, toolTip); }
+                b.Click += async (_, _) =>
+                {
+                    b.Enabled = false;
+                    try { await onClick(this); }
+                    catch (Exception e) { SetStatus($"{text.TrimEnd('.')}: {e.Message}"); }
+                    finally { b.Enabled = true; }
+                };
+                connBar.Controls.Add(b);
+            }
+            connBar.Controls.AddRange(new Control[] { chkDoubleBattle, lnkDbRules });
             chkDoubleBattle.Checked = DoubleBattle.Show = settings.ShowDoubleBattle;
             new ToolTip().SetToolTip(chkDoubleBattle,
                 "DOUBLE BATTLE の部門ごとのタブ（曲スコア一覧・統計）と、プレー履歴・自己ベスト更新の DB のプレーを出します。\n" +
@@ -449,6 +466,7 @@ namespace Reflux.ScoreManager
         {
             bool newInstance = status.InstanceId != syncedInstance;
             bool changed = false;
+            bool playsAdded = false;
 
             if (status.SongsRevision > 0 && (newInstance || status.SongsRevision != syncedSongsRevision))
             {
@@ -478,14 +496,6 @@ namespace Reflux.ScoreManager
                 db.SetSynced("clearRates", DateTime.UtcNow);
                 changed = true;
             }
-            if (status.DownloadsRevision > 0 && (newInstance || status.DownloadsRevision != syncedDownloadsRevision))
-            {
-                var downloads = await client.GetDownloadsAsync();
-                await WriteDb(() => db.SaveDownloads(downloads));
-                syncedDownloadsRevision = status.DownloadsRevision;
-                db.SetSynced("downloads", DateTime.UtcNow);
-                changed = true;
-            }
             if (status.RivalsRevision > 0 && (newInstance || changed || status.RivalsRevision != syncedRivalsRevision))
             {
                 var rivals = await client.GetRivalsAsync();
@@ -510,17 +520,13 @@ namespace Reflux.ScoreManager
                    so this also works while INFINITAS isn't running (look at the evening's plays after closing the game) */
                 var plays = await client.GetPlaysAsync(db.LastPlayTime());
                 var added = await WriteDb(() => db.SavePlays(plays));
-                try
-                {
-                    var chartData = await client.GetChartDataAsync();
-                    if (await WriteDb(() => db.SaveChartNotes(chartData)) > 0) { changed = true; }
-                }
-                catch (HttpRequestException) { /* Core without chart data (before 2026-11-15) */ }
+                playsAdded = added > 0;
                 syncedSessionPlays = status.SessionPlays;
                 syncedPlaysInstance = status.InstanceId;
                 db.SetSynced("plays", DateTime.UtcNow);
                 if (added > 0) { changed = true; }
             }
+            if (await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = newInstance, PlaysAdded = playsAdded })) { changed = true; }
             /* Screenshots are saved a few seconds after the play is recorded: refresh the list every 10 seconds */
             if (status.AttachState != null && DateTime.UtcNow - screenshotsCheckedAt > TimeSpan.FromSeconds(10))
             {
@@ -559,6 +565,7 @@ namespace Reflux.ScoreManager
         {
             try
             {
+                Plugins.PluginHost.Reload(db);
                 spView.Reload(db);
                 dpView.Reload(db);
                 spStats.Reload(db);
