@@ -8,7 +8,7 @@ namespace Reflux.ScoreManager
     }
 
     /// <summary>
-    /// Result screen screenshots (taken on the game PC by RefluxAPIServerMonitor, served by the core). A screenshot is found by
+    /// Result screen screenshots (taken on the game PC by Reflux API Manager, served by the core). A screenshot is found by
     /// its play: &lt;play time UTC yyyyMMddTHHmmssZ&gt;_&lt;song id&gt;_&lt;difficulty&gt;. Viewed ones are kept in the data folder
     /// (screenshots\), so they still open when the game PC is off.
     /// </summary>
@@ -245,7 +245,7 @@ namespace Reflux.ScoreManager
                 var image = await ScreenshotStore.LoadAsync(play);
                 if (image == null)
                 {
-                    message.Text = "このプレーのスクリーンショットはありません。\n\nゲームPCの Reflux API Server Monitor の設定で「リザルト画面でスクリーンショットを撮る」をオンにすると、\nそれ以降のプレーで撮られます。";
+                    message.Text = "このプレーのスクリーンショットはありません。\n\nゲームPCの Reflux API Manager の設定で「リザルト画面でスクリーンショットを撮る」をオンにすると、\nそれ以降のプレーで撮られます。";
                     return;
                 }
                 original = image;
