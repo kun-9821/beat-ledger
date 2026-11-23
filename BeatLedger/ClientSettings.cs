@@ -1,0 +1,103 @@
+using System.Text.Json;
+
+namespace BeatLedger
+{
+    /// <summary>
+    /// Connection settings, stored as client.json in AppPaths.DataDirectory (normally next to the executable)
+    /// </summary>
+    public class ClientSettings
+    {
+        public string Host { get; set; } = "localhost";
+        public int Port { get; set; } = 8790;
+        public string ApiKey { get; set; } = "";
+        public int PollIntervalMs { get; set; } = 2000;
+        /// <summary>
+        /// Arcade score CSV: also match titles after mechanical normalization (full-width characters, wave dash ...).
+        /// Off by default: titles are matched exactly by the INFINITAS title or music-alias.tsv only
+        /// </summary>
+        public bool AcNormalizeTitles { get; set; }
+        /// <summary>Arcade version (series number) shown on the AC比較 tab, null for the newest imported</summary>
+        public int? AcVersion { get; set; }
+        /// <summary>自己ベスト更新: 段位Gクリア ranks above ASSIST CLEAR (an update from it), else between FAILED and ASSIST CLEAR</summary>
+        public bool PbDanAboveAssist { get; set; } = true;
+        /// <summary>自己ベスト更新: the fields a play didn't update show the best beside the play's value (in gray)</summary>
+        public bool PbShowBest { get; set; } = true;
+        /// <summary>
+        /// DOUBLE BATTLE: the DB category tabs of 曲スコア一覧 / 統計, DB plays in プレー履歴 / 自己ベスト更新 and DB in the HTML export.
+        /// Off by default (DB is a niche many don't play, user's choice)
+        /// </summary>
+        public bool ShowDoubleBattle { get; set; }
+        /// <summary>曲スコア一覧: the folder tree shows each folder's DJ LEVEL (the lowest of its charts) beside the clear lamp</summary>
+        public bool FolderDjLevelLamp { get; set; } = true;
+        /// <summary>曲スコア一覧: the folder lamps of FAILED / EXHARD / FULL COMBO flash like in the game</summary>
+        public bool FolderLampAnimation { get; set; } = true;
+        /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
+        public bool MaskRivalNames { get; set; } = true;
+        /// <summary>自己ベスト更新 HTML export: the last folder (the default of the command line --export-pb too)</summary>
+        public string PbHtmlExportDir { get; set; }
+        /// <summary>
+        /// 自己ベスト更新 HTML export: paint over the rivals' DJ NAMEs on the images. Apart from MaskRivalNames (the viewer's check),
+        /// as the export is for publishing
+        /// </summary>
+        public bool PbHtmlMaskRivalNames { get; set; } = true;
+        /// <summary>狙い目 tab: how close a chart must be to a DJ LEVEL / clear lamp to be listed</summary>
+        public TargetThresholds Targets { get; set; } = new();
+        /// <summary>狙い目 tab: arcade version of the AC再現 lists, null for the newest imported</summary>
+        public int? TargetAcVersion { get; set; }
+        /// <summary>DJ NAME by INFINITAS ID, as last read by the core (for the HTML export when the game isn't running)</summary>
+        public Dictionary<string, string> DjNames { get; set; } = new();
+
+        /// <summary>Remembers the core's player's DJ NAME. True when it changed (save the settings then)</summary>
+        public bool RememberDjName(string infinitasId, string djName)
+        {
+            if (string.IsNullOrEmpty(infinitasId) || string.IsNullOrEmpty(djName) || DjNames.GetValueOrDefault(infinitasId) == djName) { return false; }
+            DjNames[infinitasId] = djName;
+            return true;
+        }
+
+        static string FilePath => AppPaths.Data("client.json");
+        static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+        public static ClientSettings Load()
+        {
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    return JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FilePath)) ?? new ClientSettings();
+                }
+            }
+            catch
+            {
+                /* Fall back to defaults on broken file */
+            }
+            return new ClientSettings();
+        }
+
+        public void Save()
+        {
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
+        }
+    }
+
+    /// <summary>
+    /// 狙い目 thresholds (user's defaults, 2026-11-12). DJ LEVEL: EX score short of the level by at most this much.
+    /// Clear lamps: miss count at most this much
+    /// </summary>
+    public class TargetThresholds
+    {
+        public int Aaa { get; set; } = 30;
+        public int Aa { get; set; } = 30;
+        public int A { get; set; } = 30;
+        /// <summary>フルコン狙い: listed when the fewest combo breaks of the player's plays OR the miss count is within its threshold</summary>
+        public int FullComboCb { get; set; } = 4;
+        public int FullComboMiss { get; set; } = 5;
+        public int ExHard { get; set; } = 25;
+        public int Hard { get; set; } = 65;
+        public int Clear { get; set; } = 80;
+        public int Easy { get; set; } = 100;
+        public int Assist { get; set; } = 150;
+        /// <summary>ExHard / Hard狙い（途中落ち）: plays that ended on the gauge after passing at least this % of the notes</summary>
+        public int DeadReachPercent { get; set; } = 90;
+    }
+}

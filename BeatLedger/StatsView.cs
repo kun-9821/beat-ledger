@@ -1,0 +1,455 @@
+namespace BeatLedger
+{
+    /// <summary>
+    /// Statistics of one play side (SP / DP): sub tabs for overall (by chart type), by level, by series,
+    /// and folder × chart type (folder chosen from the same folder tree as the score list).
+    /// </summary>
+    public class StatsView : UserControl
+    {
+        readonly string playSide;
+        readonly StatsGrid overall = new(false);
+        readonly StatsGrid byLevel = new(false);
+        readonly StatsGrid bySeries = new(true);
+        readonly StatsGrid byFolder = new(false);
+        readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
+        readonly Label folderTitle = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
+        ScoreDatabase db;
+        string[] chartTypes = Array.Empty<string>();
+        bool firstLoad = true;
+        List<ChartRow> allRows = new();
+        List<RivalInfo> rivals = new();
+        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+        int? SelectedRival => player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
+        /* As of a past day: the day (null = now) and the player whose history it is */
+        readonly DateTimePicker asOfPicker = new() { Format = DateTimePickerFormat.Short, Width = 110 };
+        readonly Button asOfNow = new() { Text = "現在", AutoSize = true };
+        readonly Label asOfNote = new() { AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText };
+        DateTime? asOfDay;
+        string historyPlayer;
+        bool settingPicker;
+        /// <summary>The past day shown, null for now (always now for a rival: there is no history of rivals)</summary>
+        AsOf CurrentAsOf => asOfDay is DateTime d && SelectedRival == null && historyPlayer != null
+            ? new AsOf(historyPlayer, d.AddDays(1).ToUniversalTime(), d) : null;
+        /// <summary>"2026/11/04 終了時点" for the window / Excel, null for now</summary>
+        public string AsOfLabel => CurrentAsOf is AsOf a ? $"{a.Day:yyyy/MM/dd} 終了時点" : null;
+        public string PlayerLabel => player.SelectedItem?.ToString() ?? "";
+        public bool IncludeLocked => chkIncludeLocked.Checked;
+
+        /// <summary>The four tables of this side as shown, for Excel (sheet names start with prefix)</summary>
+        public IEnumerable<ExcelSheet> ExportSheets(string prefix)
+        {
+            var at = AsOfLabel;
+            yield return overall.ExportSheet(prefix + "全体", at);
+            yield return byLevel.ExportSheet(prefix + "Lv別", at);
+            yield return bySeries.ExportSheet(prefix + "シリーズ別", at);
+            yield return byFolder.ExportSheet(prefix + "フォルダ×譜面種別", at == null ? folderTitle.Text : $"{folderTitle.Text}（{at}）");
+        }
+        readonly CheckBox chkIncludeLocked = new()
+        {
+            Text = "割合の分母に未解禁の譜面を含める（OFF: 解禁済み譜面のみ）",
+            AutoSize = true,
+            Dock = DockStyle.Top,
+            Padding = new Padding(4, 3, 0, 3),
+        };
+
+        public StatsView(string playSide)
+        {
+            this.playSide = playSide;
+
+            var tabs = new TabControl { Dock = DockStyle.Fill };
+            tabs.TabPages.Add(Page("全体（譜面種別）", overall));
+            tabs.TabPages.Add(Page("Lv別", byLevel));
+            tabs.TabPages.Add(Page("シリーズ別", bySeries));
+
+            tree.AfterSelect += (_, _) => ShowSelectedFolder();
+            var right = new Panel { Dock = DockStyle.Fill };
+            byFolder.Dock = DockStyle.Fill;
+            right.Controls.Add(byFolder);
+            right.Controls.Add(folderTitle);
+            var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
+            split.Panel1.Controls.Add(tree);
+            split.Panel2.Controls.Add(right);
+            HandleCreated += (_, _) => split.SplitterDistance = 230;
+            var folderPage = new TabPage("フォルダ×譜面種別");
+            folderPage.Controls.Add(split);
+            tabs.TabPages.Add(folderPage);
+
+            var note = new Label
+            {
+                Dock = DockStyle.Bottom,
+                Height = 52,
+                ForeColor = SystemColors.GrayText,
+                Padding = new Padding(4, 2, 4, 2),
+                Text = "割合の「以上」は上位のマークを含む累計。数値のセルをダブルクリックすると対象の譜面一覧。表はドラッグで選択して Ctrl+C（見出し付きは Ctrl+Shift+C）で Excel に貼り付け可。\n" +
+                       "DJ POINT = EXスコア ×（100 + クリアランプ補正 + DJ LEVEL補正）÷ 10000。クリアランプ補正: EASY 5 / CLEAR 10 / HARD 20 / EXHARD 25 / FULLCOMBO・PERFECT 30、DJ LEVEL補正: A 10 / AA 15 / AAA 20\n" +
+                       "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
+            };
+
+            chkIncludeLocked.CheckedChanged += (_, _) => { RenderTables(); ShowSelectedFolder(); };
+
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            top.Controls.Add(new Label { Text = "表示:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            top.Controls.Add(player);
+            top.Controls.Add(new Label
+            {
+                AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText,
+                Text = "ライバルを選ぶとライバルの値で集計します（ライバルには未解禁が無いので、分母は全譜面と同じ）",
+            });
+            player.Items.Add("自分");
+            player.SelectedIndex = 0;
+            player.SelectedIndexChanged += (_, _) => { if (db != null) { UpdateAsOfControls(); LoadRows(); } };
+
+            /* Arrow keys step the day one by one: count once the day has stayed for a moment */
+            var asOfDelay = new System.Windows.Forms.Timer { Interval = 350 };
+            asOfDelay.Tick += (_, _) =>
+            {
+                asOfDelay.Stop();
+                asOfDay = asOfPicker.Value.Date >= DateTime.Today ? null : asOfPicker.Value.Date;
+                UpdateAsOfControls();
+                if (db != null) { LoadRows(); }
+            };
+            asOfPicker.ValueChanged += (_, _) =>
+            {
+                if (settingPicker) { return; }
+                asOfDelay.Stop();
+                asOfDelay.Start();
+            };
+            asOfNow.Click += (_, _) =>
+            {
+                if (asOfDay == null) { return; }
+                asOfDay = null;
+                UpdateAsOfControls();
+                if (db != null) { LoadRows(); }
+            };
+            var asOfBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            asOfBar.Controls.Add(new Label { Text = "時点:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            asOfBar.Controls.Add(asOfPicker);
+            asOfBar.Controls.Add(asOfNow);
+            asOfBar.Controls.Add(asOfNote);
+
+            Controls.Add(tabs);
+            Controls.Add(chkIncludeLocked);
+            Controls.Add(asOfBar);
+            Controls.Add(top);
+            Controls.Add(note);
+        }
+
+        /// <summary>Tell the table whether it shows a rival (the chart list window then shows the gap to my score)</summary>
+        StatsTable Mark(StatsTable t)
+        {
+            t.Rival = SelectedRival != null;
+            return t;
+        }
+
+        static TabPage Page(string title, Control content)
+        {
+            var page = new TabPage(title);
+            content.Dock = DockStyle.Fill;
+            page.Controls.Add(content);
+            return page;
+        }
+
+        public void Reload(ScoreDatabase database)
+        {
+            db = database;
+            var newRivals = db.GetRivals(playSide);
+            if (!newRivals.Select(r => r.ToString()).SequenceEqual(rivals.Select(r => r.ToString())))
+            {
+                var keep = SelectedRival;
+                rivals = newRivals;
+                player.BeginUpdate();
+                while (player.Items.Count > 1) { player.Items.RemoveAt(1); }
+                foreach (var r in rivals) { player.Items.Add(r); }
+                player.EndUpdate();
+                var again = rivals.FirstOrDefault(r => r.Index == keep);
+                player.SelectedItem = again != null ? again : player.Items[0];
+            }
+            historyPlayer = db.HistoryPlayer(CurrentPlayer.InfinitasId);
+            UpdateAsOfControls();
+            LoadRows();
+        }
+
+        /// <summary>The day picker: from the first day of the player's history to today; disabled for a rival or without history</summary>
+        void UpdateAsOfControls()
+        {
+            var start = historyPlayer == null ? null : db?.HistoryStart(historyPlayer);
+            settingPicker = true;
+            try
+            {
+                asOfPicker.MaxDate = DateTime.Today;
+                asOfPicker.MinDate = start?.ToLocalTime().Date ?? DateTime.Today;
+                if (asOfDay < asOfPicker.MinDate) { asOfDay = asOfPicker.MinDate; }
+                if (asOfDay >= DateTime.Today) { asOfDay = null; }
+                asOfPicker.Value = asOfDay ?? DateTime.Today;
+            }
+            finally
+            {
+                settingPicker = false;
+            }
+            bool rival = SelectedRival != null;
+            asOfPicker.Enabled = start != null && !rival;
+            asOfNow.Enabled = asOfDay != null && !rival;
+            asOfNote.ForeColor = asOfDay != null && !rival ? Color.FromArgb(192, 80, 0) : SystemColors.GrayText;
+            asOfNote.Text = rival ? "ライバルは現在の値だけ（過去の記録はありません）"
+                : start == null ? "自己ベストの履歴がまだありません（Reflux API Server からスコアを同期すると記録が始まります）"
+                : asOfDay is DateTime d ? $"{d:yyyy/MM/dd} 終了時点の自己ベストで集計中（プレー回数は「-」、全国クリアレートは現在の値）"
+                : $"現在の自己ベスト。過去の日付を選ぶとその日の終了時点で集計します（{start.Value.ToLocalTime():yyyy/MM/dd} から）";
+        }
+
+        void LoadRows()
+        {
+            allRows = db.GetCharts(playSide, null, SelectedRival, CurrentAsOf);
+            chartTypes = StatsCalculator.ChartTypesOf(allRows);
+            RenderTables();
+            ReloadTree();
+        }
+
+        /// <summary>Overall / level / series tables from the cached rows</summary>
+        void RenderTables()
+        {
+            var all = allRows;
+            bool locked = chkIncludeLocked.Checked;
+            overall.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all, locked, DoubleBattle.IsDb(playSide))));
+
+            var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
+                .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
+            byLevel.SetTable(Mark(StatsCalculator.Build(levels, all, locked, DoubleBattle.IsDb(playSide))));
+
+            var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
+                .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
+            bySeries.SetTable(Mark(StatsCalculator.Build(series, all, locked, DoubleBattle.IsDb(playSide))));
+        }
+
+        void ReloadTree()
+        {
+            var selectedKey = tree.SelectedNode?.Name;
+            var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
+
+            tree.BeginUpdate();
+            tree.Nodes.Clear();
+            foreach (var g in db.GetFolderTree(playSide, SelectedRival, asOf: CurrentAsOf))
+            {
+                var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
+                foreach (var f in g.Folders)
+                {
+                    var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
+                    groupNode.Nodes.Add(new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f });
+                }
+                tree.Nodes.Add(groupNode);
+                if (expanded.Contains(groupNode.Name) || (firstLoad && g.GroupId == ScoreDatabase.GroupSeries))
+                {
+                    groupNode.Expand();
+                }
+            }
+            tree.EndUpdate();
+
+            TreeNode toSelect = selectedKey == null ? null : tree.Nodes.Find(selectedKey, true).FirstOrDefault();
+            if (toSelect == null && firstLoad)
+            {
+                toSelect = tree.Nodes.Find($"g{ScoreDatabase.GroupSeries}", false).FirstOrDefault()?.Nodes.Cast<TreeNode>().FirstOrDefault();
+            }
+            firstLoad = false;
+            if (toSelect != null)
+            {
+                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolder via AfterSelect (nodes are new objects) */
+            }
+            else
+            {
+                byFolder.SetTable(null);
+                folderTitle.Text = "左のフォルダを選択してください";
+            }
+        }
+
+        void ShowSelectedFolder()
+        {
+            if (db == null || tree.SelectedNode == null) { return; }
+            var node = tree.SelectedNode;
+            List<ChartRow> rows;
+            if (node.Tag is FolderInfo f)
+            {
+                if (f.Count < 0) { byFolder.SetTable(null); folderTitle.Text = $"条件式エラー: {f.Condition}"; return; }
+                rows = db.GetCharts(playSide, f.Condition, SelectedRival, CurrentAsOf);
+                folderTitle.Text = $"{node.Parent.Text} / {f.Name}: {rows.Count} 譜面";
+            }
+            else
+            {
+                rows = db.GetCharts(playSide, null, SelectedRival, CurrentAsOf);
+                folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
+            }
+            byFolder.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked, DoubleBattle.IsDb(playSide))));
+        }
+    }
+
+    /// <summary>DataGridView rendering of a StatsTable with a "swap rows and columns" option</summary>
+    public class StatsGrid : UserControl
+    {
+        static readonly Color SectionBack = Color.FromArgb(198, 217, 241);
+        readonly EnterGrid grid;
+        readonly CheckBox chkTranspose;
+
+        /// <summary>DataGridView handles Enter itself (moves to the next row) before KeyDown, so catch it here</summary>
+        sealed class EnterGrid : DataGridView
+        {
+            public event Action EnterPressed;
+            protected override bool ProcessDialogKey(Keys keyData)
+            {
+                if (keyData == Keys.Enter && EnterPressed != null) { EnterPressed(); return true; }
+                return base.ProcessDialogKey(keyData);
+            }
+            protected override bool ProcessDataGridViewKey(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter && e.Modifiers == Keys.None && EnterPressed != null) { EnterPressed(); return true; }
+                return base.ProcessDataGridViewKey(e);
+            }
+        }
+        StatsTable table;
+        /* Transposed view: metric of each grid column (index 0 is the category column) */
+        readonly List<StatsRow> metrics = new();
+
+        public StatsGrid(bool transposed)
+        {
+            grid = new EnterGrid
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                AllowUserToOrderColumns = false,
+                RowHeadersVisible = false,
+                SelectionMode = DataGridViewSelectionMode.CellSelect,
+                ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+                BackgroundColor = SystemColors.Window,
+                BorderStyle = BorderStyle.None,
+            };
+            grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            grid.RowTemplate.Height = 22;
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?.SetValue(grid, true);
+
+            chkTranspose = new CheckBox { Text = "縦横を入れ替える", AutoSize = true, Checked = transposed, Dock = DockStyle.Top, Padding = new Padding(4, 2, 0, 2) };
+            chkTranspose.CheckedChanged += (_, _) => Render();
+            grid.CellDoubleClick += (_, e) => ShowCharts(e.RowIndex, e.ColumnIndex);
+            grid.EnterPressed += () => { if (grid.CurrentCell != null) { ShowCharts(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex); } };
+            grid.ShowCellToolTips = true;
+            TableCopy.Attach(grid, new ToolStripMenuItem("このセルの譜面一覧", null, (_, _) =>
+            {
+                if (grid.CurrentCell != null) { ShowCharts(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex); }
+            }) { ShortcutKeyDisplayString = "Enter" });
+
+            Controls.Add(grid);
+            Controls.Add(chkTranspose);
+        }
+
+        /// <summary>The table as shown (transposed or not), for Excel</summary>
+        public ExcelSheet ExportSheet(string name, string caption)
+        {
+            var cols = grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).OrderBy(c => c.DisplayIndex).ToList();
+            var rows = grid.Rows.Cast<DataGridViewRow>().Select(r => cols.Select(c => r.Cells[c.Index].FormattedValue?.ToString() ?? "").ToArray());
+            return new ExcelSheet(name, cols.Select(c => c.HeaderText.Replace("\n", " ")),
+                cols.Select(c => c.DefaultCellStyle.Alignment == DataGridViewContentAlignment.MiddleRight), rows) { Caption = caption };
+        }
+
+        public void SetTable(StatsTable t)
+        {
+            table = t;
+            Render();
+        }
+
+        /// <summary>Open a window with the charts behind the double-clicked cell</summary>
+        void ShowCharts(int rowIndex, int columnIndex)
+        {
+            if (table == null || rowIndex < 0 || columnIndex < 1) { return; }
+            StatsRow row;
+            int column;
+            if (chkTranspose.Checked)
+            {
+                row = columnIndex - 1 < metrics.Count ? metrics[columnIndex - 1] : null;
+                column = rowIndex;
+            }
+            else
+            {
+                row = rowIndex < table.Rows.Count ? table.Rows[rowIndex] : null;
+                column = columnIndex - 1;
+            }
+            var charts = table.ChartsOf(row, column);
+            if (charts == null) { return; }
+            var title = $"{table.Columns[column]} / {(string.IsNullOrEmpty(row.Section) ? "" : row.Section + ": ")}{row.Label}";
+            using var dialog = new ChartListDialog(title, charts, table.Rival);
+            dialog.ShowDialog(FindForm());
+        }
+
+        void Render()
+        {
+            var first = grid.FirstDisplayedScrollingRowIndex;
+            grid.SuspendLayout();
+            grid.Rows.Clear();
+            grid.Columns.Clear();
+            if (table != null)
+            {
+                if (chkTranspose.Checked) { RenderTransposed(); } else { RenderNormal(); }
+                if (grid.Columns.Count > 0) { grid.Columns[0].Frozen = true; }
+                foreach (DataGridViewColumn c in grid.Columns) { c.SortMode = DataGridViewColumnSortMode.NotSortable; }
+            }
+            grid.ResumeLayout();
+            if (first > 0 && first < grid.Rows.Count) { grid.FirstDisplayedScrollingRowIndex = first; }
+        }
+
+        /// <summary>Rows = metrics, columns = categories (like the old Excel sheet)</summary>
+        void RenderNormal()
+        {
+            AddColumn("項目", 260, false);
+            for (int i = 0; i < table.Columns.Length; i++)
+            {
+                AddColumn(table.Columns[i], 95, true, bold: i == table.Columns.Length - 1);
+            }
+            foreach (var r in table.Rows)
+            {
+                int idx = grid.Rows.Add(new object[] { r.Label }.Concat(r.Values ?? Array.Empty<string>()).ToArray());
+                if (r.IsSection) { StyleSection(grid.Rows[idx]); }
+            }
+        }
+
+        /// <summary>Rows = categories, columns = metrics (for many categories such as series)</summary>
+        void RenderTransposed()
+        {
+            AddColumn("分類", 170, false);
+            metrics.Clear();
+            var seen = new HashSet<string>();
+            string section = "";
+            foreach (var r in table.Rows)
+            {
+                if (r.IsSection) { section = r.Label; continue; }
+                /* NO PLAY / LOCKED appear in both the clear mark and DJ LEVEL sections */
+                var header = seen.Add(r.Label) ? r.Label : $"{r.Label}\n（{section}）";
+                var col = AddColumn(header, 90, true);
+                col.HeaderCell.ToolTipText = $"{section}: {r.Label}";
+                metrics.Add(r);
+            }
+            for (int i = 0; i < table.Columns.Length; i++)
+            {
+                int idx = grid.Rows.Add(new object[] { table.Columns[i] }.Concat(metrics.Select(m => m.Values[i])).ToArray());
+                if (i == table.Columns.Length - 1) { grid.Rows[idx].DefaultCellStyle.Font = new Font(grid.Font, FontStyle.Bold); }
+            }
+        }
+
+        DataGridViewColumn AddColumn(string header, int width, bool numeric, bool bold = false)
+        {
+            var col = new DataGridViewTextBoxColumn { HeaderText = header, Width = width };
+            if (numeric) { col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; }
+            if (bold) { col.DefaultCellStyle.Font = new Font(grid.Font, FontStyle.Bold); }
+            grid.Columns.Add(col);
+            return col;
+        }
+
+        void StyleSection(DataGridViewRow row)
+        {
+            row.DefaultCellStyle.BackColor = SectionBack;
+            row.DefaultCellStyle.SelectionBackColor = SectionBack;
+            row.DefaultCellStyle.SelectionForeColor = SystemColors.ControlText;
+            row.DefaultCellStyle.Font = new Font(grid.Font, FontStyle.Bold);
+        }
+    }
+}

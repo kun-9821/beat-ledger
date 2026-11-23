@@ -1,7 +1,7 @@
 # DOUBLE BATTLE の部門分類
 
 DOUBLE BATTLE（DB）のプレーを、オプションの組み合わせでどの部門の自己ベストとして扱うかの表。
-Reflux / Score Manager だけで管理する（ゲームは DB のスコアを保存しない）。2026-11-15 にユーザーが決めた。
+Reflux / Beat Ledger だけで管理する（ゲームは DB のスコアを保存しない）。2026-11-15 にユーザーが決めた。
 
 ## 部門
 
@@ -15,7 +15,7 @@ Reflux / Score Manager だけで管理する（ゲームは DB のスコアを�
 | 4 | DBHR | AUTO SCRATCH あり、両方 H-RANDOM |
 | 5 | DBSR | AUTO SCRATCH あり、両方 S-RANDOM |
 
-表示名は 2026-11-15 にユーザーが決めた（最初は AS-DB固定・AS-DBR… だった）。クライアントの内部のコードは DBSC・DBM・DBR・DBHR・DBSR（`RefluxScoreManager/DoubleBattle.cs`。画面の仕様は `ScoreManager_GUI仕様.md` の 9章）
+表示名は 2026-11-15 にユーザーが決めた（最初は AS-DB固定・AS-DBR… だった）。クライアントの内部のコードは DBSC・DBM・DBR・DBHR・DBSR（`BeatLedger/DoubleBattle.cs`。画面の仕様は `BeatLedger_GUI仕様.md` の 9章）
 
 AUTO SCRATCH ありの乱の組み合わせ（21通り）:
 

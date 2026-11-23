@@ -1,0 +1,184 @@
+using System.Runtime.InteropServices;
+
+namespace BeatLedger
+{
+    /// <summary>
+    /// Runs without the window (for the task scheduler):
+    ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
+    ///   (--export-pb: the first name, the same)
+    /// Fetches what the core has newer than the database (songs and charts, scores, clear rates, plays, the list of screenshots;
+    /// client.json's connection), then writes the static site (HtmlExport). Without the core it exports what the local database has.
+    /// The messages go to the console when started from one, and to export-pb.log in the data folder.
+    /// Exit code: 0 done, 1 failed, 2 wrong arguments.
+    /// </summary>
+    public static class CommandLine
+    {
+        [DllImport("kernel32.dll")]
+        static extern bool AttachConsole(int processId);
+
+        const string Usage =
+            "使い方: BeatLedger.exe --export-html [出力先フォルダ] [オプション]\n" +
+            "  曲スコア一覧・自己ベスト更新・統計・AC比較（1人分。ライバルは含めない）を静的な HTML として書き出します。\n" +
+            "  --export-pb は以前の名前で、同じ動きです。\n" +
+            "  出力先を省略すると、前回画面から書き出したフォルダ（client.json の PbHtmlExportDir）。\n" +
+            "オプション:\n" +
+            "  --player <INFINITAS ID>  書き出すプレイヤー（省略時は Reflux API Server の今のプレイヤー、無ければ最後にプレーしたプレイヤー）\n" +
+            "  --no-sync                Reflux API Server に接続せず、手元の DB と画像だけで書き出す\n" +
+            "  --refresh-images         書き出し済みの画像もすべて作り直す\n" +
+            "終了コード: 0 = 成功、1 = 失敗、2 = 引数の誤り。ログはデータフォルダの export-pb.log にも残ります。";
+
+        public static int Run(string[] args)
+        {
+            AttachConsole(-1);
+            string dir = null, player = null;
+            bool export = false, noSync = false, refresh = false;
+            for (int i = 0; i < args.Length; i++)
+            {
+                switch (args[i].ToLowerInvariant())
+                {
+                    case "--export-html" or "--export-pb": export = true; break;
+                    case "--no-sync": noSync = true; break;
+                    case "--refresh-images": refresh = true; break;
+                    case "--player" when i + 1 < args.Length: player = args[++i]; break;
+                    case "--help" or "-h" or "/?": Console.WriteLine(Usage); return 0;
+                    default:
+                        if (args[i].StartsWith("-") || dir != null)
+                        {
+                            Console.Error.WriteLine($"引数が正しくありません: {args[i]}\n\n{Usage}");
+                            return 2;
+                        }
+                        dir = args[i];
+                        break;
+                }
+            }
+            if (!export)
+            {
+                Console.Error.WriteLine(Usage);
+                return 2;
+            }
+            try
+            {
+                return Export(dir, player, noSync, refresh).GetAwaiter().GetResult();
+            }
+            catch (Exception e)
+            {
+                Log($"失敗しました: {e}");
+                return 1;
+            }
+        }
+
+        static async Task<int> Export(string dir, string player, bool noSync, bool refresh)
+        {
+            var settings = ClientSettings.Load();
+            dir ??= settings.PbHtmlExportDir;
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                Console.Error.WriteLine($"出力先フォルダを指定してください。\n\n{Usage}");
+                return 2;
+            }
+            dir = Path.GetFullPath(dir);
+            ScreenshotStore.Settings = settings;
+            if (AppPaths.TakenOverFrom != null) { Log($"旧 Score Manager のデータを {AppPaths.TakenOverFrom} から {AppPaths.DataDirectory} に引き継ぎました"); }
+            if (AppPaths.TakeOverError != null) { Log($"旧 Score Manager のデータを引き継げませんでした: {AppPaths.TakeOverError}"); }
+            using var db = new ScoreDatabase(AppPaths.DatabasePath);
+            using var api = noSync ? null : new ApiClient(settings.Host, settings.Port, settings.ApiKey);
+            string corePlayer = null;
+            if (api != null)
+            {
+                try
+                {
+                    corePlayer = await Sync(api, db, settings);
+                }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+                {
+                    Log($"Reflux API Server {api.BaseAddress} に接続できないため、手元の DB と画像で書き出します（{e.Message}）");
+                }
+            }
+
+            var id = player != null ? NormalizeId(player)
+                : corePlayer ?? db.GetPlays(null, null, null, null, null, null).FirstOrDefault()?.InfinitasId;
+            if (string.IsNullOrEmpty(id))
+            {
+                Log("プレー履歴がありません");
+                return 1;
+            }
+            if (!db.GetPlayers().Contains(id))
+            {
+                Log($"プレイヤー {Names.FormatInfinitasId(id)} のプレー履歴がありません（あるのは {string.Join(", ", db.GetPlayers().Select(Names.FormatInfinitasId))}）");
+                return 1;
+            }
+            var r = await HtmlExport.RunAsync(db, id, settings, dir, refresh, Log);
+            Log(Describe(r, id));
+            return 0;
+        }
+
+        /// <summary>
+        /// What the window's sync takes, once: the songs, scores and clear rates the core has read (none while INFINITAS was not read
+        /// since the core started), the new plays and the list of screenshots. Returns the core's player
+        /// </summary>
+        static async Task<string> Sync(ApiClient api, ScoreDatabase db, ClientSettings settings)
+        {
+            var status = await api.GetStatusAsync();
+            if (settings.RememberDjName(status.InfinitasId, status.DjName))
+            {
+                try { settings.Save(); } catch { /* used for this export anyway */ }
+            }
+            var got = new List<string>();
+            if (status.SongsRevision > 0)
+            {
+                var songs = await api.GetSongsAsync();
+                db.SaveSongsAndCharts(songs, await api.GetChartsAsync(), status.GameVersion);
+                db.SetSynced("songs", DateTime.UtcNow);
+                got.Add($"曲 {songs.Count}");
+            }
+            if (status.ScoresRevision > 0)
+            {
+                var scores = await api.GetScoresAsync();
+                db.SaveScores(scores, status.InfinitasId);
+                db.SetSynced("scores", DateTime.UtcNow);
+                got.Add($"スコア {scores.Count}");
+            }
+            if (status.ClearRatesRevision > 0)
+            {
+                db.SaveClearRates(await api.GetClearRatesAsync());
+                db.SetSynced("clearRates", DateTime.UtcNow);
+            }
+            var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
+            db.SetSynced("plays", DateTime.UtcNow);
+            Plugins.PluginHost.Database = db;
+            Plugins.PluginHost.Client = () => api;
+            Plugins.PluginHost.Status = Log;
+            await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = true, PlaysAdded = added > 0 });
+            Plugins.PluginHost.Client = () => null;
+            got.Add($"新しいプレー {added}");
+            try
+            {
+                ScreenshotStore.SetAvailable(await api.GetScreenshotsAsync());
+                ScreenshotStore.Client = () => api;
+            }
+            catch (HttpRequestException) { /* Core without screenshot support */ }
+            Log($"Reflux API Server {api.BaseAddress} から取得しました: {string.Join("・", got)}" +
+                (status.ScoresRevision > 0 ? "" : "（Reflux API Server がまだゲームのスコアを読んでいないため、スコアは手元の DB のまま）"));
+            return status.InfinitasId;
+        }
+
+        /// <summary>C-1234-5678-9012 or C123456789012 → C123456789012 (as stored)</summary>
+        public static string NormalizeId(string id) => id.Replace("-", "").Trim().ToUpperInvariant();
+
+        public static string Describe(HtmlExport.Result r, string id) =>
+            $"{Names.FormatInfinitasId(id)} の HTML を書き出しました（譜面 {r.Charts}・自己ベスト更新 {r.Updates} 件）: {r.IndexPath}\n" +
+            $"  画像 {r.Images} 枚（新しく書いた {r.ImagesWritten}・消した {r.ImagesDeleted}" +
+            (r.ImagesMissing > 0 ? $"・取得できなかった {r.ImagesMissing}" : "") + "）";
+
+        static void Log(string message)
+        {
+            Console.WriteLine(message);
+            try
+            {
+                File.AppendAllText(AppPaths.Data("export-pb.log"),
+                    string.Join("", message.Split('\n').Select(l => $"{DateTime.Now:yyyy/MM/dd HH:mm:ss} {l}\r\n")));
+            }
+            catch { /* the console still has it */ }
+        }
+    }
+}

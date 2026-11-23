@@ -1,0 +1,288 @@
+namespace BeatLedger
+{
+    /// <summary>
+    /// Play history from the local play table (synced from the core's /api/plays). Newest first, filtered by player
+    /// (INFINITAS ID), period, play side and title. With a fixed chart it shows that chart's history only (score list double-click).
+    /// </summary>
+    public sealed class PlayHistoryView : UserControl
+    {
+        record Column(string Header, int Width, HorizontalAlignment Align, Func<PlayRow, string> Text, Func<PlayRow, IComparable> Key);
+
+        static string N(int? v) => v?.ToString() ?? "";
+
+        static readonly Column[] Columns =
+        {
+            new("日時", 140, HorizontalAlignment.Left, r => r.Time.ToLocalTime().ToString("yyyy/MM/dd HH:mm"), r => r.Time),
+            new("画像", 40, HorizontalAlignment.Center, r => ScreenshotStore.Has(r) ? "○" : "", r => ScreenshotStore.Has(r)),
+            new("曲名", 230, HorizontalAlignment.Left, r => r.Title, r => r.Title),
+            new("譜面", 50, HorizontalAlignment.Left, r => r.DifficultyLabel, r => r.DifficultyLabel),
+            /* DOUBLE BATTLE category (DoubleBattle) */
+            new("DB部門", 60, HorizontalAlignment.Left, r => r.DbCategory == null ? "" : DoubleBattle.Name(r.DbCategory),
+                r => r.DbCategory == null ? -1 : Array.FindIndex(DoubleBattle.Categories, c => c.code == r.DbCategory)),
+            new("Lv", 35, HorizontalAlignment.Right, r => N(r.Level), r => r.Level ?? -1),
+            new("クリアランプ", 120, HorizontalAlignment.Left, r => r.LampName, r => Array.IndexOf(Names.ClearMarks, r.LampName)),
+            new("DJ LEVEL", 70, HorizontalAlignment.Left, r => r.Grade, r => Array.IndexOf(Names.DjLevels, r.Grade)),
+            new("EXスコア", 70, HorizontalAlignment.Right, r => N(r.ExScore), r => r.ExScore ?? -1),
+            new("ミス", 45, HorizontalAlignment.Right, r => r.MissCount?.ToString() ?? "-", r => r.MissCount ?? int.MaxValue),
+            new("PG", 45, HorizontalAlignment.Right, r => N(r.PGreat), r => r.PGreat ?? -1),
+            new("GR", 45, HorizontalAlignment.Right, r => N(r.Great), r => r.Great ?? -1),
+            new("GD", 40, HorizontalAlignment.Right, r => N(r.Good), r => r.Good ?? -1),
+            new("BD", 40, HorizontalAlignment.Right, r => N(r.Bad), r => r.Bad ?? -1),
+            new("PR", 40, HorizontalAlignment.Right, r => N(r.Poor), r => r.Poor ?? -1),
+            new("CB", 40, HorizontalAlignment.Right, r => N(r.ComboBreak), r => r.ComboBreak ?? -1),
+            new("FAST", 45, HorizontalAlignment.Right, r => N(r.Fast), r => r.Fast ?? -1),
+            new("SLOW", 45, HorizontalAlignment.Right, r => N(r.Slow), r => r.Slow ?? -1),
+            new("ゲージ", 50, HorizontalAlignment.Right, r => r.GaugePercent.HasValue ? r.GaugePercent + "%" : "", r => r.GaugePercent ?? -1),
+            new("途中終了", 60, HorizontalAlignment.Left, PlayEnd.Label, PlayEnd.Label),
+            /* The result screen's DEAD / MEASURE: sorted by the notes left */
+            new("終了位置", 120, HorizontalAlignment.Left, r => r.EndText, r => r.EndNote is int n && r.Notes is int all ? all - n : int.MaxValue),
+            /* Notes taken out by AUTO SCRATCH / LEGACY NOTE (AssistNotes, from the chart the core read) */
+            new("ノーツ", 50, HorizontalAlignment.Right, r => N(r.Notes), r => r.Notes ?? -1),
+            new("アシスト除外", 130, HorizontalAlignment.Left, r => r.Assisted?.Label ?? "", r => r.Assisted?.Removed ?? -1),
+            new("正味ノーツ", 70, HorizontalAlignment.Right, r => r.Assisted is { } a ? (a.Estimated ? "≈" : "") + a.Net : "", r => r.Assisted?.Net ?? -1),
+            new("オプション", 230, HorizontalAlignment.Left, r => r.Options, r => r.Options),
+            new("プレイヤー", 130, HorizontalAlignment.Left, r => Names.FormatInfinitasId(r.InfinitasId), r => r.InfinitasId ?? ""),
+        };
+
+        readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true };
+        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        readonly ComboBox period = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+        /// <summary>From / to day of the period (both ends included). Unchecked = open. Typed or picked from the calendar</summary>
+        readonly DateTimePicker fromDay = DayPicker(), toDay = DayPicker();
+        bool settingDays;
+        const int PeriodCustom = 4;
+        readonly ComboBox side = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
+        readonly TextBox search = new() { Width = 200, PlaceholderText = "曲名で絞り込み" };
+        readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
+        readonly string fixedSong, fixedDifficulty, fixedDbCategory;
+        ScoreDatabase db;
+        int sortColumn = 0;
+        bool sortDescending = true;
+
+        /// <param name="songId">With a chart: show only that chart's plays (all periods)</param>
+        /// <param name="dbCategory">With a chart: its DOUBLE BATTLE plays of that category instead of the chart's own</param>
+        public PlayHistoryView(string songId = null, string difficulty = null, string dbCategory = null)
+        {
+            fixedSong = songId;
+            fixedDifficulty = difficulty;
+            fixedDbCategory = dbCategory;
+            Dock = DockStyle.Fill;
+            foreach (var c in Columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
+            list.ColumnClick += (_, e) =>
+            {
+                sortDescending = sortColumn == e.Column ? !sortDescending : e.Column == 0;
+                sortColumn = e.Column;
+                list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+            };
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?.SetValue(list, true);
+            var miDelete = new ToolStripMenuItem("リザルト画像を削除...", null, (_, _) => DeleteScreenshot());
+            TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" }, miDelete);
+            list.ContextMenuStrip.Opening += (_, _) =>
+                miDelete.Enabled = list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is PlayRow r && ScreenshotStore.Has(r);
+            list.DoubleClick += (_, _) => OpenScreenshot();
+            list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; } };
+
+            period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間", "期間指定" });
+            period.SelectedIndex = fixedSong == null ? 1 : 3;
+            ShowPeriodDays();
+            side.Items.AddRange(new object[] { "すべて", "SP", "DP", "DB" });
+            side.SelectedIndex = 0;
+
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            void Add(string label, Control c)
+            {
+                top.Controls.Add(new Label { Text = label, AutoSize = true, Padding = new Padding(6, 6, 0, 0) });
+                top.Controls.Add(c);
+            }
+            Add("プレイヤー:", player);
+            if (fixedSong == null)
+            {
+                Add("期間:", period);
+                top.Controls.Add(fromDay);
+                top.Controls.Add(new Label { Text = "〜", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+                top.Controls.Add(toDay);
+                Add("種別:", side);
+                Add("", search);
+            }
+            player.SelectedIndexChanged += (_, _) => Reload();
+            period.SelectedIndexChanged += (_, _) => { ShowPeriodDays(); Reload(); };
+            foreach (var picker in new[] { fromDay, toDay })
+            {
+                /* Changing a day switches to 期間指定 */
+                picker.ValueChanged += (_, _) =>
+                {
+                    if (settingDays) { return; }
+                    if (period.SelectedIndex != PeriodCustom) { settingDays = true; period.SelectedIndex = PeriodCustom; settingDays = false; }
+                    Reload();
+                };
+            }
+            side.SelectedIndexChanged += (_, _) => Reload();
+            search.TextChanged += (_, _) => Reload();
+
+            Controls.Add(list);
+            Controls.Add(summary);
+            Controls.Add(top);
+        }
+
+        /// <summary>Refresh the player list and the rows (called after a sync, and by the filters)</summary>
+        public void Reload(ScoreDatabase database)
+        {
+            db = database;
+            PlayerItem.Fill(player, db);
+            Reload();
+        }
+
+        static DateTimePicker DayPicker() => new()
+        {
+            Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy/MM/dd", Width = 120, ShowCheckBox = true, Margin = new Padding(3, 3, 0, 3),
+        };
+
+        /// <summary>Days of the period chosen in the list (local days, both included), null = open</summary>
+        (DateTime? from, DateTime? to) PresetDays() => period.SelectedIndex switch
+        {
+            0 => (DateTime.Today, DateTime.Today),
+            1 => (DateTime.Today.AddDays(-6), DateTime.Today),
+            2 => (DateTime.Today.AddDays(-29), DateTime.Today),
+            _ => (null, null),
+        };
+
+        /// <summary>Show the chosen period in the day pickers (期間指定 keeps what is there)</summary>
+        void ShowPeriodDays()
+        {
+            if (period.SelectedIndex == PeriodCustom || settingDays) { return; }
+            var (from, to) = PresetDays();
+            settingDays = true;
+            fromDay.Value = from ?? DateTime.Today;
+            fromDay.Checked = from.HasValue;
+            toDay.Value = to ?? DateTime.Today;
+            toDay.Checked = to.HasValue;
+            settingDays = false;
+        }
+
+        void Reload()
+        {
+            if (db == null || player.SelectedItem == null || settingDays) { return; }
+            DateTime? from = null, to = null;
+            if (fixedSong == null)
+            {
+                if (period.SelectedIndex == PeriodCustom)
+                {
+                    from = fromDay.Checked ? fromDay.Value.Date : null;
+                    to = toDay.Checked ? toDay.Value.Date : null;
+                }
+                else { (from, to) = PresetDays(); }
+            }
+            var rows = db.GetPlays(((PlayerItem)player.SelectedItem).Id, from?.ToUniversalTime(),
+                fixedSong != null || side.SelectedIndex == 0 ? null : (string)side.SelectedItem,
+                fixedSong == null ? search.Text : null, fixedSong, fixedDifficulty, to?.AddDays(1).ToUniversalTime(), fixedDbCategory);
+            list.BeginUpdate();
+            list.Items.Clear();
+            list.Items.AddRange(rows.Select(r =>
+            {
+                var item = new ListViewItem(Columns[0].Text(r)) { Tag = r };
+                foreach (var c in Columns.Skip(1)) { item.SubItems.Add(c.Text(r) ?? ""); }
+                return item;
+            }).ToArray());
+            list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+            list.EndUpdate();
+            var days = rows.Select(r => r.Time.ToLocalTime().Date).Distinct().Count();
+            summary.Text = $"{rows.Count} プレー（{days} 日）" +
+                (fixedSong == null ? "" : rows.Count > 0 ? $"　最高 EX {rows.Max(r => r.ExScore ?? 0)}" : "");
+        }
+
+        /// <summary>Every play of every player, newest first, for Excel</summary>
+        public ExcelSheet ExportSheet(string name)
+        {
+            var rows = db?.GetPlays(null, null, null, null, null, null) ?? new List<PlayRow>();
+            return new ExcelSheet(name, Columns.Select(c => c.Header), Columns.Select(c => c.Align == HorizontalAlignment.Right),
+                rows.Select(r => Columns.Select(c => c.Text(r) ?? "").ToArray()));
+        }
+
+        void OpenScreenshot()
+        {
+            if (list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is PlayRow r)) { return; }
+            using var dialog = new ScreenshotDialog(r);
+            dialog.ShowDialog(FindForm());
+            if (dialog.Deleted) { RefreshScreenshots(); }
+            else { list.Refresh(); } /* The image column may change once it is kept locally */
+        }
+
+        void DeleteScreenshot()
+        {
+            if (list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is PlayRow r) || !ScreenshotStore.Has(r)) { return; }
+            if (ScreenshotStore.ConfirmDelete(FindForm(), r)) { RefreshScreenshots(); }
+        }
+
+        /// <summary>Redraw the image column after the list of screenshots changed</summary>
+        public void RefreshScreenshots()
+        {
+            if (db != null) { Reload(); }
+        }
+
+        sealed class Comparer : System.Collections.IComparer
+        {
+            readonly Column column;
+            readonly bool descending;
+            public Comparer(Column column, bool descending) { this.column = column; this.descending = descending; }
+            public int Compare(object x, object y)
+            {
+                var a = (PlayRow)((ListViewItem)x).Tag;
+                var b = (PlayRow)((ListViewItem)y).Tag;
+                int c = Comparer<IComparable>.Default.Compare(column.Key(a), column.Key(b));
+                if (c == 0) { c = a.Time.CompareTo(b.Time); }
+                return descending ? -c : c;
+            }
+        }
+    }
+
+    /// <summary>History of one chart in its own window (score list double-click)</summary>
+    public sealed class PlayHistoryDialog : Form
+    {
+        /// <param name="dbCategory">The DOUBLE BATTLE plays of that category (DB tabs of the score list)</param>
+        public PlayHistoryDialog(ScoreDatabase db, string songId, string difficulty, string title, string dbCategory = null)
+        {
+            Text = dbCategory == null ? $"プレー履歴: {title} [{difficulty}]"
+                : $"プレー履歴: {title} [DB{difficulty[^1]}・{DoubleBattle.Name(dbCategory)}]";
+            Width = 1500;
+            Height = 600;
+            StartPosition = FormStartPosition.CenterParent;
+            ShowInTaskbar = false;
+            var view = new PlayHistoryView(songId, difficulty, dbCategory);
+            Controls.Add(view);
+            view.Reload(db);
+            KeyPreview = true;
+            KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { Close(); } };
+        }
+    }
+
+    /// <summary>Item of the player combo boxes of the play history tabs (null = every player)</summary>
+    internal sealed record PlayerItem(string Id)
+    {
+        public override string ToString() => Id == null ? "全員" : Names.FormatInfinitasId(Id) + (Id == CurrentPlayer.InfinitasId ? "（今のプレイヤー）" : "");
+
+        /// <summary>Refresh the players of the combo box, keeping the selection (the current player at first)</summary>
+        public static void Fill(ComboBox player, ScoreDatabase db)
+        {
+            var ids = db.GetPlayers();
+            if (CurrentPlayer.InfinitasId != null && !ids.Contains(CurrentPlayer.InfinitasId)) { ids.Insert(0, CurrentPlayer.InfinitasId); }
+            var keep = (player.SelectedItem as PlayerItem)?.Id ?? CurrentPlayer.InfinitasId;
+            var items = new List<PlayerItem> { new PlayerItem((string)null) };
+            items.AddRange(ids.Select(i => new PlayerItem(i)));
+            if (!items.Select(i => i.Id).SequenceEqual(player.Items.Cast<PlayerItem>().Select(i => i.Id)))
+            {
+                player.BeginUpdate();
+                player.Items.Clear();
+                player.Items.AddRange(items.ToArray());
+                player.EndUpdate();
+                player.SelectedItem = items.FirstOrDefault(i => i.Id == keep) ?? items[0];
+            }
+        }
+    }
+
+    /// <summary>INFINITAS ID of the player currently logged in to the game the client is connected to</summary>
+    public static class CurrentPlayer
+    {
+        public static string InfinitasId { get; set; }
+    }
+}
