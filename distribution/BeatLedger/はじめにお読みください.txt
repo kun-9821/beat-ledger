@@ -14,14 +14,12 @@ INFINITAS を遊んでいるPCで動く Reflux API Server（Reflux のカスタ�
 接続設定（client.json）と取得したデータ（beat-ledger.db）は、%LOCALAPPDATA%\BeatLedger に作られます
 （このフォルダに client.json か beat-ledger.db を置いたときは、このフォルダを使います）。
 どちらを使っているかは、起動直後に画面の一番下に出ます。
-以前の Reflux INFINITAS Score Manager のデータ（reflux-client.db など）は、初めて起動したときに
-C:\RefluxScoreManager・%LOCALAPPDATA%\RefluxScoreManager・このフォルダから自動でコピーして引き継ぎます（元のフォルダはそのまま残ります）。
 
 beat-ledger.db にはプレー履歴がたまっていきます。消さないでください
 （消しても次の接続で取り直しますが、ゲームPC側の記録が残っている分だけになります）。
 
 ■ アーケード版（AC）のスコアとの比較
-KONAMI のサイトからダウンロードしたスコア CSV（SP・DP の2ファイル）を、「AC比較」タブの
+beatmania IIDX の公式サイト（KONAMI）からダウンロードしたスコア CSV（SP・DP の2ファイル）を、「AC比較」タブの
 「CSVを取り込む...」で読み込むと、INFINITAS の自己ベストと並べて比べられます。
 CSV は AC のバージョンごと（copula 以降）に持てて、「比べる AC」で切り替えます。
 バージョンは CSV の中身で決まるので、バージョンごとのフォルダに分けて置いておけば、
@@ -41,14 +39,13 @@ CSV は AC のバージョンごと（copula 以降）に持てて、「比べ�
 自己ベスト更新の「表示」でリザルト画像、統計の数値のクリックで対象の譜面一覧を開けます。
 曲・譜面のデータ（data\charts.js）とスコア（data\scores.js）と自己ベスト更新（data\pb.js）は別のファイルなので、
 ゲームの更新が無ければ曲のデータはブラウザのキャッシュが使われます。
-AC のスコアは AC のバージョンごとのファイル（datac-NN.js）で、ページでそのバージョンを選んだときに読み込みます。
+AC のスコアは AC のバージョンごとのファイル（data\ac-NN.js）で、ページでそのバージョンを選んだときに読み込みます。
 リザルト画像は更新のあったプレーの分だけで、書き出し済みのものは書き直しません（差分だけ増えます）。
 画像のライバルの DJ NAME は隠します（client.json の PbHtmlMaskRivalNames を false にすると隠しません）。
 
 画面を出さずに書き出すこともできます（タスク スケジューラーで毎日、など）:
   BeatLedger.exe --export-html <出力先フォルダ> [--player <INFINITAS ID>] [--no-sync] [--refresh-images]
 client.json の接続先から新しいプレー・スコアを取ってから書き出します（つながらなければ手元のデータで書き出します）。
-（--export-pb は以前の名前で、同じ動きです）
 出力先を省略すると、前回画面から書き出したフォルダです。結果はこのフォルダ（データの保存場所）の export-pb.log に残り、
 終了コードは 0 = 成功、1 = 失敗、2 = 引数の誤りです。--help で使い方を表示します。
 

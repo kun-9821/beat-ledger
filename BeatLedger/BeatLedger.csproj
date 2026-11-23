@@ -10,7 +10,7 @@
     <AssemblyName>BeatLedger</AssemblyName>
     <Product>Beat Ledger</Product>
     <AssemblyTitle>Beat Ledger</AssemblyTitle>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <ApplicationIcon>Resources\icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>

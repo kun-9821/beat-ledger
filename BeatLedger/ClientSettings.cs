@@ -24,7 +24,7 @@ namespace BeatLedger
         public bool PbShowBest { get; set; } = true;
         /// <summary>
         /// DOUBLE BATTLE: the DB category tabs of 曲スコア一覧 / 統計, DB plays in プレー履歴 / 自己ベスト更新 and DB in the HTML export.
-        /// Off by default (DB is a niche many don't play, user's choice)
+        /// Off by default (DB is a niche many don't play)
         /// </summary>
         public bool ShowDoubleBattle { get; set; }
         /// <summary>曲スコア一覧: the folder tree shows each folder's DJ LEVEL (the lowest of its charts) beside the clear lamp</summary>
@@ -81,7 +81,7 @@ namespace BeatLedger
     }
 
     /// <summary>
-    /// 狙い目 thresholds (user's defaults, 2026-11-12). DJ LEVEL: EX score short of the level by at most this much.
+    /// 狙い目 thresholds. DJ LEVEL: EX score short of the level by at most this much.
     /// Clear lamps: miss count at most this much
     /// </summary>
     public class TargetThresholds

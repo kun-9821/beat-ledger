@@ -1,0 +1,47 @@
+# Beat Ledger のデータと設定
+
+`BeatLedger.exe` の起動のしかた、データの置き場所、設定ファイル、プラグインの仕様。画面は [BeatLedger_GUI仕様.md](BeatLedger_GUI仕様.md)、静的 HTML の書き出しは [BeatLedger_HTML書き出し仕様.md](BeatLedger_HTML書き出し仕様.md)。
+
+## 1. 起動とデータの置き場所
+
+| 項目 | 内容 |
+|---|---|
+| 起動 | 引数なし → 画面。`--export-html` など → 画面を出さずに HTML を書き出す（HTML の仕様書の「実行のしかた」） |
+| データの保存先 | `%LOCALAPPDATA%\BeatLedger`。exe の隣に `client.json` か `beat-ledger.db` があればそちら（持ち運び用）。起動時にステータスバーに表示 |
+| `client.json` | 接続先と画面の設定（2章） |
+| `beat-ledger.db` | SQLite。曲・譜面・自己ベスト・クリアレート・ライバル・プレー履歴・AC のスコア・フォルダ（スキーマは `ScoreDatabase.cs` の先頭） |
+| `screenshots/` | リザルト画像のキャッシュ（Reflux API Server から取ったもの） |
+| `music-alias.tsv` | AC の曲名の別名（同梱、exe の隣） |
+| `music-alias.user.tsv` | 自分で足した別名（データの保存先） |
+| `export-pb.log` | コマンドラインの HTML 書き出しのログ |
+
+配布物を作って入れるときは `build-dist-*.bat` のあと `install-client.bat [フォルダ] [self-contained|framework-dependent]`（既定は `C:\BeatLedger`。起動中は入れられない）。
+
+## 2. 設定ファイル（client.json）
+
+| キー | 初期値 | 内容 |
+|---|---|---|
+| `Host` / `Port` / `ApiKey` | localhost / 8790 / 空 | Reflux API Server の接続先 |
+| `PollIntervalMs` | 2000 | 状態を見る間隔（最小 500） |
+| `AcNormalizeTitles` | false | AC の曲名を機械的に正規化しても照合する |
+| `AcVersion` | null | AC比較で比べる AC のバージョン（null は最新） |
+| `PbDanAboveAssist` | true | 段位Gクリアを ASSIST CLEAR の上に置く |
+| `FolderDjLevelLamp` | true | 曲スコア一覧のフォルダランプに DJ LEVEL も出す |
+| `FolderLampAnimation` | true | 曲スコア一覧のフォルダランプを光らせる（FAILED・EXHARD・FC） |
+| `PbShowBest` | true | 自己ベスト更新で、更新しなかった欄に自己ベストを併記（HTML の初期状態も） |
+| `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |
+| `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |
+| `PbHtmlMaskRivalNames` | true | HTML の画像でライバルの DJ NAME を隠す（画面のチェックとは別） |
+| `Targets` | （GUI 仕様の 3.4） | 狙い目の閾値（初期値は [GUI 仕様の 3.4 狙い目](BeatLedger_GUI仕様.md)） |
+| `TargetAcVersion` | null | 狙い目の AC再現で比べる AC のバージョン |
+| `DjNames` | {} | INFINITAS ID → DJ NAME（Reflux API Server から覚えたもの） |
+| `ShowDoubleBattle` | false | DOUBLE BATTLE を出す（[GUI 仕様の 7章](BeatLedger_GUI仕様.md)。DB はやらない人も多いので初期値はオフ） |
+
+## 3. プラグイン
+
+exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・コマンドラインとも。`Plugins.cs`）。読めなかった DLL は起動時のステータスバーに理由を出す。
+
+- `BeatLedger.Plugins.IClientPlugin`（引数なしのコンストラクタを持つ public クラス）を実装し、クライアントの exe のアセンブリ（net9.0-windows）を参照してビルドする。Microsoft.Data.Sqlite などはクライアントのものを使う
+- `IClientHost`（`ApiVersion` = 1）でできること: Reflux API Server の API の GET、クライアントの SQLite（同期・書き出しと順番に使う）、同期のたびの通知（Reflux API Server の `status.pluginRevisions` を見て取得する。データを変えたら true を返すと表示を更新する）、表示の更新の前の通知、曲スコア一覧の右端の列（DOUBLE BATTLE の一覧に出すかどうかも）と一覧の下の文、マスターの表、接続欄のボタン、ステータスバーの文
+- プラグインの設定は、データフォルダの `plugins\` に各プラグインが自分で持つ（`client.json` には入れない）
+- HTML 書き出しにはプラグインの列・表は入らない

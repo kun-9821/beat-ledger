@@ -597,7 +597,7 @@ namespace BeatLedger
         public string Text => $"クリアランプ {LampWin:N0}勝 {LampLose:N0}敗 {LampDraw:N0}分　EXスコア {ExWin:N0}勝 {ExLose:N0}敗 {ExDraw:N0}分";
     }
 
-    /// <summary>Songs and charts on each side and on both, the way the user asked for: "INF 全 N曲 n譜面、AC 全 N曲 n譜面、共通 N曲 n譜面"</summary>
+    /// <summary>Songs and charts on each side and on both, shown as "INF 全 N曲 n譜面、AC 全 N曲 n譜面、共通 N曲 n譜面"</summary>
     public readonly record struct AcCounts(int InfSongs, int InfCharts, int AcSongs, int AcCharts, int BothSongs, int BothCharts)
     {
         public static bool OnInf(AcChartRow r, bool includeHidden) => r.InInf && (includeHidden || !r.InfHidden);

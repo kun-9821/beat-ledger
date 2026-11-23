@@ -2,7 +2,7 @@ namespace BeatLedger
 {
     /// <summary>
     /// DOUBLE BATTLE (DB): the SP chart on both sides. The game keeps no best for it, so the client makes one per category from the plays
-    /// (docs/DB部門分類.md, user's choice 2026-11-15):
+    /// (docs/DB部門分類.md):
     ///  - 皿有DB: without AUTO SCRATCH (any random)
     ///  - with AUTO SCRATCH: DBM系 when either side is fixed (OFF / MIRROR, and SYNCHRONIZE / SYMMETRY RANDOM for now),
     ///    DBSR both S-RANDOM, DBHR both H-RANDOM, DBR系 the other randoms (RANDOM / R-RANDOM / S-RANDOM / H-RANDOM mixed)

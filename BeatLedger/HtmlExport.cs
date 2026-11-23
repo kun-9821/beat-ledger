@@ -9,7 +9,7 @@ namespace BeatLedger
 {
     /// <summary>
     /// Writes a static site of one player: the 曲スコア一覧, 自己ベスト更新, 統計 and AC比較 tabs in one page (no rivals).
-    /// The AC比較 data (datac.js, datac-NN.js) is in HtmlExportAc.cs.
+    /// The AC比較 data (data\ac.js, data\ac-NN.js) is in HtmlExportAc.cs.
     ///   index.html, assets\ (the page's css / js: embedded resources, HtmlSite\)
     ///   data\charts.js  songs, charts and the folders that don't depend on the scores (Lv, series, pack, initial): changes with the game
     ///   data\scores.js  my best of every chart and the clear mark / DJ LEVEL folders: changes after playing

@@ -30,7 +30,7 @@ namespace BeatLedger
         /// <summary>Lamp codes from worst to best</summary>
         /// DAN (段位Gクリア) is the tab's own: a play with the DAN gauge survived to the end. The game keeps no lamp for it (the result
         /// shows NO PLAY), so it isn't a clear lamp anywhere else (no DJ POINT either). It ranks between ASSIST CLEAR and EASY CLEAR
-        /// (an assist clear can be the easier one), or between FAILED and ASSIST CLEAR when the option is off (user's choice).
+        /// (an assist clear can be the easier one), or between FAILED and ASSIST CLEAR when the option is off.
         static readonly string[] DanAboveAssistOrder = { "NP", "F", "AC", "DAN", "EC", "NC", "HC", "EX", "FC", "PFC" };
         static readonly string[] DanBelowAssistOrder = { "NP", "F", "DAN", "AC", "EC", "NC", "HC", "EX", "FC", "PFC" };
         static string[] LampOrder = DanAboveAssistOrder;
@@ -70,7 +70,7 @@ namespace BeatLedger
         }
 
         /// <summary>client.json の PbShowBest: a field the play didn't update shows the best it was compared with (the best after the play)
-        /// beside the play's value, when they differ (user's choice): 2244（ベスト 2489）. A first record has no best</summary>
+        /// beside the play's value, when they differ: 2244（ベスト 2489）. A first record has no best</summary>
         public static bool ShowBest = true;
 
         /* The best's DJ LEVEL is the play's when the EX score went up, else the one compared with */

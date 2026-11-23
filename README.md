@@ -1,0 +1,47 @@
+# Beat Ledger
+
+beatmania IIDX INFINITAS の記録を、別の PC で見るための Windows アプリです。
+ゲーム PC で動く [Reflux API Server（reflux-api）](https://github.com/Yukinori-Sone/reflux-api) に LAN 経由でつなぎ、
+自己ベスト・プレー履歴・ライバル・全国クリアレートなどを手元の SQLite にためて表示します。ゲームのメモリには触りません。
+
+株式会社コナミデジタルエンタテインメント（KONAMI）とは関係のない非公式のツールです。使う場合は自己責任でお願いします。
+beatmania IIDX は株式会社コナミデジタルエンタテインメントの登録商標です。
+
+## できること
+
+| タブ | 内容 |
+|---|---|
+| 曲スコア一覧 | SP・DP（と DOUBLE BATTLE の部門）ごとに、レベル・シリーズ・楽曲パック・頭文字・クリアマーク・DJ LEVEL のフォルダで全譜面のスコアを一覧。フォルダランプ、DJ POINT、DJ LEVEL までの点差、クリアレート、追加日 |
+| 自己ベスト更新 | プレーごとに記録された「プレー直前の自己ベスト」と比べて、いつ・何が・どれだけ更新されたか（ランプ・EX スコア・ミスカウント）を年・月・日ごとに。リザルト画面の画像も開ける |
+| 統計 | レベル・フォルダごとのクリアマーク・DJ LEVEL の集計。セルから対象の譜面一覧。過去の日付の時点での集計 |
+| 狙い目 | あと少しで DJ LEVEL・クリアランプに届く譜面、途中で落ちた譜面 |
+| ライバル比較 | ゲームのライバル（SP・DP 各5人）と1譜面1行で比較、勝敗の集計 |
+| AC比較 | beatmania IIDX の公式サイト（KONAMI）からダウンロードしたアーケード版のスコア CSV を取り込んで比較 |
+| プレー履歴・マスター・Reflux設定 | プレーの記録、ゲームのマスター表、Reflux API Server の動作設定 |
+
+どの表もコピー（TSV）と Excel への書き出しができます。1人分の曲スコア一覧・自己ベスト更新・統計・AC比較を、
+静的な HTML（そのまま Web に置ける）にも書き出せます（コマンドラインからも可）。
+
+## 使い方
+
+配布物の「はじめにお読みください.txt」（[distribution/BeatLedger/](distribution/BeatLedger/)）を見てください。
+ゲーム PC 側の準備は reflux-api の配布物の説明書にあります。
+
+- データは `%LOCALAPPDATA%\BeatLedger`（`client.json`・`beat-ledger.db` など）
+- `plugins\*.dll` を置くと、列・表・ボタンを足すプラグインを読み込みます（[docs/BeatLedger_データと設定.md](docs/BeatLedger_データと設定.md) の「プラグイン」）
+
+## ビルド
+
+- .NET SDK 9（`net9.0-windows`、WinForms）。`dotnet build BeatLedger.sln`
+- 配布物: `build-dist-self-contained.bat`（.NET ランタイム同梱、約 50MB）/ `build-dist-framework-dependent.bat`（.NET 9 デスクトップ ランタイムが必要、約 13MB）で `dist\` に作る。自分の PC に入れるのは `install-client.bat [フォルダ] [種類]`
+
+## 資料
+
+- 画面: [docs/BeatLedger_GUI仕様.md](docs/BeatLedger_GUI仕様.md)
+- 起動・データの置き場所・設定ファイル・プラグイン: [docs/BeatLedger_データと設定.md](docs/BeatLedger_データと設定.md)
+- HTML 書き出し: [docs/BeatLedger_HTML書き出し仕様.md](docs/BeatLedger_HTML書き出し仕様.md)
+- DOUBLE BATTLE の部門分け: [docs/DB部門分類.md](docs/DB部門分類.md)
+
+## ライセンス
+
+MIT（[LICENSE](LICENSE)）

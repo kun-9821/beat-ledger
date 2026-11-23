@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeatLedger", "BeatLedger\BeatLedger.csproj", "{A45446D0-2BA2-4952-8E44-F09EE9F24600}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A45446D0-2BA2-4952-8E44-F09EE9F24600}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A45446D0-2BA2-4952-8E44-F09EE9F24600}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A45446D0-2BA2-4952-8E44-F09EE9F24600}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A45446D0-2BA2-4952-8E44-F09EE9F24600}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {77A5692B-6734-53A0-8591-9CDE7797A011}
+	EndGlobalSection
+EndGlobal

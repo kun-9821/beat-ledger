@@ -638,7 +638,7 @@ ON CONFLICT (group_id) DO UPDATE SET sort_order = excluded.sort_order;", tx);
         ///   level: B or lower 0 / A 10 / AA 15 / AAA 20
         /// A song's DJ POINT is its highest chart within the play side (SP and DP are counted separately).
         /// PERFECT is 30 (not 35 as in the core's Utils.CalculateDJP): INFINITAS stores it as FULL COMBO, PERFECT is Reflux's own record.
-        /// (bemaniwiki's EASY 10 / CLEAR 15 is wrong according to the user.)
+        /// (Not bemaniwiki's EASY 10 / CLEAR 15, which doesn't match the game.)
         /// </summary>
         void CreateViews()
         {
