@@ -7,6 +7,15 @@ namespace BeatLedger
         public int ApiVersion { get; set; }
         public string InstanceId { get; set; }
         public string RefluxVersion { get; set; }
+        /// <summary>The core's custom version number (the N of 1.16.6-custom.N), null from cores before it was sent</summary>
+        public int? CustomRevision { get; set; }
+        /// <summary>
+        /// The custom version number to compare with <see cref="RequiredCoreRevision"/>: cores that don't send it are custom.1
+        /// ("1.16.6+custom.yyyymmdd"), 0 for anything else
+        /// </summary>
+        public int CoreRevision => CustomRevision ?? (RefluxVersion?.Contains("+custom.") == true ? 1 : 0);
+        /// <summary>The oldest Reflux API Server this client works with (1.16.6-custom.N). Raise it when the client starts to need something newer</summary>
+        public const int RequiredCoreRevision = 1;
         public string AttachState { get; set; }
         public DateTime AttachStateSince { get; set; }
         public string Message { get; set; }

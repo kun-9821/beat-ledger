@@ -635,7 +635,9 @@ namespace BeatLedger
             lblGame.Text = Names.GameStateJa(s.GameState);
             lblCurrent.Text = s.GameState == "playing" && s.CurrentChart != null ? $"{s.CurrentChart.Title} [{s.CurrentChart.Difficulty}]" : "-";
             lblVersion.Text = s.GameVersion == null ? $"オフセット {s.OffsetsVersion ?? "-"}" : $"ゲーム {s.GameVersion} / オフセット {s.OffsetsVersion}";
-            lblMessage.Text = string.Join("　", new[] { Names.DataWarningsJa(s.DataWarnings), s.Message }.Where(t => !string.IsNullOrEmpty(t)));
+            var old = s.CoreRevision < StatusDto.RequiredCoreRevision
+                ? $"Reflux API Server が古い版です（この Beat Ledger には custom.{StatusDto.RequiredCoreRevision} 以降が必要）" : null;
+            lblMessage.Text = string.Join("　", new[] { old, Names.DataWarningsJa(s.DataWarnings), s.Message }.Where(t => !string.IsNullOrEmpty(t)));
         }
 
         /// <summary>Last full fetch and the newest fetch of any kind, from sync_info (kept across client restarts)</summary>
