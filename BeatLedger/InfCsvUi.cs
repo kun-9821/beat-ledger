@@ -34,7 +34,7 @@ namespace BeatLedger
             menu.Items.Add("自分の公式CSVを取り込む（統計の「時点」の過去を埋める）...", null, async (_, _) => await ImportOwn());
             menu.Items.Add("公式CSVで埋めた履歴を消す...", null, async (_, _) => await DeleteOwn());
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("公式CSV形式で書き出す...", null, async (_, _) => await Export());
+            menu.Items.Add("公式風CSVを書き出す...", null, async (_, _) => await Export());
             return menu;
         }
 
@@ -233,13 +233,13 @@ namespace BeatLedger
             }
             catch (Exception e)
             {
-                MessageBox.Show(owner, e.Message, "公式CSV形式で書き出せませんでした", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(owner, e.Message, "公式風CSVを書き出せませんでした", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             var text = InfCsvExport.Describe(results, dialog.Folder);
             status(text.Split('\n')[0]);
             if (self == null) { text += "\n\n自分のスコアのプレイヤーが分からないため、自分の分は書き出していません（Reflux API Server から一度取得してください）。"; }
-            MessageBox.Show(owner, text, "公式CSV形式で書き出し", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(owner, text, "公式風CSVの書き出し", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         #endregion
     }
@@ -255,7 +255,7 @@ namespace BeatLedger
 
         public CsvExportDialog(string dir, bool withRivals)
         {
-            Text = "公式CSV形式で書き出し";
+            Text = "公式風CSVの書き出し";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
@@ -280,7 +280,7 @@ namespace BeatLedger
             layout.Controls.Add(new Label
             {
                 AutoSize = true, MaximumSize = new Size(560, 0),
-                Text = "KONAMI の公式サイトの INFINITAS のスコア CSV と同じ形式（C-xxxx-xxxx-xxxx_sp_score.csv / _dp_score.csv）で書き出します。" +
+                Text = "KONAMI の公式サイトの INFINITAS のスコア CSV に似せた形式（公式風CSV。ファイル名・列・並びは公式と同じ C-xxxx-xxxx-xxxx_sp_score.csv / _dp_score.csv）で書き出します。" +
                        "同じ名前のファイルを上書きし、中身が変わらなければ書きません（同期フォルダに置けば共有リンクがそのまま使えます）。\n" +
                        "日付の列は「---」（ゲームは日付を持っていません）。ライバルはミスカウントが「---」、プレー回数が 0 です。\n" +
                        "コマンドラインからも書き出せます（タスク スケジューラーで毎日など）: BeatLedger.exe --export-csv [フォルダ]",

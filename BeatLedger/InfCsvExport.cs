@@ -46,7 +46,7 @@ namespace BeatLedger
         }
 
         public static string Describe(List<FileResult> results, string folder) =>
-            $"公式CSV形式で書き出しました（{results.Count(r => r.Written)} ファイルを更新、{results.Count(r => !r.Written)} ファイルは変化なし）: {folder}\n" +
+            $"公式風CSVを書き出しました（{results.Count(r => r.Written)} ファイルを更新、{results.Count(r => !r.Written)} ファイルは変化なし）: {folder}\n" +
             string.Join("\n", results.Select(r => $"  {Path.GetFileName(r.Path)}  {r.Who}  {r.Songs} 曲{(r.Written ? "" : "（変化なし）")}"));
     }
 }

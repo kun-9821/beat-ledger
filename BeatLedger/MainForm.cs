@@ -130,7 +130,7 @@ namespace BeatLedger
             new ToolTip().SetToolTip(btnCsv,
                 "KONAMI の公式サイトの INFINITAS のスコア CSV:\n" +
                 "・自分の CSV を取り込むと、統計の「時点」で履歴の始まりより前の日付も見られます（最終スコア更新時刻から）\n" +
-                "・自分とゲームのライバルのスコアを同じ形式で書き出せます（コマンドライン: BeatLedger.exe --export-csv）\n" +
+                "・自分とゲームのライバルのスコアを、公式に似せた形式（公式風CSV）で書き出せます（コマンドライン: BeatLedger.exe --export-csv）\n" +
                 "他の人の CSV は「ライバル比較」タブの「CSVライバル」から取り込みます");
             foreach (var view in new[] { spCompare, dpCompare })
             {

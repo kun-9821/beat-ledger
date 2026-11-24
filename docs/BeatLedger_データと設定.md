@@ -6,7 +6,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 起動 | 引数なし → 画面。`--export-html` など → 画面を出さずに HTML を書き出す（HTML の仕様書の「実行のしかた」）。`--export-csv` → 画面を出さずに公式サイトの形式の CSV を書き出す（下） |
+| 起動 | 引数なし → 画面。`--export-html` など → 画面を出さずに HTML を書き出す（HTML の仕様書の「実行のしかた」）。`--export-csv` → 画面を出さずに公式風CSV を書き出す（下） |
 | データの保存先 | `%LOCALAPPDATA%\BeatLedger`。exe の隣に `client.json` か `beat-ledger.db` があればそちら（持ち運び用）。起動時にステータスバーに表示 |
 | `client.json` | 接続先と画面の設定（2章） |
 | `beat-ledger.db` | SQLite。曲・譜面・自己ベスト・クリアレート・ライバル・プレー履歴・AC のスコア・フォルダ（スキーマは `ScoreDatabase.cs` の先頭） |
@@ -16,13 +16,13 @@
 | `inf-csv-names.tsv` | 公式サイトの INFINITAS のスコア CSV が、ゲームと違う書き方をしている曲のタイトル・アーティスト（同梱、exe の隣。[GUI 仕様の 8章](BeatLedger_GUI仕様.md)） |
 | `export-pb.log` | コマンドラインの書き出し（HTML・CSV）のログ |
 
-### 公式サイトの形式の CSV の書き出し（コマンドライン）
+### 公式風CSVの書き出し（コマンドライン）
 
 ```
 BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 ```
 
-- 自分（と、ゲームのライバル）のスコアを、KONAMI の公式サイトの INFINITAS のスコア CSV と同じ形式で書く（`C-xxxx-xxxx-xxxx_sp_score.csv` / `_dp_score.csv`。中身は [GUI 仕様の 8.3](BeatLedger_GUI仕様.md)）。同じ名前のファイルを上書きし、中身が変わらなければ書かない
+- 自分（と、ゲームのライバル）のスコアを、KONAMI の公式サイトの INFINITAS のスコア CSV に似せた形式（公式風CSV）で書く（`C-xxxx-xxxx-xxxx_sp_score.csv` / `_dp_score.csv`。中身は [GUI 仕様の 8.3](BeatLedger_GUI仕様.md)）。同じ名前のファイルを上書きし、中身が変わらなければ書かない
 - 出力先を省略すると `client.json` の `CsvExportDir`（画面から書き出したフォルダ）、それも無ければ `ドキュメント\BeatLedger\csv`
 - 先に `client.json` の接続先の Reflux API Server から、曲・自己ベスト・クリアレート・ライバル・新しいプレーを取る（つながらなければ手元の DB のまま）。`--no-sync` で取らない
 - `--no-rivals`: 自分の分だけ（省略時は `client.json` の `CsvExportRivals`）
@@ -46,8 +46,8 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |
 | `PbHtmlMaskRivalNames` | true | HTML の画像でライバルの DJ NAME を隠す（画面のチェックとは別） |
-| `CsvExportDir` | null | 公式サイトの形式の CSV の書き出し先（前回のフォルダ。コマンドラインの省略時も。null は `ドキュメント\BeatLedger\csv`） |
-| `CsvExportRivals` | true | 公式サイトの形式の CSV に、ゲームのライバルの分も書く |
+| `CsvExportDir` | null | 公式風CSV の書き出し先（前回のフォルダ。コマンドラインの省略時も。null は `ドキュメント\BeatLedger\csv`） |
+| `CsvExportRivals` | true | 公式風CSV に、ゲームのライバルの分も書く |
 | `Targets` | （GUI 仕様の 3.4） | 狙い目の閾値（初期値は [GUI 仕様の 3.4 狙い目](BeatLedger_GUI仕様.md)） |
 | `TargetAcVersion` | null | 狙い目の AC再現で比べる AC のバージョン |
 | `DjNames` | {} | INFINITAS ID → DJ NAME（Reflux API Server から覚えたもの） |

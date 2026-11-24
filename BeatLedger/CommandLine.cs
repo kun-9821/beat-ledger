@@ -28,7 +28,7 @@ namespace BeatLedger
             "  --refresh-images         書き出し済みの画像もすべて作り直す\n" +
             "\n" +
             "使い方: BeatLedger.exe --export-csv [出力先フォルダ] [オプション]\n" +
-            "  自分（と、ゲームのライバル）のスコアを KONAMI の公式サイトの INFINITAS のスコア CSV と同じ形式で書き出します\n" +
+            "  自分（と、ゲームのライバル）のスコアを KONAMI の公式サイトの INFINITAS のスコア CSV に似せた形式（公式風CSV）で書き出します\n" +
             "  （C-xxxx-xxxx-xxxx_sp_score.csv / _dp_score.csv。日付の列は「---」）。同じ名前のファイルを上書きし、変化が無ければ書きません。\n" +
             "  出力先を省略すると、前回画面から書き出したフォルダ（client.json の CsvExportDir、未設定ならドキュメント\\BeatLedger\\csv）。\n" +
             "オプション:\n" +
