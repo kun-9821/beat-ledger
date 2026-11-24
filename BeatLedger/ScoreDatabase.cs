@@ -181,7 +181,13 @@ namespace BeatLedger
         public int Index { get; set; }
         public string InfinitasId { get; set; }
         public string DjName { get; set; }
-        public override string ToString() => $"{DjName}（{InfinitasId}）";
+        /// <summary>Imported from a score CSV of the KONAMI site (CSV rival, idx 100 and up), not the game's rival</summary>
+        public bool Csv { get; set; }
+        /// <summary>CSV rival: the newest date in the file (yyyy-MM-dd HH:mm)</summary>
+        public string DataAt { get; set; }
+        /// <summary>The name as shown: CSV rivals get "［CSV］"</summary>
+        public string Name => Csv ? $"{DjName}［CSV］" : DjName;
+        public override string ToString() => Csv ? $"{Name}（{Names.FormatInfinitasId(InfinitasId)}、{DataAt?.Split(' ')[0] ?? "日付不明"} 時点）" : $"{DjName}（{InfinitasId}）";
     }
 
     public class FolderInfo
@@ -213,7 +219,8 @@ namespace BeatLedger
     ///   folder_group – folder categories (Lv / series / song pack / title initial / clear mark / DJ level)
     ///   folder       – folders; condition is an SQL expression evaluated against the v_chart view
     ///   clear_rate   – clear rate per chart among every player (server statistics read from game memory)
-    ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart
+    ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart; idx 100 and up are the CSV rivals
+    ///                  imported from the INFINITAS score CSV of the KONAMI site (with miss / play counts, InfCsvDb.cs)
     ///   score_history – each player's best per chart from the time it changed (the statistics as of a past day, ScoreHistory.cs)
     ///   chart_notes  – notes per lane, charge notes, backspin scratches of the charts played (from the play records when a core plugin reads the chart, v18)
     ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
@@ -221,7 +228,7 @@ namespace BeatLedger
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 19;
+        const int SchemaVersion = 20;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -300,13 +307,16 @@ CREATE TABLE IF NOT EXISTS clear_rate (
 );
 CREATE TABLE IF NOT EXISTS rival (
     side         TEXT NOT NULL,      -- SP / DP
-    idx          INTEGER NOT NULL,   -- registration order in the game
+    idx          INTEGER NOT NULL,   -- registration order in the game; 100 and up: CSV rivals (imported from the INFINITAS score CSV of the KONAMI site, v20)
     infinitas_id TEXT NOT NULL,
     dj_name      TEXT NOT NULL,
     pref_id      INTEGER,
     grade_sp     INTEGER,
     grade_dp     INTEGER,
     updated_at   TEXT NOT NULL,
+    source       TEXT,               -- null: the game's rival (replaced by every sync); csv: imported from a score CSV (kept until deleted)
+    file_name    TEXT,               -- csv: the imported file
+    data_at      TEXT,               -- csv: the newest date in the file (local time of the site, yyyy-MM-dd HH:mm), about when it was downloaded
     PRIMARY KEY (side, idx)
 );
 CREATE TABLE IF NOT EXISTS rival_score (
@@ -316,6 +326,10 @@ CREATE TABLE IF NOT EXISTS rival_score (
     difficulty   TEXT NOT NULL,
     ex_score     INTEGER NOT NULL,
     lamp         TEXT NOT NULL,
+    miss_count   INTEGER,            -- CSV rivals only (the game sends no miss count for its rivals)
+    play_count   INTEGER,            -- CSV rivals only
+    score_updated TEXT,              -- CSV rivals only: 最終スコア更新時刻 (local time of the site, yyyy-MM-dd HH:mm)
+    last_played  TEXT,               -- CSV rivals only: 最終プレー日時
     PRIMARY KEY (side, idx, song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS play (
@@ -376,7 +390,7 @@ CREATE TABLE IF NOT EXISTS score_history (
     lamp         TEXT NOT NULL,       -- NP F AC EC NC HC EX FC PFC (as in score)
     ex_score     INTEGER NOT NULL,
     miss_count   INTEGER,
-    source       TEXT NOT NULL,       -- baseline / snapshot (first time seen) / play (a play's time) / sync (when the client saw it) / unlock
+    source       TEXT NOT NULL,       -- baseline / snapshot (first time seen) / play (a play's time) / sync (when the client saw it) / unlock / csv (a score CSV's 最終スコア更新時刻, v20)
     PRIMARY KEY (infinitas_id, song_id, difficulty, valid_from)
 );
 CREATE TABLE IF NOT EXISTS chart_notes (
@@ -493,6 +507,14 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
             {
                 /* v19: the measure a play ended prematurely in (older plays: unknown; their note comes from the judges) */
                 Exec("ALTER TABLE play ADD COLUMN end_measure INTEGER;", tx);
+            }
+            if (version >= 1 && !HasColumn("rival", "source"))
+            {
+                /* v20: CSV rivals (rivals imported from the INFINITAS score CSV of the KONAMI site) next to the game's */
+                Exec("DROP VIEW IF EXISTS v_rival_chart; DROP VIEW IF EXISTS v_rival_chart_base;" +
+                     "ALTER TABLE rival ADD COLUMN source TEXT; ALTER TABLE rival ADD COLUMN file_name TEXT; ALTER TABLE rival ADD COLUMN data_at TEXT;" +
+                     "ALTER TABLE rival_score ADD COLUMN miss_count INTEGER; ALTER TABLE rival_score ADD COLUMN play_count INTEGER;" +
+                     "ALTER TABLE rival_score ADD COLUMN score_updated TEXT; ALTER TABLE rival_score ADD COLUMN last_played TEXT;", tx);
             }
             if (version >= 1 && version < 17)
             {
@@ -670,8 +692,8 @@ SELECT
     COALESCE(se.name, 'Ver.' || s.series_no) AS series_name,
     s.unlock_type, s.label, s.pack_item_id,
     1 AS unlocked, rs.lamp, g.grade, rs.ex_score,
-    NULL AS miss_count, NULL AS pgreat, NULL AS great, NULL AS bad, NULL AS poor,
-    NULL AS clear_count, NULL AS play_count, c.added_version, c.added_at,
+    rs.miss_count, NULL AS pgreat, NULL AS great, NULL AS bad, NULL AS poor,
+    NULL AS clear_count, rs.play_count, c.added_version, c.added_at,
     CASE
         WHEN s.listed = 0 THEN 'NOT DISPLAYED'
         WHEN rs.lamp IS NULL THEN 'NO PLAY'
@@ -944,13 +966,13 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             asOfFilled = null;
         }
 
-        /// <summary>Replace all rivals and their scores (the core sends the whole set)</summary>
+        /// <summary>Replace all the game's rivals and their scores (the core sends the whole set). CSV rivals (idx 100 and up) are kept</summary>
         public void SaveRivals(IReadOnlyCollection<RivalDto> rivals, IReadOnlyCollection<RivalScoreDto> scores)
         {
             var now = DateTime.UtcNow.ToString("o");
             using var tx = conn.BeginTransaction();
-            Exec("DELETE FROM rival_score", tx);
-            Exec("DELETE FROM rival", tx);
+            Exec($"DELETE FROM rival_score WHERE idx < {CsvRivalBase}", tx);
+            Exec($"DELETE FROM rival WHERE idx < {CsvRivalBase}", tx);
             using (var cmd = Command(@"INSERT INTO rival (side, idx, infinitas_id, dj_name, pref_id, grade_sp, grade_dp, updated_at)
                 VALUES ($s, $i, $id, $n, $p, $gs, $gd, $now)", tx))
             {
@@ -1595,11 +1617,18 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         public List<RivalInfo> GetRivals(string playSide)
         {
-            using var cmd = Command("SELECT idx, infinitas_id, dj_name FROM rival WHERE side = $side ORDER BY idx");
+            using var cmd = Command("SELECT idx, infinitas_id, dj_name, source, data_at FROM rival WHERE side = $side ORDER BY idx");
             Bind(cmd, ("$side", playSide));
             using var r = cmd.ExecuteReader();
             var list = new List<RivalInfo>();
-            while (r.Read()) { list.Add(new RivalInfo { Index = r.GetInt32(0), InfinitasId = r.GetString(1), DjName = r.GetString(2) }); }
+            while (r.Read())
+            {
+                list.Add(new RivalInfo
+                {
+                    Index = r.GetInt32(0), InfinitasId = r.GetString(1), DjName = r.GetString(2),
+                    Csv = !r.IsDBNull(3) && r.GetString(3) == "csv", DataAt = r.IsDBNull(4) ? null : r.GetString(4),
+                });
+            }
             return list;
         }
 

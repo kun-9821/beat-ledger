@@ -6,6 +6,7 @@ namespace BeatLedger
     /// Runs without the window (for the task scheduler):
     ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
     ///   (--export-pb: the first name, the same)
+    ///   BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
     /// Fetches what the core has newer than the database (songs and charts, scores, clear rates, plays, the list of screenshots;
     /// client.json's connection), then writes the static site (HtmlExport). Without the core it exports what the local database has.
     /// The messages go to the console when started from one, and to export-pb.log in the data folder.
@@ -25,18 +26,28 @@ namespace BeatLedger
             "  --player <INFINITAS ID>  書き出すプレイヤー（省略時は Reflux API Server の今のプレイヤー、無ければ最後にプレーしたプレイヤー）\n" +
             "  --no-sync                Reflux API Server に接続せず、手元の DB と画像だけで書き出す\n" +
             "  --refresh-images         書き出し済みの画像もすべて作り直す\n" +
+            "\n" +
+            "使い方: BeatLedger.exe --export-csv [出力先フォルダ] [オプション]\n" +
+            "  自分（と、ゲームのライバル）のスコアを KONAMI の公式サイトの INFINITAS のスコア CSV と同じ形式で書き出します\n" +
+            "  （C-xxxx-xxxx-xxxx_sp_score.csv / _dp_score.csv。日付の列は「---」）。同じ名前のファイルを上書きし、変化が無ければ書きません。\n" +
+            "  出力先を省略すると、前回画面から書き出したフォルダ（client.json の CsvExportDir、未設定ならドキュメント\\BeatLedger\\csv）。\n" +
+            "オプション:\n" +
+            "  --no-sync                Reflux API Server に接続せず、手元の DB で書き出す\n" +
+            "  --no-rivals              自分の分だけ書き出す（省略時は client.json の CsvExportRivals、初期値はライバルも書く）\n" +
             "終了コード: 0 = 成功、1 = 失敗、2 = 引数の誤り。ログはデータフォルダの export-pb.log にも残ります。";
 
         public static int Run(string[] args)
         {
             AttachConsole(-1);
             string dir = null, player = null;
-            bool export = false, noSync = false, refresh = false;
+            bool export = false, csv = false, noSync = false, refresh = false, noRivals = false;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i].ToLowerInvariant())
                 {
                     case "--export-html" or "--export-pb": export = true; break;
+                    case "--export-csv": csv = true; break;
+                    case "--no-rivals": noRivals = true; break;
                     case "--no-sync": noSync = true; break;
                     case "--refresh-images": refresh = true; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
@@ -51,14 +62,15 @@ namespace BeatLedger
                         break;
                 }
             }
-            if (!export)
+            if (export == csv)
             {
                 Console.Error.WriteLine(Usage);
                 return 2;
             }
             try
             {
-                return Export(dir, player, noSync, refresh).GetAwaiter().GetResult();
+                return csv ? ExportCsv(dir, noSync, noRivals).GetAwaiter().GetResult()
+                    : Export(dir, player, noSync, refresh).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
@@ -112,8 +124,33 @@ namespace BeatLedger
             return 0;
         }
 
+        static async Task<int> ExportCsv(string dir, bool noSync, bool noRivals)
+        {
+            var settings = ClientSettings.Load();
+            dir = Path.GetFullPath(dir ?? settings.CsvExportDir ?? InfCsvExport.DefaultDir);
+            using var db = new ScoreDatabase(AppPaths.DatabasePath);
+            using var api = noSync ? null : new ApiClient(settings.Host, settings.Port, settings.ApiKey);
+            string corePlayer = null;
+            if (api != null)
+            {
+                try
+                {
+                    corePlayer = await Sync(api, db, settings);
+                }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+                {
+                    Log($"Reflux API Server {api.BaseAddress} に接続できないため、手元の DB で書き出します（{e.Message}）");
+                }
+            }
+            var self = corePlayer ?? db.ScorePlayer();
+            if (self == null) { Log("自分のスコアのプレイヤーが分からないため、自分の分は書き出しません（一度 Reflux API Server から取得してください）"); }
+            var results = InfCsvExport.Run(db, dir, self, settings.CsvExportRivals && !noRivals);
+            Log(InfCsvExport.Describe(results, dir));
+            return results.Count > 0 ? 0 : 1;
+        }
+
         /// <summary>
-        /// What the window's sync takes, once: the songs, scores and clear rates the core has read (none while INFINITAS was not read
+        /// What the window's sync takes, once: the songs, scores, clear rates and rivals the core has read (none while INFINITAS was not read
         /// since the core started), the new plays and the list of screenshots. Returns the core's player
         /// </summary>
         static async Task<string> Sync(ApiClient api, ScoreDatabase db, ClientSettings settings)
@@ -142,6 +179,13 @@ namespace BeatLedger
             {
                 db.SaveClearRates(await api.GetClearRatesAsync());
                 db.SetSynced("clearRates", DateTime.UtcNow);
+            }
+            if (status.RivalsRevision > 0)
+            {
+                var rivals = await api.GetRivalsAsync();
+                db.SaveRivals(rivals, await api.GetRivalScoresAsync());
+                db.SetSynced("rivals", DateTime.UtcNow);
+                got.Add($"ライバル {rivals.Count}");
             }
             var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
             db.SetSynced("plays", DateTime.UtcNow);

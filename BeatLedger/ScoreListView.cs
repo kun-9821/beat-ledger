@@ -131,12 +131,15 @@ namespace BeatLedger
 
         Column[] OwnColumns => DoubleBattle.IsDb(playSide) ? DbColumns : SelfColumns;
 
-        /* Rival scores have no miss count or judge breakdown; show the gap to my score instead */
+        /* Rival scores have no judge breakdown (nor a miss count, but for the CSV rivals); show the gap to my score instead */
         static readonly Column[] RivalColumns = ChartColumns.Concat(new[]
         {
             C("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
             C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
+            /* Only CSV rivals have these (the game sends no miss / play counts for its rivals) */
+            C("ミスカウント", 80, HorizontalAlignment.Right, r => Played(r) ? r.MissCount?.ToString() ?? "" : "", r => r.MissCount ?? int.MaxValue),
+            C("プレー回数", 70, HorizontalAlignment.Right, r => r.PlayCount > 0 ? r.PlayCount.ToString() : "", r => r.PlayCount ?? -1),
             C("自分との差", 75, HorizontalAlignment.Right, r => Gap(r) is int g ? g.ToString("+0;-0;0") : "", r => Gap(r) ?? int.MinValue),
             C("自分のEX", 70, HorizontalAlignment.Right, r => r.MyExScore > 0 ? r.MyExScore.ToString() : "", r => r.MyExScore ?? -1),
             C("自分のクリアマーク", 120, HorizontalAlignment.Left, r => r.MyClearMark, r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
@@ -173,7 +176,7 @@ namespace BeatLedger
             foreach (var rv in rivals)
             {
                 int idx = rv.Index;
-                cols.Add(C(rv.DjName, 85, HorizontalAlignment.Right,
+                cols.Add(C(rv.Name, 85, HorizontalAlignment.Right,
                     r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? $"{s.ex} {ShortLamp.GetValueOrDefault(s.lamp, s.lamp)}".Trim() : "",
                     r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1));
             }
@@ -182,12 +185,15 @@ namespace BeatLedger
             return cols.ToArray();
         }
 
-        static int Players(ChartRow r) => 1 + (r.Rivals?.Count(kv => kv.Value.ex > 0) ?? 0);
+        /// <summary>CSV rivals who are also the game's rivals of the side: counted once in the rank (as the game's rival)</summary>
+        HashSet<int> sameAsGameRival = new();
 
-        static int? Rank(ChartRow r)
+        int Players(ChartRow r) => 1 + (r.Rivals?.Count(kv => kv.Value.ex > 0 && !sameAsGameRival.Contains(kv.Key)) ?? 0);
+
+        int? Rank(ChartRow r)
         {
             if (!Played(r) || !(r.ExScore > 0)) { return null; }
-            return 1 + (r.Rivals?.Count(kv => kv.Value.ex > r.ExScore) ?? 0);
+            return 1 + (r.Rivals?.Count(kv => kv.Value.ex > r.ExScore && !sameAsGameRival.Contains(kv.Key)) ?? 0);
         }
 
         int? SelectedRival => !compare && player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
@@ -263,7 +269,7 @@ namespace BeatLedger
                 ? ScoreDatabase.RivalOutcomeCondition(rv.Index, score, SelectedOutcome.Sign)
                 : null;
 
-        string OutcomeLabel => OutcomeFilter == null ? "" : $"{((RivalInfo)rivalBox.SelectedItem).DjName} と比べて {SelectedOutcome.Name}";
+        string OutcomeLabel => OutcomeFilter == null ? "" : $"{((RivalInfo)rivalBox.SelectedItem).Name} と比べて {SelectedOutcome.Name}";
 
         static string And(string a, string b) => a == null ? b : b == null ? a : $"({a}) AND ({b})";
 
@@ -289,7 +295,7 @@ namespace BeatLedger
             standings.Items.Clear();
             foreach (var rv in rivals)
             {
-                var item = new ListViewItem(rv.DjName) { Tag = rv };
+                var item = new ListViewItem(rv.Name) { Tag = rv };
                 var all = sideTally.GetValueOrDefault(rv.Index);
                 item.SubItems.Add(all.clear.Text);
                 item.SubItems.Add(all.score.Text);
@@ -379,7 +385,7 @@ namespace BeatLedger
             Controls.Add(split);
             HandleCreated += (_, _) => split.SplitterDistance = 230;
 
-            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            var top = topBar;
             if (compare)
             {
                 /* Everything in one row (wraps only when the window is narrow), the notes in a tooltip, like AC比較 */
@@ -447,6 +453,11 @@ namespace BeatLedger
             Controls.Add(top);
         }
 
+        readonly FlowLayoutPanel topBar = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+
+        /// <summary>Adds a control at the end of the options row (the CSVライバル button of ライバル比較)</summary>
+        public void AddOption(Control c) => topBar.Controls.Add(c);
+
         void SaveSettings(Action<ClientSettings> change)
         {
             if (settings == null) { return; }
@@ -473,6 +484,8 @@ namespace BeatLedger
             var newRivals = db.GetRivals(playSide);
             bool rivalsChanged = !newRivals.Select(r => r.ToString()).SequenceEqual(rivals.Select(r => r.ToString()));
             rivals = newRivals;
+            var gameIds = rivals.Where(r => !r.Csv).Select(r => r.InfinitasId).ToHashSet();
+            sameAsGameRival = rivals.Where(r => r.Csv && gameIds.Contains(r.InfinitasId)).Select(r => r.Index).ToHashSet();
             if (compare)
             {
                 if (rivalsChanged)
@@ -598,7 +611,7 @@ namespace BeatLedger
             if (sortColumn >= 0) { list.ListViewItemSorter = new RowComparer(columns, sortColumn, sortDescending); }
             list.EndUpdate();
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
-            var who = player.SelectedItem is RivalInfo rv ? $"［{rv.DjName}］" : "";
+            var who = player.SelectedItem is RivalInfo rv ? $"［{rv.Name}］" : "";
             var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
             summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
         }

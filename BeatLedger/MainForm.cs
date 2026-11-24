@@ -38,6 +38,8 @@ namespace BeatLedger
         readonly Button btnResync = new() { Text = "全データ再取得", AutoSize = true, Enabled = false };
         readonly Button btnExportAll = new() { Text = "全タブをExcelに書き出し...", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
         readonly Button btnExportHtml = new() { Text = "HTMLエクスポート...", AutoSize = true };
+        readonly Button btnCsv = new() { Text = "公式CSV ▼", AutoSize = true };
+        InfCsvUi csvUi;
 
         readonly Label lblApi = ValueLabel();
         readonly Label lblAttach = ValueLabel();
@@ -120,8 +122,25 @@ namespace BeatLedger
             connBar.Controls.AddRange(new Control[]
             {
                 NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey,
-                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml,
+                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml, btnCsv,
             });
+            csvUi = new InfCsvUi(this, db, settings, run => WithDb(run), SetStatus, ReloadViews);
+            var csvMenu = csvUi.OwnMenu();
+            btnCsv.Click += (_, _) => csvMenu.Show(btnCsv, 0, btnCsv.Height);
+            new ToolTip().SetToolTip(btnCsv,
+                "KONAMI の公式サイトの INFINITAS のスコア CSV:\n" +
+                "・自分の CSV を取り込むと、統計の「時点」で履歴の始まりより前の日付も見られます（最終スコア更新時刻から）\n" +
+                "・自分とゲームのライバルのスコアを同じ形式で書き出せます（コマンドライン: BeatLedger.exe --export-csv）\n" +
+                "他の人の CSV は「ライバル比較」タブの「CSVライバル」から取り込みます");
+            foreach (var view in new[] { spCompare, dpCompare })
+            {
+                var b = new Button { Text = "CSVライバル ▼", AutoSize = true, Margin = new Padding(12, 2, 0, 2) };
+                var menu = csvUi.RivalMenu();
+                b.Click += (_, _) => menu.Show(b, 0, b.Height);
+                new ToolTip().SetToolTip(b, "他の人の公式サイトの INFINITAS のスコア CSV を、ゲームのライバル（最大5人）とは別のライバルとして取り込みます。\n" +
+                    "ミスカウント・プレー回数も入り、曲スコア一覧・統計の「表示」でも選べます。ゲームからの同期では消えません");
+                view.AddOption(b);
+            }
             foreach (var (text, toolTip, onClick) in Plugins.PluginHost.Buttons)
             {
                 var b = new Button { Text = text, AutoSize = true };

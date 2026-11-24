@@ -23,6 +23,7 @@
   <ItemGroup>
     <!-- Aliases of arcade score CSV titles: next to the exe (not inside the single file) so it can be edited -->
     <None Include="music-alias.tsv" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="inf-csv-names.tsv" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup>

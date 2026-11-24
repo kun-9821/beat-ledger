@@ -44,6 +44,13 @@ namespace BeatLedger
         public TargetThresholds Targets { get; set; } = new();
         /// <summary>狙い目 tab: arcade version of the AC再現 lists, null for the newest imported</summary>
         public int? TargetAcVersion { get; set; }
+        /// <summary>
+        /// Score CSV export (the KONAMI site's INFINITAS format): the folder, written in place every time (a synced folder keeps the files'
+        /// share links), null for ドキュメント\BeatLedger\csv. The default of the command line --export-csv too
+        /// </summary>
+        public string CsvExportDir { get; set; }
+        /// <summary>Score CSV export: also the game's rivals (one file per rival and play side)</summary>
+        public bool CsvExportRivals { get; set; } = true;
         /// <summary>DJ NAME by INFINITAS ID, as last read by the core (for the HTML export when the game isn't running)</summary>
         public Dictionary<string, string> DjNames { get; set; } = new();
 
