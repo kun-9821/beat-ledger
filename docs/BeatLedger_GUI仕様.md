@@ -30,7 +30,7 @@ Reflux設定以外のタブの上には「このタブをExcelに書き出し...
 | 自己ベスト | `scoresRevision` が変わった（曲が変わったときも） | `/api/scores` |
 | クリアレート | `clearRatesRevision` | `/api/clearrates` |
 | ライバル | `rivalsRevision` | `/api/rivals`・`/api/rivals/scores` |
-| お気に入り | `favoritesRevision`（選曲画面で登録・解除すると、次の確認で変わる） | `/api/favorites` |
+| お気に入り | `favoritesRevision`（ゲームで登録・解除したあと、モードを終えたときに変わる） | `/api/favorites` |
 | プレー | セッションのプレー数 `sessionPlays` かインスタンスが変わった。手元の最新より新しい分だけ | `/api/plays?since=` |
 | 画像の一覧 | 10秒ごと | `/api/screenshots` |
 
