@@ -15,7 +15,7 @@ namespace BeatLedger
         /// </summary>
         public int CoreRevision => CustomRevision ?? (RefluxVersion?.Contains("+custom.") == true ? 1 : 0);
         /// <summary>The oldest Reflux API Server this client works with (1.16.6-custom.N). Raise it when the client starts to need something newer</summary>
-        public const int RequiredCoreRevision = 1;
+        public const int RequiredCoreRevision = 2; /* custom.2: /api/favorites */
         public string AttachState { get; set; }
         public DateTime AttachStateSince { get; set; }
         public string Message { get; set; }
@@ -32,6 +32,8 @@ namespace BeatLedger
         public int ScoresRevision { get; set; }
         public int ClearRatesRevision { get; set; }
         public int RivalsRevision { get; set; }
+        /// <summary>Changes when the favorites (MY FAVORITE) change; 0 from cores without /api/favorites</summary>
+        public int FavoritesRevision { get; set; }
         /// <summary>Plugins the core loaded (name and version; null from older cores)</summary>
         public List<string> Plugins { get; set; }
         /// <summary>Revisions of the core plugins' data (name → count; null from older cores)</summary>
@@ -83,6 +85,13 @@ namespace BeatLedger
         public string SongId { get; set; }
         public string Difficulty { get; set; }
         public double Rate { get; set; }
+    }
+
+    /// <summary>The player's favorite songs per play side (MY FAVORITE folder of song select), song IDs</summary>
+    public class FavoritesDto
+    {
+        public List<string> Sp { get; set; } = new List<string>();
+        public List<string> Dp { get; set; } = new List<string>();
     }
 
     /// <summary>Core runtime settings (GET|PUT /api/settings)</summary>
@@ -351,6 +360,7 @@ namespace BeatLedger
                 "rivals" => "ライバル",
                 "clearRates" => "全国クリアレート",
                 "playCounts" => "クリア・プレー回数",
+                "favorites" => "お気に入り",
                 _ => w,
             }).ToList();
             return names.Count == 0 ? null : "読めないデータ: " + string.Join("、", names) + "（INFINITAS の更新の可能性）";

@@ -37,6 +37,7 @@ namespace BeatLedger
             Get<List<PlayDto>>("api/plays?limit=100000" + (since.HasValue ? "&since=" + Uri.EscapeDataString(since.Value.ToString("o")) : ""), ct);
         public Task<MastersResponse> GetMastersAsync(CancellationToken ct = default) => Get<MastersResponse>("api/masters", ct);
         public Task<List<ClearRateDto>> GetClearRatesAsync(CancellationToken ct = default) => Get<List<ClearRateDto>>("api/clearrates", ct);
+        public Task<FavoritesDto> GetFavoritesAsync(CancellationToken ct = default) => Get<FavoritesDto>("api/favorites", ct);
 
         /// <summary>Any GET ("api/..."), for the plugins: the body as text / bytes, HttpRequestException for an error status</summary>
         public async Task<string> GetStringAsync(string path, CancellationToken ct = default)

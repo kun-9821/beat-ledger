@@ -29,6 +29,7 @@ namespace BeatLedger
         int syncedScoresRevision = -1;
         int syncedClearRatesRevision = -1;
         int syncedRivalsRevision = -1;
+        int syncedFavoritesRevision = -1;
 
         readonly TextBox txtHost = new() { Width = 160 };
         readonly NumericUpDown numPort = new() { Minimum = 1, Maximum = 65535, Width = 70 };
@@ -525,6 +526,14 @@ namespace BeatLedger
                 await WriteDb(() => db.SaveRivals(rivals, rivalScores));
                 syncedRivalsRevision = status.RivalsRevision;
                 db.SetSynced("rivals", DateTime.UtcNow);
+                changed = true;
+            }
+            if (status.FavoritesRevision > 0 && (newInstance || status.FavoritesRevision != syncedFavoritesRevision))
+            {
+                var favorites = await client.GetFavoritesAsync();
+                await WriteDb(() => db.SaveFavorites(favorites));
+                syncedFavoritesRevision = status.FavoritesRevision;
+                db.SetSynced("favorites", DateTime.UtcNow);
                 changed = true;
             }
             if (settings.RememberDjName(status.InfinitasId, status.DjName))

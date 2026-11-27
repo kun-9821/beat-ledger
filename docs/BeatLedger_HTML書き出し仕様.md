@@ -98,7 +98,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 
 - `scores`: 譜面の番号の順に `[クリアマーク, DJ LEVEL, EX, ミスカウント, クリアレート×100, クリア回数, プレー回数, PG, GR, BAD, POOR, DJ POINT×10000]`
   - DJ POINT はページで計算する。計算と合わない譜面（未解禁でスコアのある譜面など）だけ値を持つ（無いときは -1）
-- `groups`: スコアで決まるフォルダ。クリアマーク・DJ LEVEL のフォルダは譜面の一覧を持たず `[ID, 名前, "cm" か "dl", 値の番号]`（ページが抽出する）
+- `groups`: スコアで決まるフォルダと、お気に入り（MY FAVORITE。ゲームで登録・解除すると変わるので、こちらに入れる）。クリアマーク・DJ LEVEL のフォルダは譜面の一覧を持たず `[ID, 名前, "cm" か "dl", 値の番号]`（ページが抽出する）
 
 ### pb.js（`window.RSM_PB`）
 

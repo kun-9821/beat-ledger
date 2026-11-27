@@ -222,13 +222,14 @@ namespace BeatLedger
     ///   rival / rival_score – rivals registered in the game (per play side) and their EX score / lamp per chart; idx 100 and up are the CSV rivals
     ///                  imported from the INFINITAS score CSV of the KONAMI site (with miss / play counts, InfCsvDb.cs)
     ///   score_history – each player's best per chart from the time it changed (the statistics as of a past day, ScoreHistory.cs)
+    ///   favorite     – the player's favorite songs per play side (MY FAVORITE of song select), replaced by every sync (v21)
     ///   chart_notes  – notes per lane, charge notes, backspin scratches of the charts played (from the play records when a core plugin reads the chart, v18)
     ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
     /// </summary>
     public sealed partial class ScoreDatabase : IDisposable
     {
-        public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6;
-        const int SchemaVersion = 20;
+        public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6, GroupFavorite = 7;
+        const int SchemaVersion = 21;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -284,6 +285,9 @@ CREATE TABLE IF NOT EXISTS ac_score (
             using (var tx = conn.BeginTransaction())
             {
                 AddInitialFolders(tx);
+                AddFolderGroups(tx); /* New groups for existing databases (the order of the others is kept) */
+                Exec($"DELETE FROM folder WHERE group_id = {GroupFavorite} AND condition <> $c", tx, ("$c", FavoriteCondition));
+                AddFolder(tx, GroupFavorite, "MY FAVORITE", 0, FavoriteCondition);
                 tx.Commit();
             }
             CreateViews();
@@ -404,8 +408,13 @@ CREATE TABLE IF NOT EXISTS chart_notes (
     updated_at    TEXT NOT NULL,       -- UTC, ISO 8601: time of the play it came from
     PRIMARY KEY (song_id, difficulty)
 );
+CREATE TABLE IF NOT EXISTS favorite (
+    play_side   TEXT NOT NULL,       -- SP / DP: the game keeps a list per play side, for every chart type of the song
+    song_id     TEXT NOT NULL,
+    PRIMARY KEY (play_side, song_id)
+);
 CREATE TABLE IF NOT EXISTS sync_info (
-    name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, plays, downloads
+    name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, favorites, plays, downloads
     synced_at  TEXT NOT NULL       -- UTC, ISO 8601
 );
 " + AcTablesSql, tx);
@@ -618,9 +627,15 @@ CREATE TABLE IF NOT EXISTS folder (
         {
             Exec($@"INSERT INTO folder_group (group_id, name, sort_order) VALUES
 ({GroupLevel}, 'Lv別', 1), ({GroupSeries}, 'シリーズ別', 2), ({GroupPack}, '楽曲パック別', 3), ({GroupInitial}, '曲名の頭文字別', 4),
-({GroupClearMark}, 'クリアマーク別', 5), ({GroupDjLevel}, 'DJ LEVEL別', 6)
+({GroupClearMark}, 'クリアマーク別', 5), ({GroupDjLevel}, 'DJ LEVEL別', 6), ({GroupFavorite}, 'お気に入り', 7)
 ON CONFLICT (group_id) DO UPDATE SET sort_order = excluded.sort_order;", tx);
         }
+
+        /// <summary>
+        /// The MY FAVORITE folder: songs in the favorite table of the chart's play side, taken from the difficulty (SPA → SP) so that
+        /// the DOUBLE BATTLE categories of v_db_chart (SP charts) use the SP favorites, as the HTML page does
+        /// </summary>
+        public const string FavoriteCondition = "(song_id, substr(difficulty, 1, 2)) IN (SELECT song_id, play_side FROM favorite)";
 
         /// <summary>Title initial folders (A-D .. other), as on song select. Run on every start: folders whose condition changed are replaced</summary>
         void AddInitialFolders(SqliteTransaction tx)
@@ -995,6 +1010,25 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         }
 
         /// <summary>Replace all clear rates (the core sends the whole set)</summary>
+        /// <summary>Replace the favorites (MY FAVORITE) with the core's</summary>
+        public void SaveFavorites(FavoritesDto favorites)
+        {
+            using var tx = conn.BeginTransaction();
+            Exec("DELETE FROM favorite", tx);
+            using (var cmd = Command("INSERT OR IGNORE INTO favorite (play_side, song_id) VALUES ($s, $id)", tx))
+            {
+                foreach (var (side, ids) in new[] { ("SP", favorites.Sp), ("DP", favorites.Dp) })
+                {
+                    foreach (var id in ids ?? new List<string>())
+                    {
+                        Bind(cmd, ("$s", side), ("$id", id));
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+            }
+            tx.Commit();
+        }
+
         public void SaveClearRates(IReadOnlyCollection<ClearRateDto> rates)
         {
             if (rates.Count == 0) { return; } /* Core couldn't read them: keep the last known rates */

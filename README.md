@@ -27,7 +27,7 @@ beatmania IIDX は株式会社コナミデジタルエンタテインメント�
 配布物の「はじめにお読みください.txt」（[distribution/BeatLedger/](distribution/BeatLedger/)）を見てください。
 ゲーム PC 側の準備は reflux-api の配布物の説明書にあります。
 
-- 必要な Reflux API Server: **1.16.6-custom.1 以降**（[Releases](https://github.com/Yukinori-Sone/reflux-api/releases)。古い版につなぐと、画面上部の状態欄に赤字で出ます）
+- 必要な Reflux API Server: **1.16.6-custom.2 以降**（[Releases](https://github.com/Yukinori-Sone/reflux-api/releases)。古い版につなぐと、画面上部の状態欄に赤字で出ます）
 
 - データは `%LOCALAPPDATA%\BeatLedger`（`client.json`・`beat-ledger.db` など）
 - `plugins\*.dll` を置くと、列・表・ボタンを足すプラグインを読み込みます（[docs/BeatLedger_データと設定.md](docs/BeatLedger_データと設定.md) の「プラグイン」）

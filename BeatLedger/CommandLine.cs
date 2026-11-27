@@ -187,6 +187,11 @@ namespace BeatLedger
                 db.SetSynced("rivals", DateTime.UtcNow);
                 got.Add($"ライバル {rivals.Count}");
             }
+            if (status.FavoritesRevision > 0)
+            {
+                db.SaveFavorites(await api.GetFavoritesAsync());
+                db.SetSynced("favorites", DateTime.UtcNow);
+            }
             var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
             db.SetSynced("plays", DateTime.UtcNow);
             Plugins.PluginHost.Database = db;
