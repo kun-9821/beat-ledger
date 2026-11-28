@@ -1,7 +1,6 @@
 # 変更履歴
 
 版（`BeatLedger.csproj` の `<Version>`）ごとの主な変更です。日付はその版にしたコミットの日付です。
-0.7.0 より前の名前は Reflux INFINITAS Score Manager（0.1.15 から）、その前は Reflux.Client です。
 
 ## 0.8 — 公式サイトのスコア CSV
 
