@@ -43,6 +43,7 @@ beatmania IIDX は株式会社コナミデジタルエンタテインメント�
 - 起動・データの置き場所・設定ファイル・プラグイン: [docs/BeatLedger_データと設定.md](docs/BeatLedger_データと設定.md)
 - HTML 書き出し: [docs/BeatLedger_HTML書き出し仕様.md](docs/BeatLedger_HTML書き出し仕様.md)
 - DOUBLE BATTLE の部門分け: [docs/DB部門分類.md](docs/DB部門分類.md)
+- 版ごとの変更: [CHANGELOG.md](CHANGELOG.md)
 
 ## ライセンス
 
