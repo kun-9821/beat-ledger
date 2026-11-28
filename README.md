@@ -1,7 +1,7 @@
 # Beat Ledger
 
 beatmania IIDX INFINITAS の記録を、別の PC で見るための Windows アプリです。
-ゲーム PC で動く [Reflux API Server（reflux-api）](https://github.com/Yukinori-Sone/reflux-api) に LAN 経由でつなぎ、
+ゲーム PC で動く [Reflux API Server（reflux-api）](https://github.com/kun-9821/reflux-api) に LAN 経由でつなぎ、
 自己ベスト・プレー履歴・ライバル・全国クリアレートなどを手元の SQLite にためて表示します。ゲームのメモリには触りません。
 
 株式会社コナミデジタルエンタテインメント（KONAMI）とは関係のない非公式のツールです。使う場合は自己責任でお願いします。
@@ -29,7 +29,7 @@ beatmania IIDX は株式会社コナミデジタルエンタテインメント�
 
 - 公式サイトの INFINITAS のスコア CSV（ダウンロードにはプレミアムパスが必要）を持っていれば、使い始めるときに一度取り込んでおくのがおすすめです（必須ではありません）。Beat Ledger を使う前のプレーの日付が、プレー履歴・自己ベスト更新・統計の「時点」に入ります（各譜面の最後にスコアを更新したプレーだけ。判定の内訳やオプションは入りません）。接続欄の「公式CSV ▼」→「自分の公式CSVを取り込む...」で、Reflux API Server から一度スコアを取ってから行います
 
-- 必要な Reflux API Server: **1.16.6-custom.2 以降**（[Releases](https://github.com/Yukinori-Sone/reflux-api/releases)。古い版につなぐと、画面上部の状態欄に赤字で出ます）
+- 必要な Reflux API Server: **1.16.6-custom.2 以降**（[Releases](https://github.com/kun-9821/reflux-api/releases)。古い版につなぐと、画面上部の状態欄に赤字で出ます）
 
 - データは `%LOCALAPPDATA%\BeatLedger`（`client.json`・`beat-ledger.db` など）
 - `plugins\*.dll` を置くと、列・表・ボタンを足すプラグインを読み込みます（[docs/BeatLedger_データと設定.md](docs/BeatLedger_データと設定.md) の「プラグイン」）

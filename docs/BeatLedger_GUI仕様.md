@@ -3,7 +3,7 @@
 別PCで動かすクライアント `BeatLedger.exe`（`BeatLedger/`、WinForms、.NET 9）の画面と動きの仕様。
 ゲームPCの Reflux API Server の API からデータを取り、手元の SQLite にためて表示する。ゲームのメモリは読まない。
 
-- Reflux API Server の API は [reflux-api の docs/API仕様.md](https://github.com/Yukinori-Sone/reflux-api/blob/custom/docs/API仕様.md)
+- Reflux API Server の API は [reflux-api の docs/API仕様.md](https://github.com/kun-9821/reflux-api/blob/custom/docs/API仕様.md)
 - 静的 HTML への書き出しは [BeatLedger_HTML書き出し仕様.md](BeatLedger_HTML書き出し仕様.md)
 - 起動とデータの置き場所・設定ファイル（`client.json`）・プラグインは [BeatLedger_データと設定.md](BeatLedger_データと設定.md)
 - 画面を変えたらこのファイルも直す
