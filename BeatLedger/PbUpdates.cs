@@ -54,7 +54,7 @@ namespace BeatLedger
         /// (a DAN gauge play that ran out of gauge has no miss count, like any play ended prematurely)
         /// </summary>
         static string PlayLamp(PlayRow p) =>
-            (p.Lamp == null || p.Lamp == "NP") && !p.PrematureEnd && (p.ExScore ?? 0) > 0 && p.MissCount.HasValue ? "DAN" : p.Lamp;
+            (p.Lamp == null || p.Lamp == "NP") && !p.PrematureEnd && (p.ExScore ?? 0) > 0 && p.MissCount.HasValue && p.Gauge != "EROSION" ? "DAN" : p.Lamp;
 
         static string N(int? v) => v?.ToString() ?? "-";
 
@@ -131,7 +131,7 @@ namespace BeatLedger
                    client's). A play ended before the end (closed on the HARD gauge, DEAD on the result screen) still counts: the game keeps its EX
                    score and FAILED lamp. It has no miss count, so the miss count isn't compared. (A quick retry isn't recorded at all:
                    no result screen, and the game keeps nothing of it) */
-                if (p.Hran && !p.Battle) { continue; }
+                if ((p.Hran || p.Special != null) && !p.Battle) { continue; }
                 var key = (p.InfinitasId, p.SongId, p.Battle ? p.Difficulty + "/" + p.DbCategory : p.Difficulty);
                 var lamp = PlayLamp(p);
                 bool known = best.TryGetValue(key, out var b);

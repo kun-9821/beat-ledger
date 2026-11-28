@@ -72,8 +72,9 @@ SP / DP のサブタブ。左にフォルダのツリー、右に選んだフォ
 - **ルール**:
   - PERFECT は FULLCOMBO と同じ（ゲームが PERFECT を保存しないため）
   - 途中終了のプレーも EX スコアと FAILED は比べる（ゲームと同じ扱い）
-  - 段位ゲージで完走したプレーは、このタブだけ「段位Gクリア」。位置はチェック「ASSIST → 段位Gクリアも更新」（`PbDanAboveAssist`、オンで ASSIST と EASY の間、オフで FAILED と ASSIST の間）
-  - DOUBLE BATTLE・H-RANDOM のプレーは比べない
+  - 段位ゲージで完走したプレー（ランプが NO PLAY でミスカウントがある。浸食ゲージ（オプション欄 EROSION）は除く）は、このタブだけ「段位Gクリア」。位置はチェック「ASSIST → 段位Gクリアも更新」（`PbDanAboveAssist`、オンで ASSIST と EASY の間、オフで FAILED と ASSIST の間）
+  - DOUBLE BATTLE・H-RANDOM・ALL-SCR・REGUL-SPEED のプレーは比べない（ゲームが記録しないため）
+  - オプション欄のゲージは、SPECIAL GAUGE のプレーなら段位ゲージ「DAN 70%」（開始 %）・浸食ゲージ「EROSION」（レベルは分からない）。ALL-SCR・REGUL-SPEED はほかのオプションの後ろに付く（プレー履歴も同じ）
 - ダブルクリック／Enter でリザルト画像（4章）。右クリックの「リザルト画像を削除...」（4章）・「この譜面のプレー履歴」
 - **基準を取り込む...**: 別の DB ファイルのスコアを、比べる相手（基準）として読む
 

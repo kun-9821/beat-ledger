@@ -177,6 +177,14 @@ namespace BeatLedger
         public string Unsaved { get; set; }
         public string Battle { get; set; }
         public string Hran { get; set; }
+        /// <summary>"true" for ALL SCRATCH / REGUL-SPEED plays (premium options, core 2026-11-28 and later; the game keeps nothing for them)</summary>
+        public string Allscratch { get; set; }
+        public string Regulspeed { get; set; }
+        /// <summary>The gauge percent when the play started (core 2026-11-28 and later)</summary>
+        public string Gaugestart { get; set; }
+        /// <summary>ALL-SCR / REGUL-SPEED joined with " / " as stored in play.special, null when neither</summary>
+        public string SpecialOptions => string.Join(" / ", new[] { Allscratch == "true" ? "ALL-SCR" : null, Regulspeed == "true" ? "REGUL-SPEED" : null }
+            .Where(v => v != null)) is var s && s.Length > 0 ? s : null;
         /// <summary>first / pb / nopb / failed / dead / quit / idle (core 2026-11-15 and later)</summary>
         public string ResultKind { get; set; }
         /// <summary>Ended prematurely: the measure (the result screen's MEASURE) and the notes passed (DEAD = PG + GR + GD + combo breaks), core 2026-11-18 and later</summary>

@@ -200,7 +200,7 @@ namespace BeatLedger
         {
             var plays = new Dictionary<(string, string), List<(DateTime at, int? ex, Best? prev)>>();
             using (var cmd = Command(@"SELECT song_id, difficulty, played_at, ex_score, prev_lamp, prev_ex_score, prev_miss_count FROM play
-                    WHERE infinitas_id = $id AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0", tx))
+                    WHERE infinitas_id = $id AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL", tx))
             {
                 Bind(cmd, ("$id", infinitasId));
                 using var r = cmd.ExecuteReader();

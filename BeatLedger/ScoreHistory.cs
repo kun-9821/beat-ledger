@@ -126,7 +126,7 @@ namespace BeatLedger
             }
 
             using (var cmd = Command(@"SELECT played_at, song_id, difficulty, lamp, ex_score, miss_count, premature_end, prev_lamp, prev_ex_score, prev_miss_count
-                    FROM play WHERE infinitas_id = $id AND played_at > $t AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0
+                    FROM play WHERE infinitas_id = $id AND played_at > $t AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL
                     ORDER BY played_at", tx))
             {
                 Bind(cmd, ("$id", infinitasId), ("$t", takenAt));
@@ -189,7 +189,7 @@ namespace BeatLedger
 
             using var plays = Command(@"SELECT played_at, lamp, ex_score, miss_count, premature_end FROM play
                 WHERE infinitas_id = $id AND song_id = $song AND difficulty = $diff AND played_at > $from AND played_at <= $to
-                    AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0
+                    AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL
                 ORDER BY played_at", tx);
             using var update = Command("UPDATE OR IGNORE score_history SET valid_from = $at, source = 'play' WHERE rowid = $r", tx);
             foreach (var h in rows)

@@ -161,6 +161,12 @@ namespace BeatLedger
         /// <summary>DOUBLE BATTLE (Difficulty is the SP chart played on both sides) / H-RANDOM: the game keeps no best, not compared as a personal best</summary>
         public bool Battle { get; set; }
         public bool Hran { get; set; }
+        /// <summary>ALL-SCR / REGUL-SPEED (premium options): the game keeps nothing for them, not compared as a personal best</summary>
+        public string Special { get; set; }
+        /// <summary>The gauge percent when the play started (DAN gauge: its start percent), null for older plays</summary>
+        public int? GaugeStart { get; set; }
+        /// <summary>The gauge option: OFF / ASSIST EASY / EASY / HARD / EX HARD, or the core's names of the SPECIAL GAUGE ("DAN 70%" / "EROSION")</summary>
+        public string Gauge { get; set; }
         /// <summary>Notes of the chart (the play's, else the chart table's)</summary>
         public int? Notes { get; set; }
         /// <summary>The core's resultKind (first pb nopb failed dead quit idle), or dead / quit inferred for older plays (PlayEnd). Null when unknown</summary>
@@ -231,7 +237,7 @@ namespace BeatLedger
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6, GroupFavorite = 7;
-        const int SchemaVersion = 21;
+        const int SchemaVersion = 22;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -374,6 +380,8 @@ CREATE TABLE IF NOT EXISTS play (
     hran            INTEGER,           -- 1 = H-RANDOM, not kept by the game
     result_kind     TEXT,              -- core's resultKind (2026-11-15 and later): first pb nopb failed dead quit idle; dead / quit inferred for older plays ended prematurely when sure (PlayEnd)
     end_measure     INTEGER,           -- ended prematurely: the measure it ended in (the result screen's MEASURE, core 2026-11-18 and later). The note (DEAD) is PG + GR + GD + combo breaks
+    special         TEXT,              -- premium options the game keeps nothing for: ALL-SCR, REGUL-SPEED or both (joined by a slash), null when none
+    gauge_start     INTEGER,           -- the gauge percent when the play started (core 2026-11-28 and later; DAN gauge: its start percent)
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS score_baseline (
@@ -526,6 +534,11 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
                      "ALTER TABLE rival ADD COLUMN source TEXT; ALTER TABLE rival ADD COLUMN file_name TEXT; ALTER TABLE rival ADD COLUMN data_at TEXT;" +
                      "ALTER TABLE rival_score ADD COLUMN miss_count INTEGER; ALTER TABLE rival_score ADD COLUMN play_count INTEGER;" +
                      "ALTER TABLE rival_score ADD COLUMN score_updated TEXT; ALTER TABLE rival_score ADD COLUMN last_played TEXT;", tx);
+            }
+            if (version >= 1 && !HasColumn("play", "special"))
+            {
+                /* v22: premium options (ALL SCRATCH / REGUL-SPEED: not kept by the game) and the gauge at the start of the play */
+                Exec("ALTER TABLE play ADD COLUMN special TEXT; ALTER TABLE play ADD COLUMN gauge_start INTEGER;", tx);
             }
             if (version >= 1 && version < 17)
             {
@@ -1341,9 +1354,11 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             using var tx = conn.BeginTransaction();
             using var cmd = Command(@"INSERT INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
                     ex_score, miss_count, pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, play_type,
-                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran, result_kind, end_measure)
+                    style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran, result_kind, end_measure,
+                    special, gauge_start)
                 VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, $pg, $gr, $gd, $bd, $pr, $cb, $fast, $slow,
-                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran, $kind, $em)
+                    $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran, $kind, $em,
+                    $special, $gstart)
                 ON CONFLICT (infinitas_id, played_at, song_id, difficulty) DO UPDATE SET
                     result_kind = COALESCE(play.result_kind, excluded.result_kind), end_measure = COALESCE(play.end_measure, excluded.end_measure)
                     WHERE (play.result_kind IS NULL AND excluded.result_kind IS NOT NULL) OR (play.end_measure IS NULL AND excluded.end_measure IS NOT NULL)", tx);
@@ -1360,6 +1375,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source),
                     ("$plamp", p.PrevLamp), ("$pex", I(p.PrevExScore)), ("$pmiss", I(p.PrevMissCount)),
                     ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0), ("$em", I(p.Endmeasure) is > 0 and var em ? em : null),
+                    ("$special", p.SpecialOptions), ("$gstart", I(p.Gaugestart)),
                     /* Older cores send no kind: dead / quit inferred where sure */
                     ("$kind", p.ResultKind ?? (p.Prematureend == "true" ? PlayEnd.Infer(p.Gauge, I(p.Bad), I(p.Poor)) : null)));
                 added += cmd.ExecuteNonQuery();
@@ -1489,7 +1505,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         {
             using var cmd = Command(@"SELECT song_id, difficulty, MIN(combo_break) FROM play
                 WHERE infinitas_id = $id AND combo_break IS NOT NULL AND COALESCE(premature_end, 0) = 0
-                  AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0
+                  AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL
                 GROUP BY song_id, difficulty");
             Bind(cmd, ("$id", infinitasId ?? ""));
             using var r = cmd.ExecuteReader();
@@ -1508,7 +1524,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), end_measure
                 FROM play
                 WHERE infinitas_id = $id AND premature_end = 1 AND gauge IN ('HARD', 'EX HARD') AND COALESCE(assist, 'OFF') = 'OFF'
-                  AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0
+                  AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL
                   AND pgreat IS NOT NULL AND great IS NOT NULL AND good IS NOT NULL AND combo_break IS NOT NULL");
             Bind(cmd, ("$id", infinitasId ?? ""));
             using var r = cmd.ExecuteReader();
@@ -1549,7 +1565,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind,
                     {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()},
                     (SELECT n.scratch_notes || ',' || n.charge_notes || ',' || n.backspin_scratches FROM chart_notes n
-                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure, source
+                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure, source, special, gauge_start
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
                 ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
@@ -1593,7 +1609,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ChartCounts = AssistNotes.ParseCounts(r.IsDBNull(35) ? null : r.GetString(35)),
                     EndMeasure = NullableInt(r, 36),
                     Source = r.IsDBNull(37) ? null : r.GetString(37),
+                    Special = r.IsDBNull(38) ? null : r.GetString(38),
+                    Gauge = r.IsDBNull(22) ? null : r.GetString(22),
+                    GaugeStart = NullableInt(r, 39),
                 });
+                /* ALL-SCR / REGUL-SPEED after the other options, like the option screen */
+                if (rows[^1].Special != null) { rows[^1].Options = rows[^1].Options == "なし" ? rows[^1].Special : rows[^1].Options + " / " + rows[^1].Special; }
                 /* From the official CSV: only the time, EX score, lamp and miss count are known */
                 if (rows[^1].Source == "csv") { rows[^1].Options = CsvPlayOptions; }
                 if (rows[^1].Battle)
