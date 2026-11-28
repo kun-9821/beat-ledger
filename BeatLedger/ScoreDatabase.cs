@@ -165,6 +165,8 @@ namespace BeatLedger
         public string Special { get; set; }
         /// <summary>The gauge percent when the play started (DAN gauge: its start percent), null for older plays</summary>
         public int? GaugeStart { get; set; }
+        /// <summary>EROSION gauge: its level 1..5, null when unknown (not read from the game yet)</summary>
+        public int? ErosionLevel { get; set; }
         /// <summary>The gauge option: OFF / ASSIST EASY / EASY / HARD / EX HARD, or the core's names of the SPECIAL GAUGE ("DAN 70%" / "EROSION")</summary>
         public string Gauge { get; set; }
         /// <summary>Notes of the chart (the play's, else the chart table's)</summary>
@@ -382,6 +384,7 @@ CREATE TABLE IF NOT EXISTS play (
     end_measure     INTEGER,           -- ended prematurely: the measure it ended in (the result screen's MEASURE, core 2026-11-18 and later). The note (DEAD) is PG + GR + GD + combo breaks
     special         TEXT,              -- premium options the game keeps nothing for: ALL-SCR, REGUL-SPEED or both (joined by a slash), null when none
     gauge_start     INTEGER,           -- the gauge percent when the play started (core 2026-11-28 and later; DAN gauge: its start percent)
+    erosion_level   INTEGER,           -- EROSION gauge: its level 1..5 (the core's erosionlevel; not found in the game's memory yet, null until then)
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
 );
 CREATE TABLE IF NOT EXISTS score_baseline (
@@ -538,7 +541,7 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
             if (version >= 1 && !HasColumn("play", "special"))
             {
                 /* v22: premium options (ALL SCRATCH / REGUL-SPEED: not kept by the game) and the gauge at the start of the play */
-                Exec("ALTER TABLE play ADD COLUMN special TEXT; ALTER TABLE play ADD COLUMN gauge_start INTEGER;", tx);
+                Exec("ALTER TABLE play ADD COLUMN special TEXT; ALTER TABLE play ADD COLUMN gauge_start INTEGER; ALTER TABLE play ADD COLUMN erosion_level INTEGER;", tx);
             }
             if (version >= 1 && version < 17)
             {
@@ -1331,14 +1334,16 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         /// <summary>
         /// Time to fetch the plays after (UTC), null for all: the newest stored play, or just before the first play of a core that
-        /// sends resultKind (2026-11-15 09:30 UTC) stored without it (synced before schema v16), so SavePlays fills the kind in.
+        /// sends resultKind (2026-11-15 09:30 UTC) stored without it (synced before schema v16), so SavePlays fills the kind in, or of one
+        /// that sends gaugestart (2026-11-28 04:06 UTC) stored without it (synced before schema v22).
         /// A second before it: the core compares since with the play times to the second (Newtonsoft reads them as dates)
         /// </summary>
         public DateTime? LastPlayTime()
         {
             var v = Scalar(@"SELECT COALESCE(
                 (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MIN(played_at), '-1 seconds') FROM play
-                    WHERE result_kind IS NULL AND source = 'reflux' AND played_at >= '2026-11-15T09:30:00.000Z'),
+                    WHERE source = 'reflux' AND ((result_kind IS NULL AND played_at >= '2026-11-15T09:30:00.000Z')
+                        OR (gauge_start IS NULL AND played_at >= '2026-11-28T04:06:30.000Z'))),
                 (SELECT MAX(played_at) FROM play))");
             return v is string s && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
         }
@@ -1346,7 +1351,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <summary>The options text of a play made from the official CSV</summary>
         public const string CsvPlayOptions = "（公式CSVから・不明）";
 
-        /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind / end measure is filled in)</summary>
+        /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind / end measure / start gauge / erosion level is filled in)</summary>
         public int SavePlays(IReadOnlyCollection<PlayDto> plays)
         {
             static int? I(string s) => int.TryParse(s, out var v) ? v : null;
@@ -1355,13 +1360,15 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             using var cmd = Command(@"INSERT INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
                     ex_score, miss_count, pgreat, great, good, bad, poor, combo_break, fast, slow, gauge_percent, premature_end, play_type,
                     style, style2, gauge, assist, range, source, prev_lamp, prev_ex_score, prev_miss_count, battle, hran, result_kind, end_measure,
-                    special, gauge_start)
+                    special, gauge_start, erosion_level)
                 VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, $pg, $gr, $gd, $bd, $pr, $cb, $fast, $slow,
                     $gauge_p, $pe, $pt, $style, $style2, $gauge, $assist, $range, $src, $plamp, $pex, $pmiss, $battle, $hran, $kind, $em,
-                    $special, $gstart)
+                    $special, $gstart, $elevel)
                 ON CONFLICT (infinitas_id, played_at, song_id, difficulty) DO UPDATE SET
-                    result_kind = COALESCE(play.result_kind, excluded.result_kind), end_measure = COALESCE(play.end_measure, excluded.end_measure)
-                    WHERE (play.result_kind IS NULL AND excluded.result_kind IS NOT NULL) OR (play.end_measure IS NULL AND excluded.end_measure IS NOT NULL)", tx);
+                    result_kind = COALESCE(play.result_kind, excluded.result_kind), end_measure = COALESCE(play.end_measure, excluded.end_measure),
+                    gauge_start = COALESCE(play.gauge_start, excluded.gauge_start), erosion_level = COALESCE(play.erosion_level, excluded.erosion_level)
+                    WHERE (play.result_kind IS NULL AND excluded.result_kind IS NOT NULL) OR (play.end_measure IS NULL AND excluded.end_measure IS NOT NULL)
+                       OR (play.gauge_start IS NULL AND excluded.gauge_start IS NOT NULL) OR (play.erosion_level IS NULL AND excluded.erosion_level IS NOT NULL)", tx);
             foreach (var p in plays)
             {
                 if (p.Timestamp == null || p.Songid == null || p.Diff == null) { continue; }
@@ -1375,7 +1382,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ("$gauge", p.Gauge), ("$assist", p.Assist), ("$range", p.Range), ("$src", p.Source),
                     ("$plamp", p.PrevLamp), ("$pex", I(p.PrevExScore)), ("$pmiss", I(p.PrevMissCount)),
                     ("$battle", p.Battle == "true" ? 1 : 0), ("$hran", p.Hran == "true" ? 1 : 0), ("$em", I(p.Endmeasure) is > 0 and var em ? em : null),
-                    ("$special", p.SpecialOptions), ("$gstart", I(p.Gaugestart)),
+                    ("$special", p.SpecialOptions), ("$gstart", I(p.Gaugestart)), ("$elevel", I(p.Erosionlevel)),
                     /* Older cores send no kind: dead / quit inferred where sure */
                     ("$kind", p.ResultKind ?? (p.Prematureend == "true" ? PlayEnd.Infer(p.Gauge, I(p.Bad), I(p.Poor)) : null)));
                 added += cmd.ExecuteNonQuery();
@@ -1565,7 +1572,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind,
                     {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()},
                     (SELECT n.scratch_notes || ',' || n.charge_notes || ',' || n.backspin_scratches FROM chart_notes n
-                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure, source, special, gauge_start
+                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure, source, special, gauge_start, erosion_level
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
                 ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
@@ -1612,6 +1619,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     Special = r.IsDBNull(38) ? null : r.GetString(38),
                     Gauge = r.IsDBNull(22) ? null : r.GetString(22),
                     GaugeStart = NullableInt(r, 39),
+                    ErosionLevel = NullableInt(r, 40),
                 });
                 /* ALL-SCR / REGUL-SPEED after the other options, like the option screen */
                 if (rows[^1].Special != null) { rows[^1].Options = rows[^1].Options == "なし" ? rows[^1].Special : rows[^1].Options + " / " + rows[^1].Special; }

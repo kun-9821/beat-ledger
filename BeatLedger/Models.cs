@@ -182,6 +182,8 @@ namespace BeatLedger
         public string Regulspeed { get; set; }
         /// <summary>The gauge percent when the play started (core 2026-11-28 and later)</summary>
         public string Gaugestart { get; set; }
+        /// <summary>EROSION gauge level 1..5 (reserved: the core doesn't read it yet)</summary>
+        public string Erosionlevel { get; set; }
         /// <summary>ALL-SCR / REGUL-SPEED joined with " / " as stored in play.special, null when neither</summary>
         public string SpecialOptions => string.Join(" / ", new[] { Allscratch == "true" ? "ALL-SCR" : null, Regulspeed == "true" ? "REGUL-SPEED" : null }
             .Where(v => v != null)) is var s && s.Length > 0 ? s : null;
