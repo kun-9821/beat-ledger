@@ -230,6 +230,7 @@ KONAMI の公式サイトからダウンロードできる INFINITAS のスコ�
 - 曲の照合: ゲームのタイトルを公式サイトの書き方にしたもの（`,` を `，` に。同梱の `inf-csv-names.tsv` にある曲はその書き方）と一致する曲（同じタイトルの曲はアーティストで決める）→ CSV のタイトルの前後の空白を除いて同じこと → AC比較の別名（`music-alias.tsv`・`music-alias.user.tsv`）→ 機械的な正規化（バージョンが同じものだけ）。照合できない曲は取り込みの結果に出る（`music-alias.user.tsv` に「曲ID<TAB>CSV の曲名」を足すと照合できる）
 - ファイル名から SP / DP と INFINITAS ID を読むので、公式サイトのファイル名のまま選ぶ。SP・DP の2つをまとめて選べる
 - 公式サイトの日付は日本時間として扱う
+- 公式CSV と Reflux API Server で取れる情報の違いは [公式CSVとReflux_情報の違い.md](公式CSVとReflux_情報の違い.md)
 
 ### 8.1 自分の CSV（接続欄の「公式CSV ▼」）
 
