@@ -1351,7 +1351,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <summary>The options text of a play made from the official CSV</summary>
         public const string CsvPlayOptions = "（公式CSVから・不明）";
 
-        /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind / end measure / start gauge / erosion level is filled in)</summary>
+        /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind / end measure / start gauge / erosion level / ALL-SCR / REGUL-SPEED is filled in)</summary>
         public int SavePlays(IReadOnlyCollection<PlayDto> plays)
         {
             static int? I(string s) => int.TryParse(s, out var v) ? v : null;
@@ -1366,9 +1366,11 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     $special, $gstart, $elevel)
                 ON CONFLICT (infinitas_id, played_at, song_id, difficulty) DO UPDATE SET
                     result_kind = COALESCE(play.result_kind, excluded.result_kind), end_measure = COALESCE(play.end_measure, excluded.end_measure),
-                    gauge_start = COALESCE(play.gauge_start, excluded.gauge_start), erosion_level = COALESCE(play.erosion_level, excluded.erosion_level)
+                    gauge_start = COALESCE(play.gauge_start, excluded.gauge_start), erosion_level = COALESCE(play.erosion_level, excluded.erosion_level),
+                    special = COALESCE(play.special, excluded.special)
                     WHERE (play.result_kind IS NULL AND excluded.result_kind IS NOT NULL) OR (play.end_measure IS NULL AND excluded.end_measure IS NOT NULL)
-                       OR (play.gauge_start IS NULL AND excluded.gauge_start IS NOT NULL) OR (play.erosion_level IS NULL AND excluded.erosion_level IS NOT NULL)", tx);
+                       OR (play.gauge_start IS NULL AND excluded.gauge_start IS NOT NULL) OR (play.erosion_level IS NULL AND excluded.erosion_level IS NOT NULL)
+                       OR (play.special IS NULL AND excluded.special IS NOT NULL)", tx);
             foreach (var p in plays)
             {
                 if (p.Timestamp == null || p.Songid == null || p.Diff == null) { continue; }
