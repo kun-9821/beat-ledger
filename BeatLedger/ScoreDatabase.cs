@@ -632,10 +632,20 @@ ON CONFLICT (group_id) DO UPDATE SET sort_order = excluded.sort_order;", tx);
         }
 
         /// <summary>
-        /// The MY FAVORITE folder: songs in the favorite table of the chart's play side, taken from the difficulty (SPA → SP) so that
-        /// the DOUBLE BATTLE categories of v_db_chart (SP charts) use the SP favorites, as the HTML page does
+        /// The MY FAVORITE folder: songs in the favorite table of the chart's play side. DOUBLE BATTLE (v_db_chart, play_side = the
+        /// category, SP charts) uses the DP favorites, as the game does (DB is a DP mode)
         /// </summary>
-        public const string FavoriteCondition = "(song_id, substr(difficulty, 1, 2)) IN (SELECT song_id, play_side FROM favorite)";
+        public const string FavoriteCondition = "(song_id, CASE play_side WHEN 'SP' THEN 'SP' ELSE 'DP' END) IN (SELECT song_id, play_side FROM favorite)";
+
+        /// <summary>SP charts of the DP favorites: the MY FAVORITE folder of DOUBLE BATTLE (for the HTML page, whose DB charts are made from the SP ones)</summary>
+        public List<(string song, string diff)> GetDbFavoriteCharts()
+        {
+            var list = new List<(string, string)>();
+            using var cmd = Command("SELECT song_id, difficulty FROM chart WHERE play_side = 'SP' AND song_id IN (SELECT song_id FROM favorite WHERE play_side = 'DP')");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) { list.Add((r.GetString(0), r.GetString(1))); }
+            return list;
+        }
 
         /// <summary>Title initial folders (A-D .. other), as on song select. Run on every start: folders whose condition changed are replaced</summary>
         void AddInitialFolders(SqliteTransaction tx)

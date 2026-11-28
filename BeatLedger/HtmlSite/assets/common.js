@@ -113,26 +113,32 @@
 
   /* Folder groups (charts.js: those that don't depend on the scores, scores.js: the others) in the client's order */
   /* A folder: [id, name, gaps] (positive n: n after the previous index, from -1; negative -k: k more right after it),
+     + gaps of the SP charts DOUBLE BATTLE uses instead (MY FAVORITE: DB uses the DP favorites),
      or [id, name, "cm" / "dl", clear mark / DJ LEVEL index] */
+  function fromGaps(gaps) {
+    var list = [], prev = -1;
+    gaps.forEach(function (t) {
+      if (t > 0) { prev += t; list.push(prev); } else { for (var k = 0; k < -t; k++) { list.push(++prev); } }
+    });
+    return list;
+  }
   function folderCharts(f) {
     if (typeof f[2] === 'string') {
       var field = f[2], value = (field === 'cm' ? C.clearMarks : C.djLevels)[f[3]];
       return RSM.charts.filter(function (r) { return r[field] === value; }).map(function (r) { return r.i; });
     }
-    var list = [], prev = -1;
-    f[2].forEach(function (t) {
-      if (t > 0) { prev += t; list.push(prev); } else { for (var k = 0; k < -t; k++) { list.push(++prev); } }
-    });
-    return list;
+    return fromGaps(f[2]);
   }
   RSM.groups = C.groups.concat(S.groups).sort(function (a, b) { return a.order - b.order; }).map(function (g) {
-    return { id: g.id, name: g.name, folders: g.folders.map(function (f) { return { id: f[0], name: f[1], charts: folderCharts(f) }; }) };
+    return { id: g.id, name: g.name, folders: g.folders.map(function (f) {
+      return { id: f[0], name: f[1], charts: folderCharts(f), dbCharts: Array.isArray(f[3]) ? fromGaps(f[3]) : null };
+    }) };
   });
   RSM.sideCharts = function (side) { return RSM.charts.filter(function (r) { return r.side === side; }); };
   RSM.folderCharts = function (folder, side) {
     /* DOUBLE BATTLE: the folders hold the SP charts (the clear mark / DJ LEVEL folders the DB charts themselves) */
     var db = dbOf[side];
-    return folder.charts.map(function (i) { var r = RSM.charts[i]; return db && r && r.side === 'SP' ? db[i] : r; })
+    return (db && folder.dbCharts ? folder.dbCharts : folder.charts).map(function (i) { var r = RSM.charts[i]; return db && r && r.side === 'SP' ? db[i] : r; })
       .filter(function (r) { return r && r.side === side; });
   };
   /* Folder key: g<group id> (every chart of the side) or f<folder id> */

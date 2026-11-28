@@ -64,6 +64,10 @@ namespace BeatLedger
                 .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
             var groups = db.GetFolderTree("SP");
             var folderCharts = db.GetFolderCharts(groups.SelectMany(g => g.Folders).ToList());
+            foreach (var f in groups.SelectMany(g => g.Folders).Where(f => f.Condition == ScoreDatabase.FavoriteCondition))
+            {
+                folderCharts[-f.FolderId] = db.GetDbFavoriteCharts(); /* DOUBLE BATTLE uses the DP favorites (AppendGroups) */
+            }
             var acFiles = new Dictionary<string, string>();
             var acNames = AcData(db, charts, groups, acFiles);
             var dbData = DoubleBattleData(db, playerId, charts);
@@ -239,8 +243,9 @@ namespace BeatLedger
         static readonly Regex MarkCondition = new(@"^(clear_mark|dj_level) = '([^']*)'$");
 
         /// <summary>
-        /// One folder per line: [folder id, name, gaps of the chart indexes (Gaps)],
-        /// or [folder id, name, "cm" / "dl", clear mark / DJ LEVEL index] for a folder of one clear mark / DJ LEVEL
+        /// One folder per line: [folder id, name, gaps of the chart indexes (Gaps)] (+ the gaps of the SP charts DOUBLE BATTLE uses instead,
+        /// when folderCharts has them under -folder id: MY FAVORITE), or [folder id, name, "cm" / "dl", clear mark / DJ LEVEL index] for a
+        /// folder of one clear mark / DJ LEVEL
         /// </summary>
         static void AppendGroups(StringBuilder sb, List<FolderGroupInfo> groups, Dictionary<int, List<(string song, string diff)>> folderCharts,
             Dictionary<(string, string), int> chartIndex, bool statics)
@@ -256,9 +261,12 @@ namespace BeatLedger
                     var f = g.Folders[j];
                     var m = MarkCondition.Match(f.Condition ?? "");
                     var mark = m.Success ? Array.IndexOf(m.Groups[1].Value == "clear_mark" ? Names.ClearMarks : Names.DjLevels, m.Groups[2].Value) : -1;
+                    List<int> Indexes(int key) => Gaps(folderCharts[key].Select(k => chartIndex.TryGetValue(k, out var n) ? n : -1).Where(n => n >= 0).OrderBy(n => n));
                     object row = mark >= 0
                         ? new object[] { f.FolderId, f.Name, m.Groups[1].Value == "clear_mark" ? "cm" : "dl", mark }
-                        : new object[] { f.FolderId, f.Name, Gaps(folderCharts[f.FolderId].Select(k => chartIndex.TryGetValue(k, out var n) ? n : -1).Where(n => n >= 0).OrderBy(n => n)) };
+                        : folderCharts.ContainsKey(-f.FolderId)
+                            ? new object[] { f.FolderId, f.Name, Indexes(f.FolderId), Indexes(-f.FolderId) }
+                            : new object[] { f.FolderId, f.Name, Indexes(f.FolderId) };
                     sb.Append(Line(row)).Append(j + 1 < g.Folders.Count ? ",\n" : "\n");
                 }
                 sb.Append("]}").Append(i + 1 < list.Count ? ",\n" : "\n");
