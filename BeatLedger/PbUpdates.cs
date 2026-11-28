@@ -61,7 +61,7 @@ namespace BeatLedger
         public static readonly string[] GradeOrder = { "F", "E", "D", "C", "B", "A", "AA", "AAA" };
 
         /// <summary>DJ LEVEL of an EX score: the k-th level from F needs k/9 of the max (notes × 2). null when unknown</summary>
-        static string GradeOf(int? ex, int? notes)
+        public static string GradeOf(int? ex, int? notes)
         {
             if (!ex.HasValue || !notes.HasValue || notes <= 0) { return null; }
             int k = 0;

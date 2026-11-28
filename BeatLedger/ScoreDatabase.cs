@@ -152,6 +152,8 @@ namespace BeatLedger
         public string EndText => EndNote is int n ? $"{n}{(Notes is int all ? "/" + all : "")}{(EndMeasure is int m and > 0 ? $"（{m}小節）" : "")}" : "";
         /// <summary>style / style2 (DP) / gauge / assist / range, without the ones that are OFF</summary>
         public string Options { get; set; }
+        /// <summary>reflux / sessionTsv / screenshot / csv (made from my own official score CSV: no judges or options)</summary>
+        public string Source { get; set; }
         /// <summary>The game's best just before the play, recorded by the core (null for older plays and imported session TSVs)</summary>
         public string PrevLamp { get; set; }
         public int? PrevExScore { get; set; }
@@ -1328,6 +1330,9 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return v is string s && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
         }
 
+        /// <summary>The options text of a play made from the official CSV</summary>
+        public const string CsvPlayOptions = "（公式CSVから・不明）";
+
         /// <summary>Store plays from the core, already stored ones are skipped (only a missing result kind / end measure is filled in)</summary>
         public int SavePlays(IReadOnlyCollection<PlayDto> plays)
         {
@@ -1544,7 +1549,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind,
                     {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()},
                     (SELECT n.scratch_notes || ',' || n.charge_notes || ',' || n.backspin_scratches FROM chart_notes n
-                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure
+                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure, source
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
                 ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
@@ -1587,7 +1592,10 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     Assist = r.IsDBNull(23) ? null : r.GetString(23),
                     ChartCounts = AssistNotes.ParseCounts(r.IsDBNull(35) ? null : r.GetString(35)),
                     EndMeasure = NullableInt(r, 36),
+                    Source = r.IsDBNull(37) ? null : r.GetString(37),
                 });
+                /* From the official CSV: only the time, EX score, lamp and miss count are known */
+                if (rows[^1].Source == "csv") { rows[^1].Options = CsvPlayOptions; }
                 if (rows[^1].Battle)
                 {
                     var b = rows[^1];

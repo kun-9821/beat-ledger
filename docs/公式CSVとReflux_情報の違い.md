@@ -58,6 +58,6 @@ Reflux API Server がゲームから読む情報（Beat Ledger が使うもの�
 
 ## Beat Ledger での使い方
 
-- 公式CSV は、自分の分を取り込むと、Beat Ledger を使い始める前の自己ベストを統計の「時点」に足せる（[GUI 仕様](BeatLedger_GUI仕様.md)の 8.1）。
+- 公式CSV は、自分の分を取り込むと、Beat Ledger を使い始める前の分をプレー履歴（各譜面の最後にスコアを更新したプレー1件。EX スコア・ランプ・ミスカウントだけ）と統計の「時点」に足せる（[GUI 仕様](BeatLedger_GUI仕様.md)の 8.1）。
   他の人の分は「CSVライバル」としてライバル比較に入れられる（8.2）
 - Beat Ledger は公式CSV と同じ形式のファイル（公式風CSV）を書き出せる（8.3）。日付の欄は `---`

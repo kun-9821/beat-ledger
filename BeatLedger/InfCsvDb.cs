@@ -5,7 +5,7 @@ namespace BeatLedger
     /// <summary>
     /// The INFINITAS score CSV of the KONAMI site in the database:
     ///   CSV rivals   – another player's CSV as a rival (rival / rival_score with idx 100 and up, source = csv), next to the game's rivals
-    ///   own CSV      – my CSV fills the score history before it started (score_history rows with source = csv)
+    ///   own CSV      – my CSV fills the score history before it started and adds the plays of the score updates (source = csv in both)
     ///   export       – my scores and the game's rivals' in the same CSV format (InfCsvExport)
     /// </summary>
     public sealed partial class ScoreDatabase
@@ -123,6 +123,12 @@ namespace BeatLedger
             /// <summary>Played charts without a 最終スコア更新時刻</summary>
             public int NoDate;
             public DateTime? HistoryStartBefore, HistoryStartAfter;
+            /// <summary>Plays added to the play history at the 最終スコア更新時刻 (source = csv)</summary>
+            public int PlaysAdded;
+            /// <summary>The play history has that play already (same EX score within 10 minutes), or imported before</summary>
+            public int PlaysKnown;
+            /// <summary>Doesn't fit what is known after that time (a better EX score than the best right after it)</summary>
+            public int PlaysInconsistent;
         }
 
         /// <summary>
@@ -174,17 +180,112 @@ namespace BeatLedger
                     if (insert.ExecuteNonQuery() > 0) { result.Added++; } else { result.Covered++; }
                 }
             }
+            ImportOwnCsvPlays(file, infinitasId, tx, result);
             tx.Commit();
             asOfFilled = null;
+            dbFilled = null;
             result.HistoryStartAfter = HistoryStart(infinitasId);
             return result;
         }
 
-        /// <summary>Remove the rows my own CSVs added to the history</summary>
+        /// <summary>
+        /// My own score CSV as plays in the play history: each chart's 最終スコア更新時刻 is the play that made its best EX score. Skipped when
+        /// the history has that play (same chart and EX score within 10 minutes: Reflux recorded it, or it was made from a result screenshot).
+        /// Otherwise a play with source = csv: the CSV's EX score, and the lamp / miss count of the first best known after that time
+        /// (the score history's next row, or the game's best recorded just before the next play), but never better than the CSV's
+        /// (the bests when it was downloaded). The site keeps no time for the lamp and miss count, so they count from the score update.
+        /// No judges, options or gauge. Before such a play the chart was unplayed as far as the history knows (a first record)
+        /// </summary>
+        void ImportOwnCsvPlays(InfCsvFile file, string infinitasId, SqliteTransaction tx, OwnCsvResult result)
+        {
+            var plays = new Dictionary<(string, string), List<(DateTime at, int? ex, Best? prev)>>();
+            using (var cmd = Command(@"SELECT song_id, difficulty, played_at, ex_score, prev_lamp, prev_ex_score, prev_miss_count FROM play
+                    WHERE infinitas_id = $id AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0", tx))
+            {
+                Bind(cmd, ("$id", infinitasId));
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    var key = (r.GetString(0), r.GetString(1));
+                    if (!plays.TryGetValue(key, out var list)) { plays[key] = list = new(); }
+                    Best? prev = r.IsDBNull(4) || r.IsDBNull(5) ? null : new Best(null, r.GetString(4), r.GetInt32(5), r.IsDBNull(6) ? null : r.GetInt32(6));
+                    list.Add((ParseTime(r.GetString(2)), r.IsDBNull(3) ? null : r.GetInt32(3), prev));
+                }
+            }
+            var history = new Dictionary<(string, string), List<(DateTime at, Best best)>>();
+            using (var cmd = Command("SELECT song_id, difficulty, valid_from, lamp, ex_score, miss_count FROM score_history WHERE infinitas_id = $id", tx))
+            {
+                Bind(cmd, ("$id", infinitasId));
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    var key = (r.GetString(0), r.GetString(1));
+                    if (!history.TryGetValue(key, out var list)) { history[key] = list = new(); }
+                    list.Add((ParseTime(r.GetString(2)), new Best(null, r.GetString(3), r.GetInt32(4), r.IsDBNull(5) ? null : r.GetInt32(5))));
+                }
+            }
+            var charts = new Dictionary<(string, string), (string title, int? level, int? notes)>();
+            using (var cmd = Command("SELECT c.song_id, c.difficulty, s.title, c.level, c.notes FROM chart c JOIN song s ON s.song_id = c.song_id", tx))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read())
+                {
+                    charts[(r.GetString(0), r.GetString(1))] = (r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetInt32(3),
+                        r.IsDBNull(4) ? null : r.GetInt32(4));
+                }
+            }
+
+            using var insert = Command(@"INSERT OR IGNORE INTO play (infinitas_id, played_at, song_id, difficulty, title, level, notes, lamp, grade,
+                    ex_score, miss_count, premature_end, play_type, source)
+                VALUES ($id, $at, $song, $diff, $title, $lv, $notes, $lamp, $grade, $ex, $miss, 0, $pt, 'csv')", tx);
+            foreach (var song in file.Songs.Where(s => s.SongId != null))
+            {
+                foreach (var c in song.Charts)
+                {
+                    var key = (song.SongId, c.Difficulty);
+                    if (c.ScoreUpdated == null || c.ExScore <= 0 || !charts.TryGetValue(key, out var chart)) { continue; }
+                    var at = SiteToUtc(c.ScoreUpdated.Value);
+                    var chartPlays = plays.TryGetValue(key, out var pl) ? pl : new();
+                    if (chartPlays.Any(p => p.ex == c.ExScore && Math.Abs((p.at - at).TotalMinutes) <= 10)) { result.PlaysKnown++; continue; }
+
+                    /* The first best known after the score update: the history's next row or the game's best before the next play */
+                    Best? after = null;
+                    DateTime afterAt = DateTime.MaxValue;
+                    if (history.TryGetValue(key, out var hl))
+                    {
+                        foreach (var h in hl.Where(h => h.at >= at && h.at < afterAt)) { after = h.best; afterAt = h.at; }
+                    }
+                    foreach (var p in chartPlays.Where(p => p.prev != null && p.at > at && p.at < afterAt)) { after = p.prev; afterAt = p.at; }
+                    var lamp = c.Lamp;
+                    var miss = c.MissCount;
+                    if (after is Best a)
+                    {
+                        if (c.ExScore > a.Ex) { result.PlaysInconsistent++; continue; }
+                        if (LampRankOf(a.Lamp) < LampRankOf(lamp)) { lamp = a.Lamp; }
+                        if (a.Miss.HasValue && (!miss.HasValue || a.Miss > miss)) { miss = a.Miss; }
+                    }
+                    if (lamp == "NP") { lamp = "F"; }   /* a score without a clear lamp is a failed play */
+                    Bind(insert, ("$id", infinitasId), ("$at", at.ToString(TimeFormat)), ("$song", song.SongId), ("$diff", c.Difficulty),
+                        ("$title", chart.title), ("$lv", chart.level), ("$notes", chart.notes), ("$lamp", lamp),
+                        ("$grade", PbUpdates.GradeOf(c.ExScore, chart.notes)), ("$ex", c.ExScore), ("$miss", miss), ("$pt", file.Side));
+                    if (insert.ExecuteNonQuery() > 0) { result.PlaysAdded++; } else { result.PlaysKnown++; }
+                }
+            }
+            if (result.PlaysAdded > 0) { RefineHistoryTimes(tx); }
+        }
+
+        static DateTime ParseTime(string s) =>
+            DateTime.Parse(s, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+
+        /// <summary>Remove the rows my own CSVs added to the score history and the plays they added (returns both counts together)</summary>
         public int DeleteOwnCsvHistory(string infinitasId)
         {
-            int n = Exec("DELETE FROM score_history WHERE infinitas_id = $id AND source = 'csv'", null, ("$id", infinitasId));
+            using var tx = conn.BeginTransaction();
+            int n = Exec("DELETE FROM score_history WHERE infinitas_id = $id AND source = 'csv'", tx, ("$id", infinitasId));
+            n += Exec("DELETE FROM play WHERE infinitas_id = $id AND source = 'csv'", tx, ("$id", infinitasId));
+            tx.Commit();
             asOfFilled = null;
+            dbFilled = null;
             return n;
         }
 

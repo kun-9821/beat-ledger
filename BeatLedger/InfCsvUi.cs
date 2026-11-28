@@ -3,7 +3,7 @@ using System.Text;
 namespace BeatLedger
 {
     /// <summary>
-    /// The window's commands for the INFINITAS score CSV of the KONAMI site: import my own (fills the score history before it started),
+    /// The window's commands for the INFINITAS score CSV of the KONAMI site: import my own (fills the score history before it started and adds the score updates as plays),
     /// import other players' as CSV rivals (ライバル比較 and the other rival views), delete CSV rivals, export in the same format
     /// </summary>
     public sealed class InfCsvUi
@@ -31,8 +31,8 @@ namespace BeatLedger
         public ContextMenuStrip OwnMenu()
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("自分の公式CSVを取り込む（統計の「時点」の過去を埋める）...", null, async (_, _) => await ImportOwn());
-            menu.Items.Add("公式CSVで埋めた履歴を消す...", null, async (_, _) => await DeleteOwn());
+            menu.Items.Add("自分の公式CSVを取り込む（過去のプレー履歴と統計の「時点」を埋める）...", null, async (_, _) => await ImportOwn());
+            menu.Items.Add("公式CSVで埋めた履歴・プレーを消す...", null, async (_, _) => await DeleteOwn());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("公式風CSVを書き出す...", null, async (_, _) => await Export());
             return menu;
@@ -192,11 +192,15 @@ namespace BeatLedger
                     $"履歴に {r.Added} 譜面を足しました（履歴の始まり {D(r.HistoryStartBefore)} → {D(r.HistoryStartAfter)}）");
                 report.AppendLine($"  足さなかった譜面: 履歴が始まってから更新したもの・取り込み済み {r.Covered}、履歴の無い譜面 {r.NoHistory}" +
                     (r.Inconsistent > 0 ? $"、履歴と合わないもの {r.Inconsistent}" : "") + (r.NoDate > 0 ? $"、日付の無いもの {r.NoDate}" : ""));
+                report.AppendLine($"  プレー履歴に {r.PlaysAdded} プレーを足しました（記録済み・取り込み済みのプレー {r.PlaysKnown}" +
+                    (r.PlaysInconsistent > 0 ? $"、その後の自己ベストと合わないもの {r.PlaysInconsistent}" : "") + "）");
                 ReportFile(report, f);
                 anyUnmatched |= f.Unmatched.Any();
             }
             if (report.Length == 0) { return; }
-            report.AppendLine().AppendLine("統計タブの「時点」で、足した日付からの自己ベストが見られます。各譜面は最終スコア更新時刻から数えます（それより前の自己ベストは公式サイトにも無いため NO PLAY 扱い。ランプはスコアの更新の後で上がったものも、その時刻から数えます）。");
+            report.AppendLine().AppendLine("各譜面の最終スコア更新時刻に1プレーずつ足しました（プレー履歴・自己ベスト更新では、オプション欄が「" + ScoreDatabase.CsvPlayOptions + "」。判定の内訳やオプションは公式CSVに無いため空欄）。" +
+                "統計タブの「時点」で、その日付からの自己ベストが見られます。それより前の自己ベストは公式サイトにも無いため NO PLAY 扱いです。" +
+                "ランプとミスカウントは公式CSVに日付が無いため、スコアの更新の時点でその後分かっている値だったことにしています。");
             if (anyUnmatched) { report.AppendLine(AliasHint); }
             reload();
             status("自分の公式CSVを取り込みました");
@@ -208,12 +212,12 @@ namespace BeatLedger
             var players = db.GetHistoryPlayers();
             if (players.Count == 0) { return; }
             var id = players.Contains(CurrentPlayer.InfinitasId ?? "") ? CurrentPlayer.InfinitasId : db.ScorePlayer() ?? players[0];
-            if (MessageBox.Show(owner, $"{Names.FormatInfinitasId(id)} の履歴から、公式CSVで足した行をすべて消しますか？", "公式CSVで埋めた履歴を消す",
+            if (MessageBox.Show(owner, $"{Names.FormatInfinitasId(id)} の自己ベストの履歴とプレー履歴から、公式CSVで足した行をすべて消しますか？", "公式CSVで埋めた履歴・プレーを消す",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
             int n = 0;
             await Db(() => n = db.DeleteOwnCsvHistory(id));
             reload();
-            status($"公式CSVで足した履歴 {n} 行を消しました");
+            status($"公式CSVで足した履歴・プレー {n} 行を消しました");
         }
         #endregion
 
