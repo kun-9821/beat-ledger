@@ -124,6 +124,15 @@ namespace BeatLedger
         readonly Button btnDelete = new() { Text = "この画像を削除...", AutoSize = true, Enabled = false, Margin = new Padding(24, 3, 3, 3) };
         /// <summary>The image was deleted from this dialog</summary>
         public bool Deleted { get; private set; }
+        /// <summary>The play's comment was changed from this dialog (play.Comment is the new one)</summary>
+        public bool CommentChanged { get; private set; }
+        readonly Button btnComment = new() { Text = "コメントを編集...", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
+        /// <summary>The play's comment above the image, hidden when there is none</summary>
+        readonly WrapLabel comment = new()
+        {
+            Dock = DockStyle.Top, Padding = new Padding(8, 6, 8, 6), BackColor = Color.FromArgb(0xFF, 0xF8, 0xDC),
+            Font = new Font(SystemFonts.DefaultFont.FontFamily, 11f), Cursor = Cursors.Hand,
+        };
         readonly CheckBox chkMask = new() { Text = "ライバルの DJ NAME を隠す", AutoSize = true, Margin = new Padding(12, 7, 3, 3) };
         readonly Label lblMask = new() { AutoSize = true, Margin = new Padding(3, 8, 3, 3), ForeColor = Color.Firebrick };
         readonly PlayRow play;
@@ -145,6 +154,7 @@ namespace BeatLedger
             {
                 if (e.KeyCode == Keys.Escape) { Close(); }
                 else if (e.KeyData == (Keys.Control | Keys.C) && btnCopy.Enabled) { CopyToClipboard(); e.Handled = true; }
+                else if (e.KeyCode == Keys.F2 && btnComment.Enabled) { EditComment(); e.Handled = true; }
             };
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(4) };
@@ -152,11 +162,18 @@ namespace BeatLedger
             bar.Controls.Add(btnSave);
             bar.Controls.Add(btnFolder);
             bar.Controls.Add(chkMask);
+            bar.Controls.Add(btnComment);
             bar.Controls.Add(btnDelete);
             bar.Controls.Add(lblMask);
             message.Text = "読み込み中...";
             Controls.Add(message);
+            Controls.Add(comment);
             Controls.Add(bar);
+            ShowComment();
+            btnComment.Enabled = PlayComments.Database != null && play.PlayedAt != null;
+            btnComment.Click += (_, _) => EditComment();
+            comment.Click += (_, _) => EditComment();
+            new ToolTip().SetToolTip(comment, "クリックでコメントを編集（F2）");
 
             chkMask.Checked = ScreenshotStore.Settings?.MaskRivalNames ?? true;
             chkMask.CheckedChanged += (_, _) =>
@@ -183,6 +200,19 @@ namespace BeatLedger
                 Close();
             };
             Shown += async (_, _) => await LoadImage();
+        }
+
+        void EditComment()
+        {
+            if (!PlayComments.Edit(this, play)) { return; }
+            CommentChanged = true;
+            ShowComment();
+        }
+
+        void ShowComment()
+        {
+            comment.Text = play.Comment ?? "";
+            comment.Visible = play.Comment != null;
         }
 
         /// <summary>What is shown, copied and saved: the masked image when the check is on and the rival panel was found</summary>

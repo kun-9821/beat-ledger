@@ -46,6 +46,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |
 | `PbHtmlMaskRivalNames` | true | HTML の画像でライバルの DJ NAME を隠す（画面のチェックとは別） |
+| `PbHtmlComments` | true | HTML の自己ベスト更新に、プレーのコメントを出す |
 | `CsvExportDir` | null | 公式風CSV の書き出し先（前回のフォルダ。コマンドラインの省略時も。null は `ドキュメント\BeatLedger\csv`） |
 | `CsvExportRivals` | true | 公式風CSV に、ゲームのライバルの分も書く |
 | `Targets` | （GUI 仕様の 3.4） | 狙い目の閾値（初期値は [GUI 仕様の 3.4 狙い目](BeatLedger_GUI仕様.md)） |

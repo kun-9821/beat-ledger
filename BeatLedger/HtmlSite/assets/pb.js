@@ -24,7 +24,8 @@
 
   /* [local date, chart, flags, lamp before, after, DJ LEVEL before, after, EX before, after, miss before, after, basis, options, image (1),
       n of the key] — newest first; the site has no play times, the order of the rows is the order of the plays */
-  /* a[15]: DOUBLE BATTLE category (index in db.js + 1); the chart is the SP chart. Left out while DB isn't shown */
+  /* a[15]: DOUBLE BATTLE category (index in db.js + 1); the chart is the SP chart. Left out while DB isn't shown.
+     a[16]: the player's comment on the play (line breaks as \n), when there is one */
   var dbCodes = Object.keys(RSM.dbNames);
   var rows = P.updates.filter(function (a) { return !at(a, 15) || RSM.showDb; }).map(function (a, i) {
     var c = typeof a[1] === 'number' ? RSM.charts[a[1]] : null;
@@ -36,6 +37,8 @@
       bs: P.bases[at(a, 11) || 0] || '', op: P.options[at(a, 12)] || ''
     };
     r.db = at(a, 15) ? dbCodes[a[15] - 1] || null : null;
+    r.cm = at(a, 16) || '';
+    r.cml = r.cm.replace(/\s*\n\s*/g, ' ');
     if (at(a, 15)) { r.df = 'DB' + r.df.charAt(2); }
     /* The chart as shown: DBA（DBR系） for DOUBLE BATTLE */
     r.dfs = r.db ? r.df + '（' + RSM.sideName(r.db) + '）' : r.df;
@@ -86,6 +89,7 @@
       td: function (r) { return 'miss' + (r.mf ? ' upd' : ''); } },
     { h: '更新内容', key: function (r) { return r.kd; }, html: function (r) { return esc(r.kd); } },
     { h: '比較元', key: function (r) { return r.bs; }, html: function (r) { return esc(r.bs); } },
+    { h: 'コメント', cls: 'comment', key: function (r) { return r.cml; }, html: function (r) { return r.cm ? '<span title="' + esc(r.cm) + '">' + esc(r.cml) + '</span>' : ''; } },
     { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } }
   ];
 
@@ -102,7 +106,7 @@
       return (kf || !r.f)
         && ((kl && r.lf) || (kg && r.gf) || (ke && r.ef) || (km && r.mf))
         && (!side || (side === 'DB' ? r.db : !r.db && r.df.indexOf(side) === 0))
-        && (!text || r.ti.toLowerCase().indexOf(text) >= 0);
+        && (!text || r.ti.toLowerCase().indexOf(text) >= 0 || r.cm.toLowerCase().indexOf(text) >= 0);
     });
   }
 
@@ -343,6 +347,8 @@
     $('lbImg').alt = r.ti + ' [' + r.dfs + ']';
     $('lbTitle').textContent = r.ti + ' [' + r.dfs + ']';
     $('lbSummary').innerHTML = summaryHtml(r);
+    $('lbComment').textContent = r.cm;
+    $('lbComment').hidden = !r.cm;
     $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　EX ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
     $('lbPrev').disabled = lb.pos === 0;
     $('lbNext').disabled = lb.pos >= lb.list.length - 1;

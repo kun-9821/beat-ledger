@@ -238,7 +238,19 @@ namespace BeatLedger
                     {
                         warnings.Add($"{skipped.Path}: {VersionName(g.Key.VersionNo.Value)} {g.Key.Side} の CSV が2つあるので、最終プレーの新しい {file.Path} を取り込みました");
                     }
-                    db.SaveAcScores(file, resolver);
+                    /* Charts changed by hand: keep them, or take the file's */
+                    bool keep = false;
+                    int edits = db.CountAcEdits(g.Key.VersionNo.Value, g.Key.Side);
+                    if (edits > 0)
+                    {
+                        var answer = MessageBox.Show(FindForm(),
+                            $"{VersionName(g.Key.VersionNo.Value)} {g.Key.Side} には、手で編集した譜面が {edits:N0} 件あります。\n\n" +
+                            "はい: 手で編集した譜面はそのまま残し、ほかを CSV の内容にする\nいいえ: すべて CSV の内容にする（手で編集した内容は消えます）\nキャンセル: この CSV は取り込まない",
+                            "AC のスコア CSV", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                        if (answer == DialogResult.Cancel) { continue; }
+                        keep = answer == DialogResult.Yes;
+                    }
+                    db.SaveAcScores(file, resolver, keep);
                     done.Add(file);
                 }
                 var versions = done.Select(f => f.VersionNo.Value).Distinct().ToList();
@@ -389,6 +401,7 @@ namespace BeatLedger
             chkHidden.CheckedChanged += (_, _) => Reload();
             chkPlayed.CheckedChanged += (_, _) => Reload();
             tree.AfterSelect += (_, _) => ShowSelectedFolder();
+            list.EditRequested += EditAcScore;
             list.IncludeHidden = cross.IncludeHidden = () => chkHidden.Checked;
             cross.CellOpened += (title, rows) =>
             {
@@ -556,6 +569,26 @@ namespace BeatLedger
                                  $"　｜　表示（{name}）: {shown.Count:N0} 譜面";
         }
 
+        /// <summary>Change the arcade score of a chart by hand (the premium service gone, no more CSV), then count everything again</summary>
+        void EditAcScore(AcChartRow row)
+        {
+            if (!HasData) { return; }
+            if (!row.InAc && row.SongId == null) { return; }
+            using var dialog = new AcScoreEditDialog(row, acVerName);
+            if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return; }
+            try
+            {
+                if (dialog.DeleteRequested) { db.DeleteAcScore(row); }
+                else { db.SaveAcScoreEdit(row, dialog.Level, dialog.Lamp, dialog.ExScore, dialog.MissCount, dialog.DjLevel); }
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show(FindForm(), "保存できませんでした: " + e.Message, "AC のスコアを編集", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Reload();
+        }
+
         /// <summary>Every chart of the side (whatever folder or filter is selected), for Excel</summary>
         public ExcelSheet ExportList(string name) => list.ExportSheet(name, AllRows());
 
@@ -679,9 +712,18 @@ namespace BeatLedger
                 new("Lv違い", 55, HorizontalAlignment.Center, r => r.InInf && r.InAc && r.Level != r.AcLevel ? "≠" : "", r => r.InInf && r.InAc && r.Level != r.AcLevel ? 0 : 1),
                 new("AC の曲名", 200, HorizontalAlignment.Left, r => r.AcTitle != null && r.AcTitle != r.Title ? r.AcTitle : "", r => r.AcTitle ?? ""),
                 new("照合", 95, HorizontalAlignment.Left, r => MatchJa(r.AcMatch), r => r.AcMatch ?? ""),
+                /* The arcade score was changed by hand (AcScoreEditDialog) */
+                new("AC 手編集", 65, HorizontalAlignment.Center, r => r.AcEdited ? "✎" : "", r => r.AcEdited ? 0 : 1),
             };
             foreach (var c in columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
             list.RetrieveVirtualItem += (_, e) => e.Item = ToItem(rows[e.ItemIndex]);
+            /* Editing the arcade score: only where the owner handles it (not in the lamp table's chart lists) */
+            var miEdit = new ToolStripMenuItem("AC のスコアを編集...", null, (_, _) => RequestEdit()) { ShortcutKeyDisplayString = "Enter / F2" };
+            list.DoubleClick += (_, _) => RequestEdit();
+            list.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode is Keys.Enter or Keys.F2 && EditRequested != null) { RequestEdit(); e.Handled = true; }
+            };
             list.ColumnClick += (_, e) =>
             {
                 sortDescending = sortColumn == e.Column && !sortDescending;
@@ -690,8 +732,23 @@ namespace BeatLedger
                 list.Invalidate();
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(list, true);
-            TableCopy.Attach(list);
+            TableCopy.Attach(list, miEdit);
+            list.ContextMenuStrip.Opening += (_, _) =>
+            {
+                miEdit.Visible = EditRequested != null;
+                miEdit.Enabled = Selected != null;
+            };
             Controls.Add(list);
+        }
+
+        /// <summary>The owner edits the arcade score of a row (double-click, Enter, F2, right-click). Unset: the list is read only</summary>
+        public event Action<AcChartRow> EditRequested;
+
+        AcChartRow Selected => list.SelectedIndices.Count > 0 && list.SelectedIndices[0] < rows.Count ? rows[list.SelectedIndices[0]] : null;
+
+        void RequestEdit()
+        {
+            if (Selected is AcChartRow r) { EditRequested?.Invoke(r); }
         }
 
         void Sort()

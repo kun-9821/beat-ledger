@@ -104,7 +104,8 @@ namespace BeatLedger
             /* Data */
             var files = new Dictionary<string, string>
             {
-                ["data/pb.js"] = PbData(updates, keys, images, baselines.takenAt.TryGetValue(playerId, out var at) ? at : null, ChartIndex(charts)),
+                ["data/pb.js"] = PbData(updates, keys, images, baselines.takenAt.TryGetValue(playerId, out var at) ? at : null, ChartIndex(charts),
+                    settings.PbHtmlComments),
                 ["data/charts.js"] = ChartsData(charts, groups, folderCharts),
                 ["data/scores.js"] = ScoresData(charts, groups, folderCharts),
                 ["data/db.js"] = dbData,
@@ -192,7 +193,7 @@ namespace BeatLedger
 
         /// <summary>window.RSM_PB: the updates (codes; the texts are made by the page as on the tab), newest first, without the time of day</summary>
         static string PbData(List<PbUpdate> updates, Dictionary<PbUpdate, (string key, int n)> keys, Dictionary<PbUpdate, string> images, DateTime? baseline,
-            Dictionary<(string, string), int> chartIndex)
+            Dictionary<(string, string), int> chartIndex, bool comments)
         {
             var options = updates.Select(u => u.Play.Options ?? "").Distinct().OrderBy(o => o, StringComparer.Ordinal).ToList();
             var bases = new[] { "", "ゲーム", "基準", "履歴" };
@@ -211,13 +212,15 @@ namespace BeatLedger
                 object chart = chartIndex.TryGetValue((p.SongId, p.Difficulty), out var ci) ? ci : new object[] { p.Title, p.Difficulty, p.Level, p.SongId };
                 /* [local date, chart, flags (1 first, 2 lamp, 4 DJ LEVEL, 8 EX, 16 miss), lamp before, after, DJ LEVEL before, after,
                     EX before, after, miss before, after, compared with (bases), options, 1 when there is an image (images/<page key>.jpg),
-                    n of the page key when not 1, DOUBLE BATTLE category (index in db.js + 1; the chart is then the SP chart)].
+                    n of the page key when not 1, DOUBLE BATTLE category (index in db.js + 1; the chart is then the SP chart),
+                    the player's comment on the play (client.json PbHtmlComments)].
                    The order of the rows is the order of the plays (the page sorts a day by it) */
                 var (_, n) = keys[u];
                 int? dbCat = p.Battle ? Array.FindIndex(DoubleBattle.Categories, c => c.code == p.DbCategory) + 1 : null;
                 return Row(u.Local.ToString("yyyy-MM-dd"), chart, flags, u.PrevLamp, u.NewLamp, u.PrevGrade, u.NewGrade ?? p.Grade,
                     u.PrevEx, p.ExScore, u.PrevMiss, p.MissCount, Math.Max(0, Array.IndexOf(bases, u.Basis)), options.IndexOf(p.Options ?? ""),
-                    images.ContainsKey(u) ? 1 : null, n > 1 ? n : (dbCat != null ? 0 : null), dbCat);
+                    images.ContainsKey(u) ? 1 : null, n > 1 ? n : (dbCat != null ? 0 : null), dbCat,
+                    comments ? p.Comment : null);
             }).ToList(), last: true);
             return sb.Append("};\n").ToString();
         }

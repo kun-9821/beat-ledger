@@ -81,6 +81,13 @@ namespace BeatLedger
         public string AcLamp { get; set; }
         public string AcDjLevel { get; set; }
         public int? AcRank { get; set; }
+        /// <summary>The arcade score was changed by hand (ac_score.edited_at)</summary>
+        public bool AcEdited { get; set; }
+        /// <summary>Notes of the INFINITAS chart, null for arcade-only charts</summary>
+        public int? Notes { get; set; }
+        public string PlaySide { get; set; }
+        /// <summary>Arcade version of the row (the version shown)</summary>
+        public int AcVer { get; set; }
         /// <summary>Clear mark of the arcade chart, null when the arcade doesn't have the chart</summary>
         public string AcClearMark => AcLamp == null ? null : Names.LampToClearMark.GetValueOrDefault(AcLamp, AcLamp);
         /// <summary>Identifies the song on both sides (arcade-only songs have no song ID)</summary>
@@ -125,9 +132,15 @@ namespace BeatLedger
     {
         public string InfinitasId { get; set; }
         public DateTime Time { get; set; }
+        /// <summary>played_at as stored (the key of the play, for play_comment)</summary>
+        public string PlayedAt { get; set; }
         public string SongId { get; set; }
         public string Difficulty { get; set; }
         public string Title { get; set; }
+        /// <summary>The player's comment on the play (play_comment), null when none</summary>
+        public string Comment { get; set; }
+        /// <summary>The comment on one line (line breaks as spaces), for the lists</summary>
+        public string CommentLine => Comment == null ? "" : string.Join(" ", Comment.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
         public int? Level { get; set; }
         public string Lamp { get; set; }
         public string LampName => Lamp != null && Names.LampToClearMark.TryGetValue(Lamp, out var n) ? n : Lamp;
@@ -239,7 +252,7 @@ namespace BeatLedger
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6, GroupFavorite = 7;
-        const int SchemaVersion = 22;
+        const int SchemaVersion = 23;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -279,6 +292,7 @@ CREATE TABLE IF NOT EXISTS ac_score (
     miss_count   INTEGER,
     lamp         TEXT NOT NULL,        -- NP F AC EC NC HC EX FC (same codes as the core)
     dj_level     TEXT,
+    edited_at    TEXT,                 -- UTC, ISO 8601: changed by hand in the client (v23), null as imported from the CSV
     PRIMARY KEY (ac_ver, side, ac_title, difficulty)
 );";
 
@@ -426,6 +440,15 @@ CREATE TABLE IF NOT EXISTS favorite (
     song_id     TEXT NOT NULL,
     PRIMARY KEY (play_side, song_id)
 );
+CREATE TABLE IF NOT EXISTS play_comment (
+    infinitas_id  TEXT NOT NULL,       -- the play (same key as the play table; kept apart so a sync or a CSV import never touches it, v23)
+    played_at     TEXT NOT NULL,
+    song_id       TEXT NOT NULL,
+    difficulty    TEXT NOT NULL,
+    comment       TEXT NOT NULL,       -- the player's note on the play, written in the client
+    updated_at    TEXT NOT NULL,       -- UTC, ISO 8601
+    PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
+);
 CREATE TABLE IF NOT EXISTS sync_info (
     name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, favorites, plays, downloads
     synced_at  TEXT NOT NULL       -- UTC, ISO 8601
@@ -542,6 +565,11 @@ DROP TABLE ac_score_v8; DROP TABLE ac_song_v8; DROP TABLE ac_import_v8;", tx);
             {
                 /* v22: premium options (ALL SCRATCH / REGUL-SPEED: not kept by the game) and the gauge at the start of the play */
                 Exec("ALTER TABLE play ADD COLUMN special TEXT; ALTER TABLE play ADD COLUMN gauge_start INTEGER; ALTER TABLE play ADD COLUMN erosion_level INTEGER;", tx);
+            }
+            if (version >= 1 && !HasColumn("ac_score", "edited_at"))
+            {
+                /* v23: arcade scores changed by hand (the play comments are a new table, made above) */
+                Exec("ALTER TABLE ac_score ADD COLUMN edited_at TEXT;", tx);
             }
             if (version >= 1 && version < 17)
             {
@@ -885,7 +913,7 @@ SELECT c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.b
     a.ac_title, a.version AS ac_version, a.match AS ac_match,
     x.level AS ac_level, x.ex_score AS ac_ex_score, x.pgreat AS ac_pgreat, x.great AS ac_great,
     x.miss_count AS ac_miss_count, x.lamp AS ac_lamp, x.dj_level AS ac_dj_level,
-    i.ac_ver
+    i.ac_ver, x.edited_at AS ac_edited_at
 FROM v_chart c
 JOIN ac_import i ON i.side = c.play_side
 LEFT JOIN ac_song a ON a.ac_ver = i.ac_ver AND a.side = c.play_side AND a.song_id = c.song_id
@@ -901,7 +929,7 @@ SELECT a.song_id, x.difficulty, a.side, CASE substr(x.difficulty, 3, 1) {types} 
     NULL, {LampRank("x.lamp")},
     a.ac_title, a.version, a.match,
     x.level, x.ex_score, x.pgreat, x.great, x.miss_count, x.lamp, x.dj_level,
-    a.ac_ver
+    a.ac_ver, x.edited_at
 FROM ac_song a
 JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title
 LEFT JOIN song s ON s.song_id = a.song_id
@@ -1574,7 +1602,9 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     COALESCE(notes, (SELECT c.notes FROM chart c WHERE c.song_id = play.song_id AND c.difficulty = play.difficulty)), result_kind,
                     {DoubleBattle.CategorySql()}, {DoubleBattle.LampSql()}, {DoubleBattle.MissSql()},
                     (SELECT n.scratch_notes || ',' || n.charge_notes || ',' || n.backspin_scratches FROM chart_notes n
-                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure, source, special, gauge_start, erosion_level
+                        WHERE n.song_id = play.song_id AND n.difficulty = play.difficulty), end_measure, source, special, gauge_start, erosion_level,
+                    (SELECT pc.comment FROM play_comment pc WHERE pc.infinitas_id = play.infinitas_id AND pc.played_at = play.played_at
+                        AND pc.song_id = play.song_id AND pc.difficulty = play.difficulty)
                 FROM play {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")} ORDER BY played_at DESC");
             Bind(cmd, ("$id", infinitasId), ("$from", fromUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")),
                 ("$to", toUtc?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")), ("$side", playSide),
@@ -1622,6 +1652,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     Gauge = r.IsDBNull(22) ? null : r.GetString(22),
                     GaugeStart = NullableInt(r, 39),
                     ErosionLevel = NullableInt(r, 40),
+                    PlayedAt = r.GetString(1),
+                    Comment = r.IsDBNull(41) ? null : r.GetString(41),
                 });
                 /* ALL-SCR / REGUL-SPEED after the other options, like the option screen */
                 if (rows[^1].Special != null) { rows[^1].Options = rows[^1].Options == "なし" ? rows[^1].Special : rows[^1].Options + " / " + rows[^1].Special; }
@@ -1744,11 +1776,13 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         }
 
         /// <summary>Replace the arcade scores of the file's version and play side with the file</summary>
-        public void SaveAcScores(AcScoreFile file, MusicAliasResolver resolver)
+        /// <param name="keepEdits">The charts changed by hand (AcScoreEdit) stay as they are instead of the file's</param>
+        public void SaveAcScores(AcScoreFile file, MusicAliasResolver resolver, bool keepEdits = false)
         {
             if (file.VersionNo is not int ver) { throw new InvalidDataException($"AC のバージョンが分かりません（{file.Version}）"); }
             using (var tx = conn.BeginTransaction())
             {
+                if (keepEdits) { KeepAcEdits(tx, ver, file.Side); }
                 Exec("DELETE FROM ac_score WHERE ac_ver = $ver AND side = $s", tx, ("$ver", ver), ("$s", file.Side));
                 Exec("DELETE FROM ac_song WHERE ac_ver = $ver AND side = $s", tx, ("$ver", ver), ("$s", file.Side));
                 Exec(@"INSERT OR REPLACE INTO ac_import (ac_ver, side, version, file_name, newest_play, imported_at) VALUES ($ver, $s, $v, $f, $n, $at)", tx,
@@ -1772,6 +1806,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                         }
                     }
                 }
+                if (keepEdits) { RestoreAcEdits(tx); }
                 tx.Commit();
             }
             ResolveAcSongs(resolver);
@@ -1917,7 +1952,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         {
             using var cmd = Command($@"SELECT song_id, difficulty, chart_type, title, artist, series_no, series_name, in_inf, inf_hidden, in_ac,
                     song_in_inf, song_in_ac, level, clear_mark, dj_level, ex_score, miss_count, inf_rank,
-                    ac_title, ac_version, ac_match, ac_level, ac_ex_score, ac_miss_count, ac_lamp, ac_dj_level, ac_rank
+                    ac_title, ac_version, ac_match, ac_level, ac_ex_score, ac_miss_count, ac_lamp, ac_dj_level, ac_rank, ac_edited_at, notes, play_side
                 FROM v_ac_chart WHERE play_side = $side AND ac_ver = $ver {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty");
             Bind(cmd, ("$side", playSide), ("$ver", acVer));
@@ -1936,6 +1971,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     InfRank = NullableInt(r, 17),
                     AcTitle = S(18), AcVersion = S(19), AcMatch = S(20), AcLevel = NullableInt(r, 21), AcExScore = NullableInt(r, 22),
                     AcMissCount = NullableInt(r, 23), AcLamp = S(24), AcDjLevel = S(25), AcRank = NullableInt(r, 26),
+                    AcEdited = !r.IsDBNull(27), Notes = NullableInt(r, 28), PlaySide = S(29), AcVer = acVer,
                 });
             }
             return rows;

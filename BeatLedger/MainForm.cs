@@ -84,6 +84,7 @@ namespace BeatLedger
 
             db = new ScoreDatabase(AppPaths.DatabasePath);
             Plugins.PluginHost.Database = db;
+            PlayComments.Database = db;
             Plugins.PluginHost.Client = () => api;
             Plugins.PluginHost.DatabaseLock = WithDb;
             Plugins.PluginHost.Status = SetStatus;

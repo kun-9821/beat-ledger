@@ -47,7 +47,7 @@
     <label><span class="wide-only">種別 </span><select id="pb-side" aria-label="種別"><option value="">すべて</option><option>SP</option><option>DP</option><option value="DB" class="db-only">DB</option></select></label>
     <button type="button" id="pb-more" class="narrow-only more" aria-expanded="false">絞り込み ▼</button>
     <div class="extra">
-    <input id="pb-search" type="search" placeholder="曲名で絞り込み">
+    <input id="pb-search" type="search" placeholder="曲名・コメントで絞り込み">
     <span class="kinds">更新:
       <label class="k-lamp"><input type="checkbox" id="pb-kLamp" checked> クリアランプ</label>
       <label class="k-grade"><input type="checkbox" id="pb-kGrade" checked> DJレベル</label>
@@ -123,6 +123,7 @@
     <div class="lb-text">
       <div id="lbTitle" class="lb-title"></div>
       <div id="lbSummary" class="lb-summary"></div>
+      <div id="lbComment" class="lb-comment" hidden></div>
       <div id="lbCaption" class="lb-caption"></div>
     </div>
     <button id="lbPrev" type="button" title="前（←）">◀</button>

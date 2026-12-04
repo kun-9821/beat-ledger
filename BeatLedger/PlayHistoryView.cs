@@ -9,6 +9,7 @@ namespace BeatLedger
         record Column(string Header, int Width, HorizontalAlignment Align, Func<PlayRow, string> Text, Func<PlayRow, IComparable> Key);
 
         static string N(int? v) => v?.ToString() ?? "";
+        const string CommentHeader = "コメント";
 
         static readonly Column[] Columns =
         {
@@ -24,6 +25,8 @@ namespace BeatLedger
             new("DJ LEVEL", 70, HorizontalAlignment.Left, r => r.Grade, r => Array.IndexOf(Names.DjLevels, r.Grade)),
             new("EXスコア", 70, HorizontalAlignment.Right, r => N(r.ExScore), r => r.ExScore ?? -1),
             new("ミス", 45, HorizontalAlignment.Right, r => r.MissCount?.ToString() ?? "-", r => r.MissCount ?? int.MaxValue),
+            /* The player's comment (PlayComments), on one line */
+            new(CommentHeader, 180, HorizontalAlignment.Left, r => r.CommentLine, r => r.CommentLine),
             new("PG", 45, HorizontalAlignment.Right, r => N(r.PGreat), r => r.PGreat ?? -1),
             new("GR", 45, HorizontalAlignment.Right, r => N(r.Great), r => r.Great ?? -1),
             new("GD", 40, HorizontalAlignment.Right, r => N(r.Good), r => r.Good ?? -1),
@@ -77,11 +80,20 @@ namespace BeatLedger
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
             var miDelete = new ToolStripMenuItem("リザルト画像を削除...", null, (_, _) => DeleteScreenshot());
-            TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" }, miDelete);
+            var miComment = new ToolStripMenuItem("コメントを編集...", null, (_, _) => EditComment()) { ShortcutKeyDisplayString = "F2" };
+            TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" },
+                miDelete, miComment);
             list.ContextMenuStrip.Opening += (_, _) =>
+            {
                 miDelete.Enabled = list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is PlayRow r && ScreenshotStore.Has(r);
+                miComment.Enabled = list.SelectedItems.Count > 0;
+            };
             list.DoubleClick += (_, _) => OpenScreenshot();
-            list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; } };
+            list.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { OpenScreenshot(); e.Handled = true; }
+                else if (e.KeyCode == Keys.F2) { EditComment(); e.Handled = true; }
+            };
 
             period.Items.AddRange(new object[] { "今日", "7日間", "30日間", "全期間", "期間指定" });
             period.SelectedIndex = fixedSong == null ? 1 : 3;
@@ -205,7 +217,24 @@ namespace BeatLedger
             using var dialog = new ScreenshotDialog(r);
             dialog.ShowDialog(FindForm());
             if (dialog.Deleted) { RefreshScreenshots(); }
-            else { list.Refresh(); } /* The image column may change once it is kept locally */
+            else
+            {
+                if (dialog.CommentChanged) { ShowComment(list.SelectedItems[0]); }
+                list.Refresh(); /* The image column may change once it is kept locally */
+            }
+        }
+
+        void EditComment()
+        {
+            if (list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is PlayRow r)) { return; }
+            if (PlayComments.Edit(FindForm(), r)) { ShowComment(list.SelectedItems[0]); }
+        }
+
+        /// <summary>Redraw the comment cell of a row in place (the rows and the scroll position stay)</summary>
+        static void ShowComment(ListViewItem item)
+        {
+            int i = Array.FindIndex(Columns, c => c.Header == CommentHeader);
+            if (item.Tag is PlayRow r) { item.SubItems[i].Text = r.CommentLine; }
         }
 
         void DeleteScreenshot()
