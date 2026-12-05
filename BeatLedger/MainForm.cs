@@ -214,7 +214,8 @@ namespace BeatLedger
             mastersView.SetDatabase(db);
             var mastersPage = new TabPage("マスター");
             mastersPage.Controls.Add(mastersView);
-            mainTabs.TabPages.Add(WithExport(mastersPage));
+            /* For checking the game's tables, not for score keeping: shown only when set in client.json */
+            if (settings.ShowMastersTab) { mainTabs.TabPages.Add(WithExport(mastersPage)); }
             btnExportAll.Click += async (_, _) => await ExportAll();
             new ToolTip().SetToolTip(btnExportHtml,
                 "「自己ベスト更新」タブで選んでいるプレイヤー1人分の、曲スコア一覧・自己ベスト更新（全期間）・統計・AC比較を、\n" +
@@ -352,7 +353,7 @@ namespace BeatLedger
         {
             if (exporting) { return; }
             var folder = Path.Combine(ExportRoot(), DateTime.Now.ToString("yyyyMMdd_HHmm"));
-            await Export(ExportTabs, tab => Path.Combine(folder, ExcelExport.FileName(tab)), folder);
+            await Export(ExportTabs.Where(t => t != "マスター" || settings.ShowMastersTab).ToArray(), tab => Path.Combine(folder, ExcelExport.FileName(tab)), folder);
         }
 
         static string ExportRoot()

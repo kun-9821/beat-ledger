@@ -27,6 +27,8 @@ namespace BeatLedger
         /// Off by default (DB is a niche many don't play)
         /// </summary>
         public bool ShowDoubleBattle { get; set; }
+        /// <summary>The マスター tab (the game's tables, for checking the data). Off by default: not needed for score keeping; set in client.json only</summary>
+        public bool ShowMastersTab { get; set; }
         /// <summary>曲スコア一覧: the folder tree shows each folder's DJ LEVEL (the lowest of its charts) beside the clear lamp</summary>
         public bool FolderDjLevelLamp { get; set; } = true;
         /// <summary>曲スコア一覧: the folder lamps of FAILED / EXHARD / FULL COMBO flash like in the game</summary>
