@@ -88,6 +88,7 @@ namespace BeatLedger
             Plugins.PluginHost.Client = () => api;
             Plugins.PluginHost.DatabaseLock = WithDb;
             Plugins.PluginHost.Status = SetStatus;
+            Plugins.PluginHost.ReloadViews = ReloadViews;
 
             txtHost.Text = settings.Host;
             numPort.Value = settings.Port;

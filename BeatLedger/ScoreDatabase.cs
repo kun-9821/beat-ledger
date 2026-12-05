@@ -1121,11 +1121,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <param name="condition">Extra SQL expression on the view every counted chart must meet (e.g. a rival comparison filter), null for none</param>
         /// <param name="lamps">Also the folder lamps (FolderInfo.Lamp / DjRank)</param>
         /// <param name="asOf">Statistics as of a past day (my scores only), null for now</param>
-        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false, AsOf asOf = null)
+        /// <param name="plugins">Also the plugins' folder groups (not for the HTML export: their data is the plugins' own)</param>
+        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false, AsOf asOf = null, bool plugins = true)
         {
             var (from, filter) = Source(playSide, rival, asOf);
             if (condition != null) { filter += $" AND ({condition})"; }
-            return GetFolderTree(playSide, from, filter, rival, lamps);
+            return GetFolderTree(playSide, from, filter, rival, lamps, plugins);
         }
 
         /// <summary>Every chart of the side as one folder (count and, with lamps, the folder lamp), for the 全曲 node of the tree</summary>
@@ -1171,7 +1172,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         const string LampCounts = "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";
 
         /// <param name="filter">"AND ..." on the view, or ""</param>
-        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false)
+        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false, bool plugins = true)
         {
             var groups = new List<FolderGroupInfo>();
             using (var cmd = Command("SELECT group_id, name FROM folder_group ORDER BY sort_order"))
@@ -1191,6 +1192,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     }
                 }
             }
+            if (plugins) { groups.AddRange(Plugins.PluginHost.FolderGroups(conn, playSide)); }
             CountFolders(groups.SelectMany(g => g.Folders).ToList(), playSide, from, filter, rival, lamps);
             return groups;
         }

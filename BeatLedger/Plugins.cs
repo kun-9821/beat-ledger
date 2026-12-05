@@ -27,6 +27,26 @@ namespace BeatLedger.Plugins
         public bool DoubleBattle { get; init; }
     }
 
+    /// <summary>A folder a plugin adds to the folder tree: Condition is an SQL expression on v_chart (and the views with its columns)</summary>
+    public sealed class PluginFolder
+    {
+        public string Name { get; init; }
+        public string Condition { get; init; }
+    }
+
+    /// <summary>
+    /// A group of folders a plugin adds after the client's own groups (曲スコア一覧・統計・ライバル比較・AC比較 trees; not the HTML export).
+    /// Key must stay the same between runs: the tree remembers opened groups and the selected folder by it
+    /// </summary>
+    public sealed class PluginFolderGroup
+    {
+        public string Key { get; init; }
+        public string Name { get; init; }
+        /// <summary>"SP" or "DP": only that side's trees (not the DOUBLE BATTLE categories); null for every tree</summary>
+        public string PlaySide { get; init; }
+        public IReadOnlyList<PluginFolder> Folders { get; init; }
+    }
+
     /// <summary>One sync with the core (after the client's own data was fetched)</summary>
     public sealed class SyncContext
     {
@@ -69,19 +89,26 @@ namespace BeatLedger.Plugins
         /// <summary>A button on the connection bar</summary>
         void AddButton(string text, string toolTip, Func<IWin32Window, Task> onClick);
         void SetStatus(string text);
+
+        /* ApiVersion 2 */
+        /// <summary>Folder groups added to the trees, built from the database each time a tree is built (return none to show nothing)</summary>
+        void AddFolderGroups(Func<SqliteConnection, IEnumerable<PluginFolderGroup>> groups);
+        /// <summary>Reload the views (after the plugin changed data outside a sync, e.g. from its button); on the UI thread</summary>
+        void ReloadViews();
     }
 
     /// <summary>Loads the plugins and passes the client's events to them</summary>
     public static class PluginHost
     {
         /// <summary>Raised when members are added to IClientHost</summary>
-        public const int ApiVersion = 1;
+        public const int ApiVersion = 2;
 
         static readonly List<IClientPlugin> loaded = new();
         static readonly List<Func<SyncContext, Task<bool>>> syncHandlers = new();
         static readonly List<Action<SqliteConnection>> reloadHandlers = new();
         static readonly List<Func<IReadOnlyList<ChartRow>, string>> summaries = new();
         static readonly List<Func<SqliteConnection, MasterDto>> masters = new();
+        static readonly List<Func<SqliteConnection, IEnumerable<PluginFolderGroup>>> folderGroups = new();
         internal static readonly List<ScoreColumn> ScoreColumns = new();
         internal static readonly List<(string text, string toolTip, Func<IWin32Window, Task> onClick)> Buttons = new();
         internal static readonly List<string> Messages = new();
@@ -91,6 +118,7 @@ namespace BeatLedger.Plugins
         internal static Func<Func<Task<object>>, Task<object>> DatabaseLock = work => work();
         internal static ScoreDatabase Database;
         internal static Action<string> Status = _ => { };
+        internal static Action ReloadViews = () => { };
 
         public static IReadOnlyList<string> Names => loaded.Select(p => p.Name).ToList();
 
@@ -159,6 +187,40 @@ namespace BeatLedger.Plugins
             }
         }
 
+        /// <summary>
+        /// The plugins' folder groups for a tree of the side (SP / DP / a DOUBLE BATTLE category), with ids from their keys
+        /// (groups 1,000,000 and up, folders 1,000,000,000 and up: apart from the client's)
+        /// </summary>
+        internal static List<FolderGroupInfo> FolderGroups(SqliteConnection c, string playSide)
+        {
+            var list = new List<FolderGroupInfo>();
+            foreach (var source in folderGroups.ToList())
+            {
+                List<PluginFolderGroup> groups;
+                try { groups = source(c)?.ToList() ?? new(); }
+                catch (Exception e) { Status($"プラグインのフォルダを作れませんでした: {e.Message}"); continue; }
+                foreach (var g in groups.Where(g => g?.Key != null && (g.PlaySide == null || g.PlaySide == playSide)))
+                {
+                    var info = new FolderGroupInfo { GroupId = 1_000_000 + (int)(Hash(g.Key) % 1_000_000), Name = g.Name ?? g.Key };
+                    foreach (var f in g.Folders ?? Array.Empty<PluginFolder>())
+                    {
+                        if (f?.Condition == null) { continue; }
+                        info.Folders.Add(new FolderInfo { FolderId = 1_000_000_000 + (int)(Hash(g.Key + "\n" + f.Name) % 1_000_000_000), Name = f.Name, Condition = f.Condition });
+                    }
+                    list.Add(info);
+                }
+            }
+            return list;
+        }
+
+        /// <summary>FNV-1a: the same every run (string.GetHashCode is not)</summary>
+        static uint Hash(string s)
+        {
+            uint h = 2166136261;
+            foreach (var ch in s) { h = (h ^ ch) * 16777619; }
+            return h;
+        }
+
         sealed class Host : IClientHost
         {
             public int ApiVersion => PluginHost.ApiVersion;
@@ -183,6 +245,8 @@ namespace BeatLedger.Plugins
             public void AddMaster(Func<SqliteConnection, MasterDto> table) => masters.Add(table);
             public void AddButton(string text, string toolTip, Func<IWin32Window, Task> onClick) => Buttons.Add((text, toolTip, onClick));
             public void SetStatus(string text) => Status(text);
+            public void AddFolderGroups(Func<SqliteConnection, IEnumerable<PluginFolderGroup>> groups) => folderGroups.Add(groups);
+            public void ReloadViews() => PluginHost.ReloadViews();
         }
     }
 }

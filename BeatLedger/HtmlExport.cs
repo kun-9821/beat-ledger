@@ -62,7 +62,7 @@ namespace BeatLedger
             var keys = PageKeys(updates);
             var charts = db.GetCharts("SP", null).Concat(db.GetCharts("DP", null))
                 .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
-            var groups = db.GetFolderTree("SP");
+            var groups = db.GetFolderTree("SP", plugins: false);
             var folderCharts = db.GetFolderCharts(groups.SelectMany(g => g.Folders).ToList());
             foreach (var f in groups.SelectMany(g => g.Folders).Where(f => f.Condition == ScoreDatabase.FavoriteCondition))
             {
