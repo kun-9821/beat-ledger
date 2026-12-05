@@ -437,7 +437,7 @@ namespace BeatLedger
 
         DataGridViewColumn AddColumn(string header, int width, bool numeric, bool bold = false)
         {
-            var col = new DataGridViewTextBoxColumn { HeaderText = header, Width = width };
+            var col = new DataGridViewTextBoxColumn { HeaderText = header, Width = UiLayout.Width(grid, header, width) };
             if (numeric) { col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; }
             if (bold) { col.DefaultCellStyle.Font = new Font(grid.Font, FontStyle.Bold); }
             grid.Columns.Add(col);

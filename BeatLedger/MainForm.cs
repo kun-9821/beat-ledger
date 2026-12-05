@@ -94,6 +94,8 @@ namespace BeatLedger
             txtKey.Text = settings.ApiKey;
 
             BuildLayout();
+            /* Window position and size, splitters and column widths as when last closed (DOUBLE BATTLE pages may not be in the window yet) */
+            UiLayout.Attach(this, settings, dbPages.SelectMany(p => p.pages));
             UpdateSyncedLabel();
             var startMessage = AppPaths.TakenOverFrom != null ? $"旧 Score Manager のデータを {AppPaths.TakenOverFrom} から引き継ぎました（元のフォルダはそのまま）。データの保存先: {AppPaths.DataDirectory}"
                 : AppPaths.TakeOverError != null ? $"旧 Score Manager のデータを引き継げませんでした: {AppPaths.TakeOverError}"

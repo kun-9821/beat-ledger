@@ -473,7 +473,7 @@ namespace BeatLedger
             list.BeginUpdate();
             list.Items.Clear();
             list.Columns.Clear();
-            foreach (var c in cols) { list.Columns.Add(c.Header, c.Width, c.Align); }
+            foreach (var c in cols) { list.Columns.Add(c.Header, UiLayout.Width(list, c.Header, c.Width), c.Align); }
             list.EndUpdate();
         }
 

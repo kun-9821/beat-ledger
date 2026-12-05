@@ -55,6 +55,12 @@ namespace BeatLedger
         public bool CsvExportRivals { get; set; } = true;
         /// <summary>DJ NAME by INFINITAS ID, as last read by the core (for the HTML export when the game isn't running)</summary>
         public Dictionary<string, string> DjNames { get; set; } = new();
+        /// <summary>Main window bounds when last closed (the normal bounds when maximized), null for the default size at the center</summary>
+        public WindowBounds Window { get; set; }
+        /// <summary>Splitter positions of the tabs when last closed, by UiLayout key (SP / DP share one)</summary>
+        public Dictionary<string, int> Splitters { get; set; } = new();
+        /// <summary>Column widths of the tables changed with the mouse, by UiLayout key and column header (SP / DP share one)</summary>
+        public Dictionary<string, Dictionary<string, int>> ColumnWidths { get; set; } = new();
 
         /// <summary>Remembers the core's player's DJ NAME. True when it changed (save the settings then)</summary>
         public bool RememberDjName(string infinitasId, string djName)
@@ -87,6 +93,16 @@ namespace BeatLedger
         {
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
         }
+    }
+
+    /// <summary>Window position and size in virtual screen pixels (so the display is remembered too)</summary>
+    public sealed class WindowBounds
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public bool Maximized { get; set; }
     }
 
     /// <summary>

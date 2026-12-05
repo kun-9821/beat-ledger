@@ -907,10 +907,10 @@ namespace BeatLedger
             grid.SuspendLayout();
             grid.Rows.Clear();
             grid.Columns.Clear();
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "INF ＼ AC", Width = 150, Frozen = true, SortMode = DataGridViewColumnSortMode.NotSortable });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "INF ＼ AC", Width = UiLayout.Width(grid, "INF ＼ AC", 150), Frozen = true, SortMode = DataGridViewColumnSortMode.NotSortable });
             foreach (var c in colLabels.Append(Total))
             {
-                var col = new DataGridViewTextBoxColumn { HeaderText = c, Width = 92, SortMode = DataGridViewColumnSortMode.NotSortable };
+                var col = new DataGridViewTextBoxColumn { HeaderText = c, Width = UiLayout.Width(grid, c, 92), SortMode = DataGridViewColumnSortMode.NotSortable };
                 col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                 grid.Columns.Add(col);
             }

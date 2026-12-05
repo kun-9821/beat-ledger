@@ -83,6 +83,8 @@ namespace BeatLedger
             Controls.Add(split);
 
             masters.SelectedIndexChanged += (_, _) => { sortColumn = -1; search.Text = ""; ShowTable(); };
+            /* Each master table has its own column widths (they share headers such as 名前) */
+            UiLayout.SetSubKey(table, () => (masters.SelectedItem as Item)?.Master.Key ?? "");
             search.TextChanged += (_, _) => ShowTable();
             btnReload.Click += async (_, _) => await LoadFromCore();
             table.ColumnClick += (_, e) =>
@@ -196,7 +198,7 @@ namespace BeatLedger
             foreach (var c in m.Columns)
             {
                 int width = c.Numeric ? 70 : c.Key is "title" or "title2" or "artist" ? 260 : 140;
-                table.Columns.Add(c.Header, width, c.Numeric ? HorizontalAlignment.Right : HorizontalAlignment.Left);
+                table.Columns.Add(c.Header, UiLayout.Width(table, c.Header, width), c.Numeric ? HorizontalAlignment.Right : HorizontalAlignment.Left);
             }
             table.Items.AddRange(rows.Select(r =>
             {

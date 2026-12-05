@@ -458,7 +458,7 @@ namespace BeatLedger
                 list.BeginUpdate();
                 list.Items.Clear();
                 list.Columns.Clear();
-                foreach (var col in columns) { list.Columns.Add(col.Header, col.Width, col.Align); }
+                foreach (var col in columns) { list.Columns.Add(col.Header, UiLayout.Width(list, col.Header, col.Width), col.Align); }
                 list.EndUpdate();
             }
             /* Each list opens in its own order (DJ LEVEL: EX short of the level, lamps: miss count); a click on a header sorts it */
