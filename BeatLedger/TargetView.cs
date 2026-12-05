@@ -110,18 +110,8 @@ namespace BeatLedger
                 ShowAll();
             };
 
-            /* How to get arcade scores: a "!" mark beside the version box (a tooltip on hover, also shown on click) instead of a wrapping text */
-            var help = new Label
-            {
-                Text = "!", AutoSize = false, Size = new Size(18, 18), Margin = new Padding(4, 6, 0, 0), TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font(Font.FontFamily, 9f, FontStyle.Bold), ForeColor = Color.White, BackColor = Color.FromArgb(230, 140, 0), Cursor = Cursors.Hand,
-            };
-            var tip = new ToolTip { AutoPopDelay = 30000, InitialDelay = 200 };
-            tip.SetToolTip(help, AcHelp);
-            help.Click += (_, _) => tip.Show(AcHelp, help, 0, help.Height + 2, 30000);
-            var circle = new System.Drawing.Drawing2D.GraphicsPath();
-            circle.AddEllipse(0, 0, help.Width, help.Height);
-            help.Region = new Region(circle);
+            /* How to get arcade scores: a "!" mark beside the version box instead of a wrapping text */
+            var help = new HelpMark(AcHelp) { Margin = new Padding(4, 6, 0, 0) };
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
             bar.Controls.AddRange(new Control[]
