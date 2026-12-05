@@ -1976,6 +1976,36 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             }
             return rows;
         }
+        /// <summary>
+        /// Arcade scores of the INFINITAS songs, one row per arcade version and chart (only the AcChartRow arcade columns, SongId, Difficulty,
+        /// PlaySide and AcVer are set). Lighter than v_ac_chart, which repeats every INFINITAS chart per version
+        /// </summary>
+        /// <param name="acVer">Arcade version, null for all imported versions</param>
+        public List<AcChartRow> GetAcScoresOfInfSongs(string playSide, int? acVer)
+        {
+            using var cmd = Command($@"SELECT a.song_id, x.difficulty, a.ac_ver, a.ac_title, a.version, a.match, x.level, x.ex_score, x.miss_count, x.lamp,
+                    x.dj_level, {LampRank("x.lamp")}, x.edited_at
+                FROM ac_song a
+                JOIN ac_import i ON i.ac_ver = a.ac_ver AND i.side = a.side
+                JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title
+                WHERE a.side = $side AND a.song_id IS NOT NULL {(acVer == null ? "" : "AND a.ac_ver = $ver")}
+                    AND EXISTS (SELECT 1 FROM chart c WHERE c.song_id = a.song_id AND c.difficulty = x.difficulty)");
+            Bind(cmd, ("$side", playSide), ("$ver", acVer ?? 0));
+            using var r = cmd.ExecuteReader();
+            var rows = new List<AcChartRow>();
+            string S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
+            while (r.Read())
+            {
+                rows.Add(new AcChartRow
+                {
+                    SongId = r.GetString(0), Difficulty = r.GetString(1), PlaySide = playSide, AcVer = r.GetInt32(2), InInf = true, InAc = true,
+                    AcTitle = S(3), AcVersion = S(4), AcMatch = S(5), AcLevel = NullableInt(r, 6), AcExScore = NullableInt(r, 7),
+                    AcMissCount = NullableInt(r, 8), AcLamp = S(9), AcDjLevel = S(10), AcRank = NullableInt(r, 11), AcEdited = !r.IsDBNull(12),
+                });
+            }
+            return rows;
+        }
+
         /// <summary>One arcade chart of v_ac_chart for the HTML export; FolderIds only for charts INFINITAS doesn't have</summary>
         public sealed record AcExportRow(string Side, string SongId, string Difficulty, bool InInf, string Title, int SeriesNo, string SeriesName,
             string AcTitle, string AcMatch, int? AcLevel, int? AcExScore, int? AcMissCount, string AcLamp, string AcDjLevel, List<int> FolderIds);

@@ -75,7 +75,18 @@ namespace BeatLedger
             public override string ToString() => Text;
         }
 
-        static string VersionName(int no) => Names.DefaultSeries.FirstOrDefault(s => s.no == no).name ?? $"Ver.{no}";
+        /// <summary>Version number of the "AC歴代自己ベスト" item: the best of all imported arcade versions</summary>
+        public const int AllVersions = 0;
+        const string AllVersionsName = "AC歴代自己ベスト";
+
+        internal static string VersionName(int no) =>
+            no == AllVersions ? AllVersionsName : Names.DefaultSeries.FirstOrDefault(s => s.no == no).name ?? $"Ver.{no}";
+
+        const string AcHelp =
+            "AC再現は、[AC比較] タブで取り込んだ AC のスコア CSV（KONAMI のサイトからダウンロードしたもの）と比べます。\n" +
+            "AC比較タブの「CSVを取り込む...」「フォルダから取り込む...」で取り込んでください（手で入力・修正もできます）。\n\n" +
+            "AC歴代自己ベスト: 取り込んだすべてのバージョンのうち一番良いクリアマーク（ミスカウントも一番少ないもの）と比べます。\n" +
+            "途中のバージョンで削除曲のクリアマークが消えたり、前作のほうがスコアが良かったりする分も拾います";
 
         int? SelectedVersion => (versionBox.SelectedItem as VersionItem)?.No;
 
@@ -94,15 +105,28 @@ namespace BeatLedger
             versionBox.SelectedIndexChanged += (_, _) =>
             {
                 if (filling) { return; }
-                settings.TargetAcVersion = SelectedVersion;
+                settings.TargetAcVersion = SelectedVersion == AllVersions ? null : SelectedVersion;
                 try { settings.Save(); } catch { }
                 ShowAll();
             };
 
+            /* How to get arcade scores: a "!" mark beside the version box (a tooltip on hover, also shown on click) instead of a wrapping text */
+            var help = new Label
+            {
+                Text = "!", AutoSize = false, Size = new Size(18, 18), Margin = new Padding(4, 6, 0, 0), TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font(Font.FontFamily, 9f, FontStyle.Bold), ForeColor = Color.White, BackColor = Color.FromArgb(230, 140, 0), Cursor = Cursors.Hand,
+            };
+            var tip = new ToolTip { AutoPopDelay = 30000, InitialDelay = 200 };
+            tip.SetToolTip(help, AcHelp);
+            help.Click += (_, _) => tip.Show(AcHelp, help, 0, help.Height + 2, 30000);
+            var circle = new System.Drawing.Drawing2D.GraphicsPath();
+            circle.AddEllipse(0, 0, help.Width, help.Height);
+            help.Region = new Region(circle);
+
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
             bar.Controls.AddRange(new Control[]
             {
-                new Label { Text = "AC再現で比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, btnSettings,
+                new Label { Text = "AC再現で比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, help, btnSettings,
                 new Label
                 {
                     AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = SystemColors.GrayText,
@@ -126,9 +150,13 @@ namespace BeatLedger
             db = database;
             var imports = db.GetAcImports();
             filling = true;
-            var keep = SelectedVersion ?? settings.TargetAcVersion;
+            var keep = SelectedVersion ?? settings.TargetAcVersion ?? AllVersions;
             versionBox.BeginUpdate();
             versionBox.Items.Clear();
+            if (imports.Count > 0)
+            {
+                versionBox.Items.Add(new VersionItem(AllVersions, $"{AllVersionsName}（{imports.Select(i => i.VersionNo).Distinct().Count()} バージョン）"));
+            }
             foreach (var g in imports.GroupBy(i => i.VersionNo).OrderByDescending(g => g.Key))
             {
                 versionBox.Items.Add(new VersionItem(g.Key, $"{VersionName(g.Key)}（{string.Join("・", g.Select(i => i.Side).OrderByDescending(s => s))}）"));
@@ -155,7 +183,9 @@ namespace BeatLedger
             yield return ("DJ LEVEL狙い", $"AAA-{t.Aaa}・AA-{t.Aa}・A-{t.A} 以内");
             yield return ("クリアランプ狙い（閾値）", $"FC: ComboBreak {t.FullComboCb} 以内またはミスカウント {t.FullComboMiss} 以内、ミスカウント EXHARD {t.ExHard}・HARD {t.Hard}・CLEAR {t.Clear}・EASY {t.Easy}・ASSIST {t.Assist} 以内");
             yield return ("クリアランプ狙い（途中落ち）", $"HARD・EX HARD ゲージで落ちたプレー（アシスト・DB・H-RAN を除く）のうち、ノーツの {t.DeadReachPercent}% 以上まで行ったもの。Hard狙いには EX HARD で落ちたプレーも含む");
-            yield return ("クリアランプ狙い（AC再現）", SelectedVersion is int v ? $"AC {VersionName(v)}" : "AC のスコアが未取り込み");
+            yield return ("クリアランプ狙い（AC再現）", SelectedVersion is int v
+                ? v == AllVersions ? $"{AllVersionsName}（取り込んだ全バージョンで一番良いクリアマーク）" : $"AC {VersionName(v)}"
+                : "AC のスコアが未取り込み");
         }
 
         public IEnumerable<ExcelSheet> ExportSheets() => new[] { sp.ExportSheet("SP"), dp.ExportSheet("DP") };
@@ -209,6 +239,9 @@ namespace BeatLedger
             new("ACのクリアマーク", 120, HorizontalAlignment.Left, t => t.Ac?.AcClearMark ?? "", t => t.Ac?.AcRank ?? -1),
             new("ACのミスカウント", 100, HorizontalAlignment.Right,
                 t => t.Ac?.AcMissCount is int m && m >= 0 ? m.ToString() : t.Ac == null ? "" : "-", t => t.Ac?.AcMissCount is int m && m >= 0 ? m : int.MaxValue),
+            /* 0 is a lamp carried over from the previous version without a play: blank as in AC比較 */
+            new("ACのEXスコア", 85, HorizontalAlignment.Right, t => t.Ac?.AcExScore is int ex && ex > 0 ? ex.ToString() : "", t => t.Ac?.AcExScore ?? -1),
+            new("ACのクリアマークの作品", 140, HorizontalAlignment.Left, t => t.Ac == null ? "" : TargetTab.VersionName(t.Ac.AcVer), t => t.Ac?.AcVer ?? -1),
         };
 
         static readonly Column[] DeadColumns =
@@ -286,14 +319,41 @@ namespace BeatLedger
             bool acImported = false;
             if (acVer is int ver)
             {
-                acImported = db.GetAcImports().Any(i => i.VersionNo == ver && i.Side == playSide);
-                /* Two arcade titles can be matched to one song (the extra one is marked duplicate): prefer the real match */
-                ac = db.GetAcCharts(playSide, ver, null, "AND in_inf = 1 AND in_ac = 1")
-                    .GroupBy(a => (a.SongId, a.Difficulty))
-                    .ToDictionary(g => g.Key, g => g.OrderBy(a => a.AcMatch == ScoreDatabase.AcDuplicate).First());
+                bool all = ver == TargetTab.AllVersions;
+                acImported = db.GetAcImports().Any(i => i.Side == playSide && (all || i.VersionNo == ver));
+                /* Two arcade titles can be matched to one song (the extra one is marked duplicate): prefer the real match, per version */
+                var perVersion = db.GetAcScoresOfInfSongs(playSide, all ? null : ver)
+                    .GroupBy(a => (a.SongId, a.Difficulty, a.AcVer))
+                    .Select(g => g.OrderBy(a => a.AcMatch == ScoreDatabase.AcDuplicate).First());
+                ac = BestOfVersions(perVersion);
             }
             categories = Build(charts, t, ac, acImported ? acName : null, dead);
             RebuildTree();
+        }
+
+        /// <summary>
+        /// AC歴代自己ベスト: per chart the best clear lamp of all versions (AcVer = the oldest version with it), the fewest misses and the best EX score
+        /// of all versions. A lamp can disappear in a later version (a deleted song) and the score of an older version can be better.
+        /// With one version this is that version's row
+        /// </summary>
+        static Dictionary<(string, string), AcChartRow> BestOfVersions(IEnumerable<AcChartRow> rows)
+        {
+            var best = new Dictionary<(string, string), AcChartRow>();
+            foreach (var g in rows.GroupBy(a => (a.SongId, a.Difficulty)))
+            {
+                if (g.Count() == 1) { best[g.Key] = g.First(); continue; }
+                var lamp = g.OrderByDescending(a => a.AcRank ?? -1).ThenBy(a => a.AcVer).First();
+                var misses = g.Where(a => a.AcMissCount is int m && m >= 0).Select(a => a.AcMissCount.Value).ToList();
+                var scores = g.Where(a => a.AcExScore is int ex && ex > 0).Select(a => a.AcExScore.Value).ToList();
+                best[g.Key] = new AcChartRow
+                {
+                    SongId = lamp.SongId, Difficulty = lamp.Difficulty, AcVer = lamp.AcVer, AcLamp = lamp.AcLamp, AcRank = lamp.AcRank,
+                    AcLevel = lamp.AcLevel, AcTitle = lamp.AcTitle, AcMatch = lamp.AcMatch, PlaySide = lamp.PlaySide,
+                    AcMissCount = misses.Count > 0 ? misses.Min() : lamp.AcMissCount,
+                    AcExScore = scores.Count > 0 ? scores.Max() : lamp.AcExScore,
+                };
+            }
+            return best;
         }
 
         static readonly (string name, string mark, int rank)[] LampTargets =
@@ -351,7 +411,7 @@ namespace BeatLedger
                 list.Add(new Category($"dead{rank}", deadGroup, $"{name}（到達 {t.DeadReachPercent}% 以上）", Kind.Dead, rows));
             }
 
-            var acGroup = acName == null ? "クリアランプ狙い（AC再現・AC のスコアが未取り込み）" : $"クリアランプ狙い（AC再現・{acName}）";
+            var acGroup = acName == null ? "クリアランプ狙い（AC再現・未取り込み → [AC比較] タブで取り込み）" : $"クリアランプ狙い（AC再現・{acName}）";
             foreach (var (name, mark, rank) in LampTargets)
             {
                 var rows = ByMiss(charts.Where(r => Rank(r) >= 1 && Rank(r) < rank && ac.TryGetValue((r.SongId, r.Difficulty), out var a) && a.AcRank >= rank))

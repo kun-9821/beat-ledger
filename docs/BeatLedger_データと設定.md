@@ -50,7 +50,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `CsvExportDir` | null | 公式風CSV の書き出し先（前回のフォルダ。コマンドラインの省略時も。null は `ドキュメント\BeatLedger\csv`） |
 | `CsvExportRivals` | true | 公式風CSV に、ゲームのライバルの分も書く |
 | `Targets` | （GUI 仕様の 3.4） | 狙い目の閾値（初期値は [GUI 仕様の 3.4 狙い目](BeatLedger_GUI仕様.md)） |
-| `TargetAcVersion` | null | 狙い目の AC再現で比べる AC のバージョン |
+| `TargetAcVersion` | null | 狙い目の AC再現で比べる AC のバージョン（null は AC歴代自己ベスト＝取り込んだ全バージョンの一番良いもの） |
 | `DjNames` | {} | INFINITAS ID → DJ NAME（Reflux API Server から覚えたもの） |
 | `ShowDoubleBattle` | false | DOUBLE BATTLE を出す（[GUI 仕様の 7章](BeatLedger_GUI仕様.md)。DB はやらない人も多いので初期値はオフ） |
 
