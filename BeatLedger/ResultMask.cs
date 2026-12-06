@@ -7,7 +7,8 @@ namespace BeatLedger
     /// Hides the rivals' DJ NAMEs on a result screen screenshot (for posting it on social media), keeping the player's own name.
     /// The rival panel has had three layouts; each is found by a fixed part of its frame, in 1920x1080 coordinates
     /// (other sizes are scaled). Tuned on 475 real screenshots from 2021-10 to 2026-11:
-    ///   Current (2024-03 -): RIVAL / RADAR tabs. With the RADAR tab shown there are no names, so nothing is masked
+    ///   Current (2024-03 -): RIVAL / RADAR tabs. With the RADAR tab shown there are no names, so nothing is masked.
+    ///     On the 2P side the panel is on the left, moved by -1340 (not mirrored), and the tabs are under the INFORMATION box
     ///   2022-04 - 2024-02: framed "RIVAL RANKING" box
     ///   2021-10 - 2022-03: "RIVAL RANKING" without a box, the player's row is yellow
     /// </summary>
@@ -16,6 +17,12 @@ namespace BeatLedger
         sealed record Layout(string Name, int NameX0, int NameX1, double RowY0, double RowStep, int HalfHeight, int DiffX0, int DiffX1);
 
         static readonly Layout Current = new("current", 1488, 1604, 297, 106, 16, 1745, 1830);
+        const int Shift2P = -1340;
+        static readonly Layout Current2P = Current with
+        {
+            Name = "current-2p", NameX0 = Current.NameX0 + Shift2P, NameX1 = Current.NameX1 + Shift2P,
+            DiffX0 = Current.DiffX0 + Shift2P, DiffX1 = Current.DiffX1 + Shift2P,
+        };
         static readonly Layout Boxed = new("2022", 1478, 1604, 312, 120, 20, 1722, 1808);
         static readonly Layout Plain = new("2021", 1142, 1284, 274, 127.5, 20, 0, 0);
         const int Rows = 6;
@@ -98,6 +105,10 @@ namespace BeatLedger
                 && p.ColumnFraction(1340, 122, 1880, 124, (r, g, b) => Lum(r, g, b) < 40) > 0.7) { return Boxed; }
             /* Current: the RIVAL tab is selected (blue; grey when RADAR is shown) */
             if (p.Fraction(1366, 66, 1392, 88, (r, g, b) => b > 150 && g > r * 1.8 && b >= g) > 0.9) { return Current; }
+            /* Current, 2P: the RIVAL tab (when not covered by the INFORMATION box) or the cyan bottom edge of the YOUR RANK box,
+               which is only there on the RIVAL tab */
+            if (p.Fraction(1366 + Shift2P, 66, 1392 + Shift2P, 88, (r, g, b) => b > 150 && g > r * 1.8 && b >= g) > 0.9
+                || p.ColumnFraction(1380 + Shift2P, 221, 1880 + Shift2P, 226, (r, g, b) => b > 150 && g > 110 && b > r * 2) > 0.8) { return Current2P; }
             return null;
         }
 
