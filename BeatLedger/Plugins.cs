@@ -25,6 +25,11 @@ namespace BeatLedger.Plugins
         public Func<ChartRow, IComparable> SortKey { get; init; }
         /// <summary>Also in the DOUBLE BATTLE category lists</summary>
         public bool DoubleBattle { get; init; }
+        /// <summary>ApiVersion 2: right after the Lv column instead of the right end (values about the chart, e.g. a difficulty table)</summary>
+        public bool NextToLevel { get; init; }
+        /// <summary>ApiVersion 2: shown only when true for the charts listed (null: always), e.g. a table of ☆12 only in the folders of
+        /// ☆12 charts: DifficultyTables.ShownForRatedLevels</summary>
+        public Func<IReadOnlyList<ChartRow>, bool> ShownFor { get; init; }
     }
 
     /// <summary>A folder a plugin adds to the folder tree: Condition is an SQL expression on v_chart (and the views with its columns)</summary>

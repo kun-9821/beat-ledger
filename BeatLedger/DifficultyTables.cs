@@ -144,6 +144,21 @@ namespace BeatLedger
             form.ShowDialog(owner);
         }
 
+        /// <summary>
+        /// ScoreColumn.ShownFor of a table's columns: when every chart listed is of a level the table rates (SP ☆12: the ☆12 folders,
+        /// the table's folders; not 全曲 nor the folders mixing levels) and some has a value
+        /// </summary>
+        public static Func<IReadOnlyList<ChartRow>, bool> ShownForRatedLevels(Func<ISet<int>> levels, Func<ChartRow, bool> rated) => rows =>
+        {
+            var set = levels();
+            return rows.Count > 0 && rows.All(r => set.Contains(r.Level)) && rows.Any(rated);
+        };
+
+        /// <summary>The levels of the INFINITAS charts a table rates</summary>
+        public static HashSet<int> RatedLevels(SqliteConnection c, string table) =>
+            Rows(c, $"SELECT DISTINCT c.level FROM {table} t JOIN chart c ON c.song_id = t.song_id AND c.difficulty = t.difficulty")
+                .Select(r => Convert.ToInt32(r[0])).ToHashSet();
+
         /* Small SQL helpers for the tables */
 
         internal static int Exec(SqliteConnection c, string sql, SqliteTransaction tx = null, params (string name, object value)[] args)

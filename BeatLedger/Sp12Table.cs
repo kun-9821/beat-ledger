@@ -16,9 +16,33 @@ namespace BeatLedger
         const string PageUrl = "https://iidx-sp12.github.io/";
         const string JsonUrl = "https://iidx-sp12.github.io/songs.json";
 
+        /// <summary>(song, chart) → the ratings, loaded on every reload of the views</summary>
+        static Dictionary<(string, string), (string normal, double? normalValue, string hard, double? hardValue)> ratings = new();
+        static HashSet<int> levels = new();
+
         public static void Initialize(IClientHost host)
         {
             host.AddFolderGroups(Groups);
+            host.OnReload(c => levels = DifficultyTables.RatedLevels(c, Table));
+            host.OnReload(c => ratings = DifficultyTables.Rows(c, $"SELECT song_id, difficulty, normal, normal_value, hard, hard_value FROM {Table} WHERE song_id IS NOT NULL")
+                .GroupBy(r => ((string)r[0], (string)r[1])).ToDictionary(g => g.Key, g =>
+                {
+                    var r = g.First();
+                    return ((string)r[2], r[3] == null ? (double?)null : Convert.ToDouble(r[3]), (string)r[4], r[5] == null ? (double?)null : Convert.ToDouble(r[5]));
+                }));
+            /* Right of Lv, in the folders of ☆12 charts only */
+            host.AddScoreColumn(new ScoreColumn
+            {
+                Header = "参考表N", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))),
+                Text = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) ? x.normal : null,
+                SortKey = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) && x.normalValue is double v ? v : -1,
+            });
+            host.AddScoreColumn(new ScoreColumn
+            {
+                Header = "参考表H", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))),
+                Text = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) ? x.hard : null,
+                SortKey = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) && x.hardValue is double v ? v : -1,
+            });
             host.AddDifficultyTable(new DifficultyTable
             {
                 Title = "SP ☆12参考表",

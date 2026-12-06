@@ -64,7 +64,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・コマンドラインとも。`Plugins.cs`）。読めなかった DLL は起動時のステータスバーに理由を出す。
 
 - `BeatLedger.Plugins.IClientPlugin`（引数なしのコンストラクタを持つ public クラス）を実装し、クライアントの exe のアセンブリ（net9.0-windows）を参照してビルドする。Microsoft.Data.Sqlite などはクライアントのものを使う
-- `IClientHost`（`ApiVersion` = 2）でできること: Reflux API Server の API の GET、クライアントの SQLite（同期・書き出しと順番に使う）、同期のたびの通知（Reflux API Server の `status.pluginRevisions` を見て取得する。データを変えたら true を返すと表示を更新する）、表示の更新の前の通知、曲スコア一覧の右端の列（DOUBLE BATTLE の一覧に出すかどうかも）と一覧の下の文、マスターの表、接続欄のボタン、ステータスバーの文。`ApiVersion` 2 から、分類ツリーのフォルダのグループ（ツリーを作るたびに DB から作る。SP・DP のどちらかだけにも出せる。フォルダの条件は本体のフォルダと同じく `v_chart` の列に対する SQL の式）と、ボタンなどでデータを変えたあとの表示の更新、接続欄の「難易度表...」の一覧に並べる表（`DifficultyTable`: 名前・説明・今の取り込み・取り込みの処理。本体の ☆12参考表・CPI の後ろに並ぶ）。本体の `SongMatcher`（難易度表の曲名の照合）と `DifficultyTables`（取り込みの報告など）も使える
+- `IClientHost`（`ApiVersion` = 2）でできること: Reflux API Server の API の GET、クライアントの SQLite（同期・書き出しと順番に使う）、同期のたびの通知（Reflux API Server の `status.pluginRevisions` を見て取得する。データを変えたら true を返すと表示を更新する）、表示の更新の前の通知、曲スコア一覧の右端の列（DOUBLE BATTLE の一覧に出すかどうかも）と一覧の下の文、マスターの表、接続欄のボタン、ステータスバーの文。`ApiVersion` 2 から、分類ツリーのフォルダのグループ（ツリーを作るたびに DB から作る。SP・DP のどちらかだけにも出せる。フォルダの条件は本体のフォルダと同じく `v_chart` の列に対する SQL の式）と、ボタンなどでデータを変えたあとの表示の更新、接続欄の「難易度表...」の一覧に並べる表（`DifficultyTable`: 名前・説明・今の取り込み・取り込みの処理。本体の ☆12参考表・CPI の後ろに並ぶ）。本体の `SongMatcher`（難易度表の曲名の照合）と `DifficultyTables`（取り込みの報告など）も使える。曲スコア一覧の列（`ScoreColumn`）は `ApiVersion` 2 から、Lv の右に置く（`NextToLevel`）ことと、一覧の譜面によって出すかどうかを決める（`ShownFor`。難易度表なら `DifficultyTables.ShownForRatedLevels` で「一覧の譜面がすべて表のレベルで、値のある譜面があるとき」）ことができる
 - `ApiVersion` 2 では、使う予定がまだ無いものも含めて、次の差し込み口も用意してある
 
 | 種類 | `IClientHost` | 呼ばれるとき・できること |

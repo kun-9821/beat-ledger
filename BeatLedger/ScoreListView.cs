@@ -23,6 +23,8 @@ namespace BeatLedger
         int sortColumn = -1;
         bool sortDescending;
         List<RivalInfo> rivals = new();
+        /* The view's columns, and those shown for the folder (ShownFor) */
+        Column[] allColumns;
         Column[] columns;
         /* Normal mode: which charts are shown (all, each song's highest, one difficulty) and the folder lamps of the tree */
         string scope = "all";
@@ -84,12 +86,19 @@ namespace BeatLedger
         }
 
         /* Column definition: header, width, value for display, key for sorting */
-        record Column(string Header, int Width, HorizontalAlignment Align, Func<ChartRow, string> Text, Func<ChartRow, IComparable> Key);
+        record Column(string Header, int Width, HorizontalAlignment Align, Func<ChartRow, string> Text, Func<ChartRow, IComparable> Key)
+        {
+            /// <summary>Shown only when true for the charts listed (the difficulty tables: in the folders of ☆12 charts), null: always</summary>
+            public Func<IReadOnlyList<ChartRow>, bool> ShownFor { get; init; }
+        }
+
+        static Column FromPlugin(Plugins.ScoreColumn p) =>
+            C(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")) with { ShownFor = p.ShownFor };
 
         static Column C(string header, int width, HorizontalAlignment align, Func<ChartRow, string> text, Func<ChartRow, IComparable> key) =>
             new(header, width, align, text, key);
 
-        static readonly Column[] ChartColumns =
+        static readonly Column[] ChartColumns = new[]
         {
             C("曲名", 220, HorizontalAlignment.Left, r => r.Title, r => r.Title),
             C("アーティスト", 120, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
@@ -97,14 +106,14 @@ namespace BeatLedger
             C("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
             C("譜面", 100, HorizontalAlignment.Left, r => r.ChartType, r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
             C("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
-        };
+        }.Concat(Plugins.PluginHost.ScoreColumns.Where(p => p.NextToLevel).Select(FromPlugin)).ToArray();
 
         /* Not play data: at the right end of every view */
         static readonly Column[] InfoColumns = new[]
         {
             C("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
             C("追加日", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.AddedVersion), r => r.AddedVersion ?? ""),
-        }.Concat(Plugins.PluginHost.ScoreColumns.Select(p => C(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")))).ToArray();
+        }.Concat(Plugins.PluginHost.ScoreColumns.Where(p => !p.NextToLevel).Select(FromPlugin)).ToArray();
 
         /// <summary>Plugin columns not shown in the DOUBLE BATTLE lists</summary>
         static readonly HashSet<string> NotForDoubleBattle = Plugins.PluginHost.ScoreColumns.Where(p => !p.DoubleBattle).Select(p => p.Header).ToHashSet();
@@ -469,13 +478,14 @@ namespace BeatLedger
 
         void SetColumns(Column[] cols)
         {
-            columns = cols;
+            allColumns = cols;
+            columns = cols.Where(c => c.ShownFor == null).ToArray();
             sortColumn = -1;
             list.ListViewItemSorter = null;
             list.BeginUpdate();
             list.Items.Clear();
             list.Columns.Clear();
-            foreach (var c in cols) { list.Columns.Add(c.Header, UiLayout.Width(list, c.Header, c.Width), c.Align); }
+            foreach (var c in columns) { list.Columns.Add(c.Header, UiLayout.Width(list, c.Header, c.Width), c.Align); }
             list.EndUpdate();
         }
 
@@ -609,6 +619,7 @@ namespace BeatLedger
             var scroll = list.TopItem?.Index ?? 0;
             list.BeginUpdate();
             list.Items.Clear();
+            ShowColumnsFor(rows);
             list.Items.AddRange(rows.Select(ToItem).ToArray());
             if (sortColumn >= 0) { list.ListViewItemSorter = new RowComparer(columns, sortColumn, sortDescending); }
             list.EndUpdate();
@@ -617,6 +628,32 @@ namespace BeatLedger
             var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
             summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
         }
+
+        /// <summary>The columns with something to show for the rows (keeping the widths and the sort of the columns kept); in BeginUpdate</summary>
+        void ShowColumnsFor(List<ChartRow> rows)
+        {
+            var shown = Shown(rows);
+            if (shown.SequenceEqual(columns)) { return; }
+            var widths = new Dictionary<string, int>();
+            for (int i = 0; i < columns.Length && i < list.Columns.Count; i++) { widths[columns[i].Header] = list.Columns[i].Width; }
+            var sortHeader = sortColumn >= 0 && sortColumn < columns.Length ? columns[sortColumn].Header : null;
+            columns = shown;
+            list.Columns.Clear();
+            foreach (var c in shown)
+            {
+                list.Columns.Add(c.Header, widths.TryGetValue(c.Header, out var w) ? w : UiLayout.Width(list, c.Header, c.Width), c.Align);
+            }
+            sortColumn = sortHeader == null ? -1 : Array.FindIndex(shown, c => c.Header == sortHeader);
+            list.ListViewItemSorter = null; /* set again with the new columns after the items are added */
+        }
+
+        Column[] Shown(List<ChartRow> rows) =>
+            allColumns.Where(c =>
+            {
+                if (c.ShownFor == null) { return true; }
+                try { return c.ShownFor(rows); }
+                catch (Exception) { return false; }
+            }).ToArray();
 
         /// <summary>Who is shown (self or the selected rival), for the export information</summary>
         public string PlayerLabel => (player.SelectedItem?.ToString() ?? "") + (compare || scope == "all" ? "" : $"（{ScopeText}）");
@@ -630,8 +667,9 @@ namespace BeatLedger
             if (db == null) { return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>()); }
             var rows = db.GetCharts(playSide, ScopeCondition, SelectedRival);
             if (compare) { AttachRivals(rows); }
-            return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right),
-                rows.Select(r => columns.Select(c => c.Text(r) ?? "").ToArray()));
+            var cols = Shown(rows);
+            return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
+                rows.Select(r => cols.Select(c => c.Text(r) ?? "").ToArray()));
         }
 
         ListViewItem ToItem(ChartRow r)

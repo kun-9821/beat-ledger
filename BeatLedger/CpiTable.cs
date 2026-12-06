@@ -25,9 +25,33 @@ namespace BeatLedger
         };
         const int Step = 50;
 
+        /// <summary>(song, chart) → per lamp (as Lamps): 適正CPI and the text when there is none, loaded on every reload of the views</summary>
+        static Dictionary<(string, string), (double? value, string note)[]> cpis = new();
+        static HashSet<int> levels = new();
+
         public static void Initialize(IClientHost host)
         {
             host.AddFolderGroups(Groups);
+            host.OnReload(c => levels = DifficultyTables.RatedLevels(c, Table));
+            host.OnReload(c => cpis = DifficultyTables.Rows(c, $"SELECT song_id, difficulty, {string.Join(", ", Lamps.Select(l => $"{l.col}, {l.col}_note"))} FROM {Table} WHERE song_id IS NOT NULL")
+                .GroupBy(r => ((string)r[0], (string)r[1])).ToDictionary(g => g.Key, g =>
+                {
+                    var r = g.First();
+                    return Lamps.Select((_, i) => (r[2 + i * 2] == null ? (double?)null : Convert.ToDouble(r[2 + i * 2]), (string)r[3 + i * 2])).ToArray();
+                }));
+            /* Right of Lv, in the folders of ☆12 charts only: the value rounded, inf, or - (not computed) */
+            for (int i = 0; i < Lamps.Length; i++)
+            {
+                int lamp = i;
+                host.AddScoreColumn(new ScoreColumn
+                {
+                    Header = "CPI " + Lamps[i].name.Substring(4), Width = 70, Align = HorizontalAlignment.Right, NextToLevel = true,
+                    ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => cpis.ContainsKey((r.SongId, r.Difficulty))),
+                    Text = r => cpis.TryGetValue((r.SongId, r.Difficulty), out var x) ? (x[lamp].value?.ToString("F0") ?? x[lamp].note) : null,
+                    SortKey = r => !cpis.TryGetValue((r.SongId, r.Difficulty), out var x) ? -1.0
+                        : x[lamp].value ?? (x[lamp].note == "inf" ? 1e9 : 2e9),
+                });
+            }
             host.AddDifficultyTable(new DifficultyTable
             {
                 Title = "SP CPI",
