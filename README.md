@@ -49,6 +49,12 @@ beatmania IIDX は株式会社コナミデジタルエンタテインメント�
 - 公式サイトのスコア CSV との情報の違い: [docs/公式CSVとReflux_情報の違い.md](docs/公式CSVとReflux_情報の違い.md)
 - 版ごとの変更: [CHANGELOG.md](CHANGELOG.md)
 
+## 謝辞
+
+SP☆12 の難易度表として、[☆12参考表](https://iidx-sp12.github.io/)（地力／個人差）と [CPI](https://cpi.makecir.com/)（適正CPI）の評価を、
+曲スコア一覧などのフォルダと列に使わせていただいています。表を作り、評価を続けている作者と協力者の皆さんに感謝します。
+評価はそれぞれのサイトのものです。Beat Ledger は「難易度表...」のボタンを押したときにページを1回読むだけで、HTML 書き出しには入れません。
+
 ## ライセンス
 
 MIT（[LICENSE](LICENSE)）

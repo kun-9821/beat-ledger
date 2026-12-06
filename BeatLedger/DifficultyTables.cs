@@ -53,6 +53,13 @@ namespace BeatLedger
                 row.Controls.Add(new Label { AutoSize = true, Text = $"{t.Description}\r\n今の取り込み: {State(current[i].rows, current[i].importedAt)}", Margin = new Padding(6, 2, 3, 3) });
                 panel.Controls.Add(row);
             }
+            /* Acknowledgement: the ratings are the sites' work */
+            panel.Controls.Add(new Label
+            {
+                AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 8, 3, 3),
+                Text = "表を作り、評価を続けている各サイトの作者と協力者の皆さんに感謝します。評価はそれぞれのサイトのもので、" +
+                    "Beat Ledger は取り込んでフォルダと列にするだけです（HTML 書き出しには入れません）。",
+            });
             var cancel = new Button { Text = "閉じる", DialogResult = DialogResult.Cancel, AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
             panel.Controls.Add(cancel);
             form.CancelButton = cancel;

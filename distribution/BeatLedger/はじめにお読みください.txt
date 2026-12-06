@@ -66,6 +66,14 @@ KONAMI の公式サイトからダウンロードできる INFINITAS のスコ�
     BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
   出力先を省略すると前回画面から書き出したフォルダ（無ければ ドキュメント\BeatLedger\csv）です。ログは export-pb.log です。
 
+■ ほかのサイトの難易度表（SP☆12）
+接続欄の「難易度表...」で、☆12参考表（https://iidx-sp12.github.io/ 、地力／個人差）と
+CPI（https://cpi.makecir.com/ 、EASY〜FC の適正CPI）を取り込めます。SP の分類ツリーにフォルダが増え、
+☆12 のフォルダでは曲スコア一覧の Lv の右に値の列が出ます。サイトを読むのはボタンを押したときの1回だけで、
+ブラウザで保存したファイルからも読めます。取り込んだ評価は HTML 書き出しには入りません。
+
+表を作り、評価を続けている各サイトの作者と協力者の皆さんに感謝します。評価はそれぞれのサイトのものです。
+
 ■ 更新するとき
 新しい版の中身をこのフォルダに上書きしてください。client.json・beat-ledger.db・music-alias.user.tsv は
 配布物に入っていないので、上書きしても消えません（music-alias.tsv・inf-csv-names.tsv は新しい版のものに置き換わります）。
