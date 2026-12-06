@@ -56,7 +56,7 @@ namespace BeatLedger
             });
         }
 
-        /// <summary>地力 F .. S+, then 個人差 F .. S+, then the charts not rated</summary>
+        /// <summary>By grade as the site sorts them (its value: 個人差 half a step below 地力): 個人差F, 地力F, 個人差E .. 個人差S+, 地力S+, then the charts not rated</summary>
         static IEnumerable<PluginFolderGroup> Groups(SqliteConnection c)
         {
             string In(string where) => $"(song_id, difficulty) IN (SELECT song_id, difficulty FROM {Table} WHERE song_id IS NOT NULL AND {where})";
@@ -64,7 +64,7 @@ namespace BeatLedger
             {
                 var labels = DifficultyTables.Rows(c, $"SELECT {col}, MIN({col}_value) FROM {Table} WHERE song_id IS NOT NULL AND {col} IS NOT NULL GROUP BY {col}")
                     .Select(r => (label: (string)r[0], value: r[1] == null ? 0 : Convert.ToDouble(r[1])))
-                    .OrderBy(x => x.label.StartsWith("個人差", StringComparison.Ordinal) ? 1 : 0).ThenBy(x => x.value).ToList();
+                    .OrderBy(x => x.value).ThenBy(x => x.label, StringComparer.Ordinal).ToList();
                 var folders = labels.Select(x => new PluginFolder { Name = x.label, Condition = In($"{col} = '{x.label.Replace("'", "''")}'") }).ToList();
                 if (DifficultyTables.Rows(c, $"SELECT 1 FROM {Table} WHERE song_id IS NOT NULL AND {col} IS NULL LIMIT 1").Count > 0)
                 {
