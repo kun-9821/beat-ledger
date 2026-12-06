@@ -11,6 +11,9 @@ namespace BeatLedger
     ///     On the 2P side the panel is on the left, moved by -1340 (not mirrored), and the tabs are under the INFORMATION box
     ///   2022-04 - 2024-02: framed "RIVAL RANKING" box
     ///   2021-10 - 2022-03: "RIVAL RANKING" without a box, the player's row is yellow
+    /// The TARGET row on the score side (left on 1P; on 2P the current layout moves it by +1350) shows a rival's name when the
+    /// target is "ライバル" (a purple label; "ライバルトップ", "ライバル平均" and the other targets have no name). It is hidden too,
+    /// also on the RADAR tab
     /// </summary>
     public static class ResultMask
     {
@@ -37,17 +40,28 @@ namespace BeatLedger
 
         public const string UnsupportedMessage =
             "ライバル欄が見つかりません。INFINITAS の更新でリザルト画面が変わり、この版のマスクが対応していない可能性があります（名前は隠れていません）";
-        sealed record Layout(string Name, int NameX0, int NameX1, double RowY0, double RowStep, int HalfHeight, int DiffX0, int DiffX1);
+        /// <param name="TargetLabel">The "ライバル" label of the TARGET row</param>
+        /// <param name="TargetName">The rival's name right of it</param>
+        sealed record Layout(string Name, int NameX0, int NameX1, double RowY0, double RowStep, int HalfHeight, int DiffX0, int DiffX1,
+            Rectangle TargetLabel, Rectangle TargetName);
 
-        static readonly Layout Current = new("current", 1488, 1604, 297, 106, 16, 1745, 1830);
+        static readonly Layout Current = new("current", 1488, 1604, 297, 106, 16, 1745, 1830,
+            Rectangle.FromLTRB(42, 686, 116, 709), Rectangle.FromLTRB(222, 684, 345, 710));
         const int Shift2P = -1340;
+        /// <summary>The score side moves the other way on 2P</summary>
+        const int TargetShift2P = 1350;
         static readonly Layout Current2P = Current with
         {
             Name = "current-2p", NameX0 = Current.NameX0 + Shift2P, NameX1 = Current.NameX1 + Shift2P,
             DiffX0 = Current.DiffX0 + Shift2P, DiffX1 = Current.DiffX1 + Shift2P,
+            TargetLabel = Moved(Current.TargetLabel, TargetShift2P), TargetName = Moved(Current.TargetName, TargetShift2P),
         };
-        static readonly Layout Boxed = new("2022", 1478, 1604, 312, 120, 20, 1722, 1808);
-        static readonly Layout Plain = new("2021", 1142, 1284, 274, 127.5, 20, 0, 0);
+        static readonly Layout Boxed = new("2022", 1478, 1604, 312, 120, 20, 1722, 1808,
+            Rectangle.FromLTRB(45, 688, 130, 712), Rectangle.FromLTRB(212, 683, 350, 715));
+        static readonly Layout Plain = new("2021", 1142, 1284, 274, 127.5, 20, 0, 0,
+            Rectangle.FromLTRB(64, 612, 156, 640), Rectangle.FromLTRB(220, 608, 350, 642));
+
+        static Rectangle Moved(Rectangle r, int dx) { r.Offset(dx, 0); return r; }
         const int Rows = 6;
 
         /// <summary>Pixels of an image, read in 1920x1080 coordinates</summary>
@@ -136,10 +150,9 @@ namespace BeatLedger
         }
 
         /// <summary>The rivals' name areas (1920x1080 coordinates), without the player's own row. null when no rival panel was found</summary>
-        static List<Rectangle> FindNames(Pixels p, out string layoutName)
+        static List<Rectangle> FindNames(Pixels p, out Layout layout)
         {
-            var layout = Detect(p);
-            layoutName = layout?.Name;
+            layout = Detect(p);
             if (layout == null) { return null; }
             var rows = new List<(Rectangle Rect, double OwnScore)>();
             for (int i = 0; i < Rows; i++)
@@ -160,6 +173,19 @@ namespace BeatLedger
             return rows.Where(r => r != mine).Select(r => r.Rect).ToList();
         }
 
+        /// <summary>The rival's name in the TARGET row, when the target is "ライバル": the purple label and white letters right of it</summary>
+        static Rectangle? FindTargetName(Pixels p, Layout layout)
+        {
+            var l = layout.TargetLabel;
+            var n = layout.TargetName;
+            if (p.Fraction(l.Left, l.Top, l.Right, l.Bottom, (r, g, b) => b >= r + 20 && r >= g + 30 && b > 180) < 0.1) { return null; }
+            if (p.Fraction(n.Left, n.Top, n.Right, n.Bottom, (r, g, b) => Lum(r, g, b) > 180 && Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) < 60) < 0.05)
+            {
+                return null;
+            }
+            return n;
+        }
+
         /// <summary>The RADAR tab (current layout, 1P / 2P): the purple YOUR RADAR RANKING bar under the panel</summary>
         static bool IsRadar(Pixels p)
         {
@@ -169,7 +195,7 @@ namespace BeatLedger
 
         /// <summary>
         /// A copy of the image with the rivals' names painted over in the color of the name bar.
-        /// null when no rival panel was found (another screen, or the RADAR tab)
+        /// null when no rival panel and no rival's name in the TARGET row were found (another screen, or the RADAR tab)
         /// </summary>
         public static Bitmap Apply(Image source) => Apply(source, out _);
 
@@ -178,7 +204,12 @@ namespace BeatLedger
             var bmp = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp)) { g.DrawImage(source, 0, 0, source.Width, source.Height); }
             var p = new Pixels(bmp);
-            var names = FindNames(p, out _);
+            var names = FindNames(p, out var layout);
+            /* Without the rival panel (RADAR tab) the TARGET row can still show a rival: try the current layout's sides */
+            var target = layout != null
+                ? FindTargetName(p, layout)
+                : FindTargetName(p, Current) ?? FindTargetName(p, Current2P);
+            if (target != null) { (names ??= new List<Rectangle>()).Add(target.Value); }
             if (names == null)
             {
                 status = IsRadar(p) ? Status.Radar : Status.NotFound;
