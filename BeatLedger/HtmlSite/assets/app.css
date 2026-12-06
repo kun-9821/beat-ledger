@@ -49,6 +49,12 @@ body {
 .dj:empty { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
 .db-toggle { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--link, #2a6fdb); text-decoration: underline; cursor: pointer; }
+.tree .sec { color: var(--muted); font-size: 12px; padding: 6px 0 2px 4px; white-space: nowrap; }
+.dlg-box.small { width: min(640px, 100% - 16px); height: auto; max-height: min(560px, 100% - 16px); }
+.dlg-body.text { padding: 4px 16px 12px; line-height: 1.6; }
+.dlg-body.text li { margin: 6px 0; }
+.dlg-body.text .note { color: var(--muted); font-size: 12px; }
 
 .tabs { display: flex; gap: 2px; padding: 6px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tabs button {

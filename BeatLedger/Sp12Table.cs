@@ -31,20 +31,23 @@ namespace BeatLedger
                     return ((string)r[2], r[3] == null ? (double?)null : Convert.ToDouble(r[3]), (string)r[4], r[5] == null ? (double?)null : Convert.ToDouble(r[5]));
                 }));
             /* Right of Lv, in the folders of ☆12 charts only */
-            host.AddScoreColumn(new ScoreColumn
+            var normal = new ScoreColumn
             {
                 Header = "参考表N", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))),
                 Text = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) ? x.normal : null,
                 SortKey = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) && x.normalValue is double v ? v : -1,
-            });
-            host.AddScoreColumn(new ScoreColumn
+            };
+            var hard = new ScoreColumn
             {
                 Header = "参考表H", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))),
                 Text = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) ? x.hard : null,
                 SortKey = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) && x.hardValue is double v ? v : -1,
-            });
+            };
+            host.AddScoreColumn(normal);
+            host.AddScoreColumn(hard);
             host.AddDifficultyTable(new DifficultyTable
             {
+                Key = "sp12", Columns = new[] { normal, hard },
                 Title = "☆12参考表", PlaySide = "SP☆12", Url = PageUrl,
                 Description = "ノマゲ・ハードの地力／個人差 F〜S+",
                 Current = c => DifficultyTables.Current(c, Table),

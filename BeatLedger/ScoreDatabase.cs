@@ -232,6 +232,8 @@ namespace BeatLedger
         public List<FolderInfo> Folders { get; } = new();
         /// <summary>A group of another site's difficulty table (a plugin group): under the tree's 外部難易度表 heading</summary>
         public bool DifficultyTable { get; set; }
+        /// <summary>A plugin group's key (PluginFolderGroup.Key), null for the client's groups</summary>
+        public string Key { get; set; }
     }
 
     /// <summary>

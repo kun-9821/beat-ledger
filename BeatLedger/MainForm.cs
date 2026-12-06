@@ -89,6 +89,7 @@ namespace BeatLedger
             Plugins.PluginHost.DatabaseLock = WithDb;
             Plugins.PluginHost.Status = SetStatus;
             Plugins.PluginHost.ReloadViews = ReloadViews;
+            DifficultyTables.Settings = settings;
             Plugins.PluginHost.DatabaseOpened(db.Connection);
 
             txtHost.Text = settings.Host;

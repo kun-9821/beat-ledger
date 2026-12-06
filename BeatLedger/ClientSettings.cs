@@ -44,6 +44,8 @@ namespace BeatLedger
         public bool PbHtmlMaskRivalNames { get; set; } = true;
         /// <summary>自己ベスト更新 HTML export: the comments on the plays (PlayComments) are written too</summary>
         public bool PbHtmlComments { get; set; } = true;
+        /// <summary>Difficulty tables (DifficultyTable.Key) left out of the HTML export (the 難易度表... window's checks); the others go in</summary>
+        public List<string> HtmlExcludedTables { get; set; } = new();
         /// <summary>狙い目 tab: how close a chart must be to a DJ LEVEL / clear lamp to be listed</summary>
         public TargetThresholds Targets { get; set; } = new();
         /// <summary>狙い目 tab: arcade version of the AC再現 lists, null for the newest imported</summary>

@@ -110,7 +110,17 @@
     var text = $('sl-search').value.trim().toLowerCase();
     var rows = text ? all.filter(function (r) { return r.title.toLowerCase().indexOf(text) >= 0 || r.artist.toLowerCase().indexOf(text) >= 0; }) : all;
     if (state.sort < 0) { rows = rows.slice().sort(RSM.byTitle); }
-    RSM.table($('sl-list'), RSM.isDb(state.side) ? DB_COLS : COLS, rows, state, render, RSM.dimRow);
+    /* The difficulty tables' columns right of Lv, for the charts listed (not DOUBLE BATTLE); the sort stays on its column */
+    var cols = RSM.isDb(state.side) ? DB_COLS : COLS;
+    if (!RSM.isDb(state.side)) {
+      var at = cols.indexOf(RSM.col.level) + 1;
+      cols = cols.slice(0, at).concat(RSM.tableCols(all), cols.slice(at));
+    }
+    if (state.sort >= 0) {
+      state.sort = cols.map(function (c) { return c.h; }).indexOf(state.sortH);
+      if (state.sort < 0) { rows = rows.slice().sort(RSM.byTitle); }
+    }
+    RSM.table($('sl-list'), cols, rows, state, function () { state.sortH = cols[state.sort] ? cols[state.sort].h : null; render(); }, RSM.dimRow);
     $('sl-empty').hidden = rows.length > 0;
     $('sl-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
     var label = state.sel === 'all' ? '全曲' : RSM.folderLabel(state.sel);

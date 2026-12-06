@@ -48,6 +48,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |
 | `PbHtmlMaskRivalNames` | true | HTML の画像でライバルの DJ NAME を隠す（画面のチェックとは別） |
 | `PbHtmlComments` | true | HTML の自己ベスト更新に、プレーのコメントを出す |
+| `HtmlExcludedTables` | [] | HTML 書き出しに入れない難易度表（`DifficultyTable.Key`。「難易度表...」の一覧のチェックを外したもの） |
 | `CsvExportDir` | null | 公式風CSV の書き出し先（前回のフォルダ。コマンドラインの省略時も。null は `ドキュメント\BeatLedger\csv`） |
 | `CsvExportRivals` | true | 公式風CSV に、ゲームのライバルの分も書く |
 | `Targets` | （GUI 仕様の 3.4） | 狙い目の閾値（初期値は [GUI 仕様の 3.4 狙い目](BeatLedger_GUI仕様.md)） |
@@ -85,3 +86,4 @@ exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・�
 
 - プラグインの設定は、データフォルダの `plugins\` に各プラグインが自分で持つ（`client.json` には入れない）
 - HTML 書き出しにはプラグインの列・表・フォルダは入らない。フォルダは曲スコア一覧・統計・ライバル比較・AC比較のツリーで、本体のグループの後ろに出る
+- 例外は難易度表（`AddDifficultyTable`）: `DifficultyTable.Key`（短い ID。キーが `Key + "."` で始まるフォルダのグループがその表のもの。グループには `DifficultyTable = true` を付ける）と `Columns`（`AddScoreColumn` にも渡した列）を持つ表は、HTML 書き出しの `data/tables.js` に列の値・フォルダ・出典が入る（「難易度表...」でチェックを外した表と、取り込んでいない表は入らない）

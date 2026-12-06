@@ -12,6 +12,7 @@
   <h1 id="title">INFINITAS スコア</h1>
   <span id="dj" class="dj"></span>
   <div id="meta" class="meta"></div>
+  <button type="button" id="tables-about" class="linkbtn" hidden title="外部難易度表の出典と謝辞">難易度表について</button>
   <label id="db-toggle" class="db-toggle" hidden title="DOUBLE BATTLE の部門ごとの曲スコア一覧・統計と、自己ベスト更新の DB のプレーを出します（この選択はブラウザに覚えます）"><input type="checkbox" id="db-show"> DOUBLE BATTLE を表示</label>
 </header>
 <nav class="tabs" id="tabs">
@@ -138,6 +139,12 @@
     <div class="dlg-body"><table id="dlgTable"><thead></thead><tbody></tbody></table></div>
   </div>
 </div>
+<div id="tablesDialog" class="dialog" hidden>
+  <div class="dlg-box small">
+    <div class="dlg-bar"><span>難易度表について</span><button id="tablesClose" type="button" title="閉じる（Esc）">✕</button></div>
+    <div class="dlg-body text" id="tablesBody"></div>
+  </div>
+</div>
 <div id="toast" class="toast" role="status" hidden></div>
 <noscript><p class="empty">表示には JavaScript が必要です。</p></noscript>
 <script src="{{data/meta.js}}"></script>
@@ -146,6 +153,7 @@
 <script src="{{data/pb.js}}"></script>
 <script src="{{data/ac.js}}"></script>
 <script src="{{data/db.js}}"></script>
+<script src="{{data/tables.js}}"></script>
 <script src="{{assets/common.js}}"></script>
 <script src="{{assets/pb.js}}"></script>
 <script src="{{assets/scores.js}}"></script>

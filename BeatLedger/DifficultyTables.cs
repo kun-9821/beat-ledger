@@ -13,6 +13,9 @@ namespace BeatLedger
     /// </summary>
     public static class DifficultyTables
     {
+        /// <summary>The window's settings (HtmlExcludedTables), set by MainForm</summary>
+        internal static ClientSettings Settings { get; set; }
+
         internal static void Initialize(IClientHost host)
         {
             Sp12Table.Initialize(host);
@@ -43,7 +46,9 @@ namespace BeatLedger
             readonly ListView list = new()
             {
                 Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, GridLines = true,
+                CheckBoxes = true,
             };
+            bool filling;
             readonly Button import = new() { Text = "取り込む...", AutoSize = true };
             readonly Button delete = new() { Text = "削除", AutoSize = true };
             readonly Button open = new() { Text = "サイトを開く", AutoSize = true };
@@ -64,7 +69,8 @@ namespace BeatLedger
                 var top = new Label
                 {
                     Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4, 6, 4, 6),
-                    Text = "表を選んで「取り込む...」（ダブルクリックでも）。取り込むとその表の前回の内容は全部置き換わります。サイトを読むのはそのときの1回だけです。",
+                    Text = "表を選んで「取り込む...」（ダブルクリックでも）。取り込むとその表の前回の内容は全部置き換わります。サイトを読むのはそのときの1回だけです。\r\n" +
+                        "チェックした表は HTML 書き出しにも入れます（Lv の右の列・フォルダ・出典）。",
                 };
                 var close = new Button { Text = "閉じる", AutoSize = true, DialogResult = DialogResult.Cancel };
                 CancelButton = close;
@@ -74,8 +80,8 @@ namespace BeatLedger
                 var thanks = new Label
                 {
                     Dock = DockStyle.Bottom, Height = LogicalToDeviceUnits(44), ForeColor = SystemColors.GrayText, Padding = new Padding(4, 4, 4, 4),
-                    Text = "表を作り、評価を続けている各サイトの作者と協力者の皆さんに感謝します。評価はそれぞれのサイトのもので、" +
-                        "Beat Ledger は取り込んでフォルダと列にするだけです（HTML 書き出しには入れません）。",
+                    Text = "難易度表を作成・公開し、評価を続けてくださっている各サイトの運営者の皆様と、評価にご協力いただいている皆様に、" +
+                        "心より感謝申し上げます。評価の内容はそれぞれのサイトに帰属します（HTML 書き出しでは「難易度表について」に出典を記載します）。",
                 };
                 Controls.Add(list);
                 Controls.Add(top);
@@ -83,6 +89,15 @@ namespace BeatLedger
                 Controls.Add(thanks);
 
                 list.SelectedIndexChanged += (_, _) => EnableButtons();
+                list.ItemChecked += (_, e) =>
+                {
+                    if (filling || Settings == null) { return; }
+                    var key = tables[e.Item.Index].Key;
+                    if (key == null) { return; }
+                    Settings.HtmlExcludedTables.Remove(key);
+                    if (!e.Item.Checked) { Settings.HtmlExcludedTables.Add(key); }
+                    try { Settings.Save(); } catch (Exception) { /* kept until the client is closed */ }
+                };
                 list.DoubleClick += async (_, _) => await ImportSelected();
                 list.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await ImportSelected(); } };
                 import.Click += async (_, _) => await ImportSelected();
@@ -113,6 +128,7 @@ namespace BeatLedger
                     try { return t.Current(c); }
                     catch (Exception) { return (0, (string)null); }
                 }).ToList());
+                filling = true;
                 list.BeginUpdate();
                 list.Items.Clear();
                 for (int i = 0; i < tables.Count; i++)
@@ -125,9 +141,11 @@ namespace BeatLedger
                         t.Title, t.PlaySide ?? "", t.Url ?? "", t.Description ?? "",
                         imported ? $"{rows} 譜面" : NotImported,
                         imported ? DateTime.Parse(at, null, DateTimeStyles.RoundtripKind).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "",
-                    }));
+                    })
+                    { Checked = t.Key != null && Settings?.HtmlExcludedTables.Contains(t.Key) != true });
                 }
                 list.EndUpdate();
+                filling = false;
                 if (select >= 0 && select < list.Items.Count) { list.Items[select].Selected = true; list.Items[select].Focused = true; }
                 EnableButtons();
             }

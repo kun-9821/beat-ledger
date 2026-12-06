@@ -40,10 +40,11 @@ namespace BeatLedger
                     return Lamps.Select((_, i) => (r[2 + i * 2] == null ? (double?)null : Convert.ToDouble(r[2 + i * 2]), (string)r[3 + i * 2])).ToArray();
                 }));
             /* Right of Lv, in the folders of ☆12 charts only: the value rounded, inf, or - (not computed) */
+            var columns = new List<ScoreColumn>();
             for (int i = 0; i < Lamps.Length; i++)
             {
                 int lamp = i;
-                host.AddScoreColumn(new ScoreColumn
+                columns.Add(new ScoreColumn
                 {
                     Header = "CPI " + Lamps[i].name.Substring(4), Width = 70, Align = HorizontalAlignment.Right, NextToLevel = true,
                     ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => cpis.ContainsKey((r.SongId, r.Difficulty))),
@@ -52,8 +53,10 @@ namespace BeatLedger
                         : x[lamp].value ?? (x[lamp].note == "inf" ? 1e9 : 2e9),
                 });
             }
+            foreach (var column in columns) { host.AddScoreColumn(column); }
             host.AddDifficultyTable(new DifficultyTable
             {
+                Key = "cpi", Columns = columns,
                 Title = "CPI", PlaySide = "SP☆12", Url = PageUrl,
                 Description = "EASY〜FC の適正CPI（フォルダは 50 刻み）",
                 Current = c => DifficultyTables.Current(c, Table),

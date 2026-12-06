@@ -71,6 +71,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
     ac.js               AC のバージョンの一覧（小さい。ページと一緒に読む）
     ac-NN.js            AC のバージョン NN（シリーズ番号）の譜面。そのバージョンを選んだときに読む
     db.js               DOUBLE BATTLE の部門ごとの自己ベスト（クライアントで DB を出していないときは null）
+    tables.js           ほかのサイトの難易度表（☆12参考表・CPI・プラグインの表）の値・フォルダ・出典（取り込み直したときだけ変わる）
   images/               自己ベスト更新のリザルト画像（JPEG）
 ```
 
@@ -117,6 +118,13 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 - `scores`: 部門のコード → プレーした譜面だけ `[SP の譜面の番号, クリアマーク, DJ LEVEL, EX, ミス, クリア回数, プレー回数, PG, GR, BAD, POOR]`（クライアントの `v_db_chart` のまま）
 - ページは SP の全譜面から部門ごとの DB の譜面を作る（ノーツ数 × 2、譜面は DBB〜DBL）。スコアに関係ないフォルダは SP の譜面の番号を DB の譜面に読み替える
 
+### tables.js（`window.RSM_TABLES`）
+
+- クライアントの「難易度表...」で取り込んでいて、チェックを外していない表（`HtmlExcludedTables` に無いもの）。プラグインの表はプラグインを読み込んでいるときだけ。無ければ `[]`
+- 表ごとに `table`: `{ key, name, target（対象: SP☆12 など）, url, desc（内容）, imported（取り込んだ日付 yyyy-MM-dd。時刻は入れない）, levels（値のある譜面のレベル）, cols: [{ h: 見出し, r: 右寄せ }] }`
+- `groups`: フォルダのグループ `{ id, side（SP / DP）, name, folders: [[フォルダID, 名前, 譜面の番号（charts.js と同じ差分の形）]] }`
+- `values`: 値のある譜面だけ1行ずつ `[譜面の番号, 列ごとの値…]`。値は文字か、文字と違う数で並べるときは `[文字, 並べ替えの数]`（☆12参考表の段・CPI の小数）。値の無い列は null
+
 ### ac.js・ac-NN.js
 
 - ac.js（`window.RSM_AC`）: `lamps`（NP F AC EC NC HC EX FC。番号 = ランクの順）・`matches`（照合の種類）・`versions`（`{ no, name, file（ハッシュ付き）, files: { SP/DP: { songs, charts, newestPlay } } }`、新しい順）
@@ -137,6 +145,8 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 ### 共通
 
 - 見出し: 「INFINITAS スコア」・DJ NAME・INFINITAS ID・最終プレー（日付）。`<title>` にも DJ NAME と ID
+- 難易度表（tables.js）があれば見出しに「難易度表について」: 表ごとの名前（サイトへのリンク）・対象・内容・取り込んだ日付「yyyy-MM-dd 時点の値」と、各サイトの作者・協力者への謝辞のダイアログ
+- フォルダのツリー: 難易度表のグループがある面では、灰色の見出し「── INFINITAS ──」（一番上）と「── 外部難易度表 ──」（表のグループの前）を入れる（GUI と同じ）。表のグループはその面（SP / DP）だけ
 - タブ: 曲スコア一覧・自己ベスト更新・統計・AC比較。最初に開くのは自己ベスト更新
 - 画面の幅が 760px 以下では、フォルダのツリーを表の上に置く（スマホ向け）。自己ベスト更新タブだけは、ツリーの代わりに期間のプルダウンを出し、曲名の検索・更新の種類・初記録・自己ベストを併記・基準は「絞り込み ▼」の中に畳む（初期状態は閉じる。初期値から変えている絞り込みの数をボタンに出す）
 - 表は列の見出しで並べ替え
@@ -164,6 +174,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 - フォルダランプ（GUI と同じ計算をページの JS で）: 色の帯は CSS のアニメーション（FAILED 点滅・EXHARD 明滅・FC 虹）。「DJ LEVEL」「光らせる」のチェックは見る人のブラウザ（localStorage の `rsm.folderDjLevel` / `rsm.folderLampAnimation`）に覚える。OS の「動きを減らす」設定では光らせない
 - 列: 曲名・アーティスト・BPM・登場作品・譜面・Lv・クリアレート・クリアマーク・DJ LEVEL（MAX- の AAA はオレンジ）・EXスコア・DJ LEVEL±・クリア/プレー・PG・GR・ミスカウント・BAD・POOR・DJ POINT・曲DJP
 - 未解禁・非表示の譜面は灰色。クリアマークの欄はランプの色
+- 難易度表の列: Lv の右に、一覧の譜面がすべてその表のレベル（`levels`）で、値のある譜面があるときだけ（GUI と同じ。DOUBLE BATTLE には出さない）。並べ替えはその列の値（無い譜面は先頭、inf などの文字は数の後ろ）。フォルダを替えて列が変わっても、並べ替えていた列が残っていればその列のまま
 - 最初に開くフォルダは Lv12
 
 ### 自己ベスト更新

@@ -59,6 +59,13 @@ namespace BeatLedger.Plugins
     /// </summary>
     public sealed class DifficultyTable
     {
+        /// <summary>
+        /// Short id, e.g. "sp12": the HTML export's choice (client.json HtmlExcludedTables) and its data. The table's folder groups are
+        /// those whose PluginFolderGroup.Key starts with Key + "."
+        /// </summary>
+        public string Key { get; init; }
+        /// <summary>The table's score list columns (also given to AddScoreColumn): the HTML export writes their values</summary>
+        public IReadOnlyList<ScoreColumn> Columns { get; init; } = Array.Empty<ScoreColumn>();
         /// <summary>The 難易度表 column, e.g. "☆12参考表" (how it is read too, when not from the site: "ereter / DP難易度表（手動貼り付け）")</summary>
         public string Title { get; init; }
         /// <summary>The 対象 column: the play style and levels it rates, e.g. "SP☆12"</summary>
@@ -317,7 +324,7 @@ namespace BeatLedger.Plugins
                 catch (Exception e) { Fail("フォルダ", e); continue; }
                 foreach (var g in groups.Where(g => g?.Key != null && (g.PlaySide == null || g.PlaySide == playSide)))
                 {
-                    var info = new FolderGroupInfo { GroupId = 1_000_000 + (int)(Hash(g.Key) % 1_000_000), Name = g.Name ?? g.Key, DifficultyTable = g.DifficultyTable };
+                    var info = new FolderGroupInfo { GroupId = 1_000_000 + (int)(Hash(g.Key) % 1_000_000), Name = g.Name ?? g.Key, DifficultyTable = g.DifficultyTable, Key = g.Key };
                     foreach (var f in g.Folders ?? Array.Empty<PluginFolder>())
                     {
                         if (f?.Condition == null) { continue; }

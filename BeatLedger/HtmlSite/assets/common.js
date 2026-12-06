@@ -134,6 +134,43 @@
       return { id: f[0], name: f[1], charts: folderCharts(f), dbCharts: Array.isArray(f[3]) ? fromGaps(f[3]) : null };
     }) };
   });
+  /* Difficulty tables of other sites (data/tables.js): their columns right of Lv (tableCols), their folder groups (one side each)
+     after the others under the tree's 外部難易度表 heading, and the credits (the header's 難易度表について) */
+  RSM.tables = (window.RSM_TABLES || []).map(function (x) {
+    var t = x.table, cells = {};
+    (x.values || []).forEach(function (v) { cells[v[0]] = v.slice(1); });
+    return { key: t.key, name: t.name, target: t.target || '', url: t.url || '', desc: t.desc || '', imported: t.imported || '',
+      levels: t.levels || [], cols: t.cols || [], cells: cells, groups: x.groups || [] };
+  });
+  RSM.tables.forEach(function (t) {
+    t.groups.forEach(function (g) {
+      RSM.groups.push({ id: g.id, name: g.name, side: g.side, table: true, folders: g.folders.map(function (f) {
+        return { id: f[0], name: f[1], charts: fromGaps(f[2]), dbCharts: null };
+      }) });
+    });
+  });
+  /* A table's columns for the charts listed: when every chart is of a level the table rates and some has a value (as the client) */
+  function cellText(c) { return c == null ? '' : Array.isArray(c) ? c[0] : String(c); }
+  function cellKey(c) {
+    if (c == null) { return -1; }
+    if (Array.isArray(c)) { return c[1]; }
+    var n = Number(c);
+    return isNaN(n) ? 1e9 : n; /* inf, - (not computed): after the numbers */
+  }
+  RSM.tableCols = function (rows) {
+    var cols = [];
+    RSM.tables.forEach(function (t) {
+      if (!rows.length || !rows.every(function (r) { return t.levels.indexOf(r.level) >= 0; })
+        || !rows.some(function (r) { return t.cells[r.i]; })) { return; }
+      t.cols.forEach(function (c, j) {
+        function cell(r) { var v = t.cells[r.i]; return v ? v[j] : null; }
+        cols.push({ h: RSM.esc(c.h), cls: c.r ? 'r' : '', key: function (r) { return cellKey(cell(r)); },
+          html: function (r) { return RSM.esc(cellText(cell(r))); } });
+      });
+    });
+    return cols;
+  };
+
   RSM.sideCharts = function (side) { return RSM.charts.filter(function (r) { return r.side === side; }); };
   RSM.folderCharts = function (folder, side) {
     /* DOUBLE BATTLE: the folders hold the SP charts (the clear mark / DJ LEVEL folders the DB charts themselves) */
@@ -170,11 +207,17 @@
      opts (曲スコア一覧): top = { key, label } a node above the groups, lamp(folder or null for top) = html put before the name */
   RSM.folderTree = function (el, side, state, onPick, count, opts) {
     var h = '<ul>';
+    /* The difficulty tables' groups are of one side; with some, the headings INFINITAS (top) and 外部難易度表 (as the client) */
+    var groups = RSM.groups.filter(function (g) { return !g.side || g.side === side; });
+    var sections = groups.some(function (g) { return g.table; }), tablesStarted = false;
+    function heading(text) { return '<li class="sec" aria-hidden="true">── ' + text + ' ──</li>'; }
+    if (sections) { h += heading('INFINITAS'); }
     if (opts && opts.top) {
       h += '<li><div class="node"><span class="tw leaf"></span><button type="button" class="pick' + (state.sel === opts.top.key ? ' sel' : '')
         + '" data-k="' + opts.top.key + '">' + (opts.lamp ? opts.lamp(null) : '') + RSM.esc(opts.top.label) + '</button></div></li>';
     }
-    RSM.groups.forEach(function (g) {
+    groups.forEach(function (g) {
+      if (sections && g.table && !tablesStarted) { h += heading('外部難易度表'); tablesStarted = true; }
       var key = 'g' + g.id, open = !!state.open[g.id];
       h += '<li><div class="node"><button type="button" class="tw" data-g="' + g.id + '">' + (open ? '▼' : '▶') + '</button>'
         + '<button type="button" class="pick' + (state.sel === key ? ' sel' : '') + '" data-k="' + key + '">' + RSM.esc(g.name) + '</button></div>';
@@ -311,6 +354,26 @@
   RSM.$('dlgClose').addEventListener('click', closeDialog);
   RSM.$('dialog').addEventListener('click', function (e) { if (e.target === this) { closeDialog(); } });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !RSM.$('dialog').hidden) { closeDialog(); } });
+
+  /* The header's 難易度表について (when the export has tables): where the values come from, and thanks */
+  if (RSM.tables.length) {
+    RSM.$('tables-about').hidden = false;
+    RSM.$('tables-about').addEventListener('click', function () {
+      RSM.$('tablesBody').innerHTML = '<p>曲スコア一覧などの「外部難易度表」のフォルダと、Lv の右の列は、次の難易度表の評価です。</p><ul>'
+        + RSM.tables.map(function (t) {
+          return '<li><b>' + (t.url ? '<a href="' + RSM.esc(t.url) + '" target="_blank" rel="noopener">' + RSM.esc(t.name) + '</a>' : RSM.esc(t.name)) + '</b>'
+            + (t.target ? '（' + RSM.esc(t.target) + '）' : '') + (t.desc ? ': ' + RSM.esc(t.desc) : '')
+            + '<br><span class="note">' + RSM.esc(t.imported) + ' 時点の値' + (t.url ? '　' + RSM.esc(t.url) : '') + '</span></li>';
+        }).join('') + '</ul>'
+        + '<p>難易度表を作成・公開し、評価を続けてくださっている各サイトの運営者の皆様と、評価にご協力いただいている皆様に、心より感謝申し上げます。'
+        + '評価の内容はそれぞれのサイトに帰属します。ここに載せているのは記載の日付時点の値ですので、最新の評価は各サイトをご覧ください。</p>';
+      RSM.$('tablesDialog').hidden = false;
+    });
+    function closeTables() { RSM.$('tablesDialog').hidden = true; }
+    RSM.$('tablesClose').addEventListener('click', closeTables);
+    RSM.$('tablesDialog').addEventListener('click', function (e) { if (e.target === this) { closeTables(); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeTables(); } });
+  }
 
   /* The DOUBLE BATTLE check in the header: shown when the export has DB; a change reloads the page */
   if (RSM.hasDb) {

@@ -111,6 +111,7 @@ namespace BeatLedger
                 ["data/db.js"] = dbData,
             };
             foreach (var (path, content) in acFiles) { files[path] = content; }
+            files["data/tables.js"] = TablesData(db, charts, settings);
             /* The page */
             var asm = typeof(HtmlExport).Assembly;
             string index = null;
@@ -241,6 +242,80 @@ namespace BeatLedger
                 prev = i;
             }
             return tokens;
+        }
+
+        /// <summary>
+        /// window.RSM_TABLES: the difficulty tables of other sites imported and checked in the 難易度表... window (the plugins' ones only
+        /// while the plugin is loaded): name, play style, URL, contents, import date (no time), the levels rated, the columns, the
+        /// folder groups by side ([folder id, name, gaps] as charts.js), and one line per chart with a value: [chart index, cell...],
+        /// a cell being the text, or [text, sort number] when the column sorts by a number other than the text
+        /// </summary>
+        static string TablesData(ScoreDatabase db, List<ChartRow> charts, ClientSettings settings)
+        {
+            Plugins.PluginHost.Reload(db); /* the columns' values are loaded on a reload (the command line has had none) */
+            var c = db.Connection;
+            var index = ChartIndex(charts);
+            var excluded = settings.HtmlExcludedTables ?? new();
+            var groupsBySide = Sides.ToDictionary(s => s, s => Plugins.PluginHost.FolderGroups(c, s).Where(g => g.DifficultyTable).ToList());
+            var blocks = new List<string>();
+            foreach (var t in Plugins.PluginHost.DifficultyTables.Where(t => t.Key != null && !excluded.Contains(t.Key)))
+            {
+                (int rows, string at) current;
+                try { current = t.Current(c); } catch (Exception) { continue; }
+                if (current.rows == 0 || current.at == null) { continue; }
+                var values = new List<string>();
+                var levels = new SortedSet<int>();
+                for (int i = 0; i < charts.Count; i++)
+                {
+                    var cells = t.Columns.Select(col => Cell(col, charts[i])).ToList();
+                    if (cells.All(x => x == null)) { continue; }
+                    values.Add(Row(new object[] { i }.Concat(cells).ToArray()));
+                    levels.Add(charts[i].Level);
+                }
+                var head = new
+                {
+                    key = t.Key, name = t.Title, target = t.PlaySide, url = t.Url, desc = t.Description,
+                    imported = DateTime.Parse(current.at, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime().ToString("yyyy-MM-dd"),
+                    levels,
+                    cols = t.Columns.Select(col => new { h = col.Header, r = col.Align == HorizontalAlignment.Right }).ToList(),
+                };
+                var sb = new StringBuilder("{\"table\": ").Append(Line(head)).Append(",\n\"groups\": [\n");
+                var groups = Sides.SelectMany(s => groupsBySide[s].Where(g => g.Key != null && g.Key.StartsWith(t.Key + ".", StringComparison.Ordinal)).Select(g => (s, g))).ToList();
+                var folderCharts = db.GetFolderCharts(groups.SelectMany(x => x.g.Folders).ToList());
+                for (int k = 0; k < groups.Count; k++)
+                {
+                    var (side, g) = groups[k];
+                    sb.Append("{\"id\": ").Append(g.GroupId).Append(", \"side\": ").Append(Line(side)).Append(", \"name\": ").Append(Line(g.Name)).Append(", \"folders\": [\n");
+                    for (int j = 0; j < g.Folders.Count; j++)
+                    {
+                        var f = g.Folders[j];
+                        var gaps = Gaps(folderCharts[f.FolderId].Select(x => index.TryGetValue(x, out var n) ? n : -1).Where(n => n >= 0).OrderBy(n => n));
+                        sb.Append(Line(new object[] { f.FolderId, f.Name, gaps })).Append(j + 1 < g.Folders.Count ? ",\n" : "\n");
+                    }
+                    sb.Append("]}").Append(k + 1 < groups.Count ? ",\n" : "\n");
+                }
+                sb.Append("],\n");
+                AppendRows(sb, "values", values, last: true);
+                blocks.Add(sb.Append('}').ToString());
+            }
+            return "window.RSM_TABLES = [\n" + string.Join(",\n", blocks) + (blocks.Count > 0 ? "\n" : "") + "];\n";
+        }
+
+        /// <summary>A table's cell: null when empty, the text, or [text, number] when the column sorts by another number</summary>
+        static object Cell(Plugins.ScoreColumn col, ChartRow r)
+        {
+            string text;
+            try { text = col.Text?.Invoke(r); } catch (Exception) { return null; }
+            if (string.IsNullOrEmpty(text)) { return null; }
+            object key;
+            try { key = col.SortKey?.Invoke(r); } catch (Exception) { key = null; }
+            if (key is IConvertible conv && key is not string)
+            {
+                double d = conv.ToDouble(System.Globalization.CultureInfo.InvariantCulture);
+                bool same = double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t) && t == d;
+                return same ? text : new object[] { text, Math.Round(d, 4) };
+            }
+            return text;
         }
 
         /// <summary>A folder by a clear mark / DJ LEVEL: the page picks the charts itself</summary>
