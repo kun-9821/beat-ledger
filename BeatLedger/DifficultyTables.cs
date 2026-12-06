@@ -18,16 +18,11 @@ namespace BeatLedger
             Sp12Table.Initialize(host);
             CpiTable.Initialize(host);
             host.AddButton("難易度表...", "ほかのサイトの難易度表（SP の ☆12参考表・CPI など）を取り込み、分類ツリーにフォルダとして出します",
-                async owner =>
+                owner =>
                 {
-                    var tables = PluginHost.DifficultyTables.ToList();
-                    var current = await host.WithDatabaseAsync(c => tables.Select(t =>
-                    {
-                        try { return t.Current(c); }
-                        catch (Exception) { return (0, (string)null); }
-                    }).ToList());
-                    var chosen = Choose(owner, tables, current);
-                    if (chosen != null) { await chosen.Import(owner); }
+                    using var dialog = new TablesDialog(host, PluginHost.DifficultyTables.ToList());
+                    dialog.ShowDialog(owner);
+                    return Task.CompletedTask;
                 });
         }
 
@@ -37,33 +32,136 @@ namespace BeatLedger
                 ? $"{rows} 譜面（{DateTime.Parse(importedAt, null, DateTimeStyles.RoundtripKind).ToLocalTime():yyyy-MM-dd HH:mm}）"
                 : "まだ取り込んでいません";
 
-        static DifficultyTable Choose(IWin32Window owner, List<DifficultyTable> tables, List<(int rows, string importedAt)> current)
+        /// <summary>
+        /// The 難易度表... window: one row per table (難易度表, 対象, URL, 内容, 状態, 最終取込) and 取り込む... (also the double click),
+        /// 削除, サイトを開く for the selected row. Stays open: the rows are read again after an import or a deletion
+        /// </summary>
+        sealed class TablesDialog : Form
         {
-            using var form = NewDialog("難易度表の取り込み");
-            var panel = (FlowLayoutPanel)form.Controls[0];
-            panel.Controls.Add(new Label { AutoSize = true, Text = "取り込む表を選んでください。取り込むとその表の前回の内容は全部置き換わります。", Margin = new Padding(3, 3, 3, 8) });
-            DifficultyTable chosen = null;
-            for (int i = 0; i < tables.Count; i++)
+            readonly IClientHost host;
+            readonly List<DifficultyTable> tables;
+            readonly ListView list = new()
             {
-                var t = tables[i];
-                var b = new Button { Text = t.Title, AutoSize = true, MinimumSize = new Size(200, 0) };
-                b.Click += (_, _) => { chosen = t; form.DialogResult = DialogResult.OK; };
-                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 4) };
-                row.Controls.Add(b);
-                row.Controls.Add(new Label { AutoSize = true, Text = $"{t.Description}\r\n今の取り込み: {State(current[i].rows, current[i].importedAt)}", Margin = new Padding(6, 2, 3, 3) });
-                panel.Controls.Add(row);
+                Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, GridLines = true,
+            };
+            readonly Button import = new() { Text = "取り込む...", AutoSize = true };
+            readonly Button delete = new() { Text = "削除", AutoSize = true };
+            readonly Button open = new() { Text = "サイトを開く", AutoSize = true };
+
+            public TablesDialog(IClientHost host, List<DifficultyTable> tables)
+            {
+                this.host = host;
+                this.tables = tables;
+                Text = "難易度表の取り込み";
+                StartPosition = FormStartPosition.CenterParent;
+                ShowInTaskbar = false;
+                MinimizeBox = false;
+                
+                foreach (var (header, width) in new[] { ("難易度表", 240), ("対象", 60), ("URL", 280), ("内容", 260), ("状態", 75), ("最終取込", 120) })
+                {
+                    list.Columns.Add(header, LogicalToDeviceUnits(width));
+                }
+                var top = new Label
+                {
+                    Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4, 6, 4, 6),
+                    Text = "表を選んで「取り込む...」（ダブルクリックでも）。取り込むとその表の前回の内容は全部置き換わります。サイトを読むのはそのときの1回だけです。",
+                };
+                var close = new Button { Text = "閉じる", AutoSize = true, DialogResult = DialogResult.Cancel };
+                CancelButton = close;
+                var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(2, 4, 2, 2) };
+                buttons.Controls.AddRange(new Control[] { import, delete, open, close });
+                /* Acknowledgement: the ratings are the sites' work */
+                var thanks = new Label
+                {
+                    Dock = DockStyle.Bottom, Height = LogicalToDeviceUnits(44), ForeColor = SystemColors.GrayText, Padding = new Padding(4, 4, 4, 4),
+                    Text = "表を作り、評価を続けている各サイトの作者と協力者の皆さんに感謝します。評価はそれぞれのサイトのもので、" +
+                        "Beat Ledger は取り込んでフォルダと列にするだけです（HTML 書き出しには入れません）。",
+                };
+                Controls.Add(list);
+                Controls.Add(top);
+                Controls.Add(buttons);
+                Controls.Add(thanks);
+
+                list.SelectedIndexChanged += (_, _) => EnableButtons();
+                list.DoubleClick += async (_, _) => await ImportSelected();
+                list.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await ImportSelected(); } };
+                import.Click += async (_, _) => await ImportSelected();
+                delete.Click += async (_, _) => await DeleteSelected();
+                open.Click += (_, _) => OpenSite();
+                ClientSize = LogicalToDeviceUnits(new Size(1080, 300));
+                Shown += async (_, _) => await Fill(0);
+                EnableButtons();
             }
-            /* Acknowledgement: the ratings are the sites' work */
-            panel.Controls.Add(new Label
+
+            DifficultyTable Selected => list.SelectedIndices.Count > 0 ? tables[list.SelectedIndices[0]] : null;
+
+            void EnableButtons()
             {
-                AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 8, 3, 3),
-                Text = "表を作り、評価を続けている各サイトの作者と協力者の皆さんに感謝します。評価はそれぞれのサイトのもので、" +
-                    "Beat Ledger は取り込んでフォルダと列にするだけです（HTML 書き出しには入れません）。",
-            });
-            var cancel = new Button { Text = "閉じる", DialogResult = DialogResult.Cancel, AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
-            panel.Controls.Add(cancel);
-            form.CancelButton = cancel;
-            return form.ShowDialog(owner) == DialogResult.OK ? chosen : null;
+                var t = Selected;
+                import.Enabled = t != null;
+                delete.Enabled = t?.Delete != null && list.SelectedItems[0].SubItems[4].Text != NotImported;
+                open.Enabled = !string.IsNullOrEmpty(t?.Url);
+            }
+
+            const string NotImported = "未取込";
+
+            /// <summary>Reads every table's state and fills the rows, selecting the row given</summary>
+            async Task Fill(int select)
+            {
+                var current = await host.WithDatabaseAsync(c => tables.Select(t =>
+                {
+                    try { return t.Current(c); }
+                    catch (Exception) { return (0, (string)null); }
+                }).ToList());
+                list.BeginUpdate();
+                list.Items.Clear();
+                for (int i = 0; i < tables.Count; i++)
+                {
+                    var t = tables[i];
+                    var (rows, at) = current[i];
+                    bool imported = rows > 0 && at != null;
+                    list.Items.Add(new ListViewItem(new[]
+                    {
+                        t.Title, t.PlaySide ?? "", t.Url ?? "", t.Description ?? "",
+                        imported ? $"{rows} 譜面" : NotImported,
+                        imported ? DateTime.Parse(at, null, DateTimeStyles.RoundtripKind).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "",
+                    }));
+                }
+                list.EndUpdate();
+                if (select >= 0 && select < list.Items.Count) { list.Items[select].Selected = true; list.Items[select].Focused = true; }
+                EnableButtons();
+            }
+
+            async Task ImportSelected()
+            {
+                var t = Selected;
+                if (t == null) { return; }
+                int index = tables.IndexOf(t);
+                await t.Import(this);
+                await Fill(index);
+            }
+
+            async Task DeleteSelected()
+            {
+                var t = Selected;
+                if (t?.Delete == null) { return; }
+                if (MessageBox.Show(this, $"「{t.Title}」の取り込んだ内容を削除します。分類ツリーのフォルダと Lv の右の列も消えます（取り込み直せば戻ります）。",
+                    "難易度表の削除", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) { return; }
+                int index = tables.IndexOf(t);
+                await host.WithDatabaseAsync(c => { t.Delete(c); return true; });
+                host.Log($"{t.Title} の取り込んだ内容を削除");
+                host.ReloadViews();
+                host.SetStatus($"{t.Title}を削除しました");
+                await Fill(index);
+            }
+
+            void OpenSite()
+            {
+                var url = Selected?.Url;
+                if (string.IsNullOrEmpty(url)) { return; }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (Exception e) { MessageBox.Show(this, $"開けませんでした: {e.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }
         }
 
         static Form NewDialog(string title)

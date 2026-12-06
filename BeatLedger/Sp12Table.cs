@@ -45,9 +45,10 @@ namespace BeatLedger
             });
             host.AddDifficultyTable(new DifficultyTable
             {
-                Title = "SP ☆12参考表",
-                Description = "iidx-sp12.github.io: ノマゲ・ハードの地力／個人差 F〜S+（SP のツリー）",
+                Title = "☆12参考表", PlaySide = "SP☆12", Url = PageUrl,
+                Description = "ノマゲ・ハードの地力／個人差 F〜S+",
                 Current = c => DifficultyTables.Current(c, Table),
+                Delete = c => DifficultyTables.Exec(c, $"DELETE FROM {Table}"),
                 Import = owner => ShowImport(host, owner),
             });
         }

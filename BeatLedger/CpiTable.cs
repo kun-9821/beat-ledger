@@ -54,9 +54,10 @@ namespace BeatLedger
             }
             host.AddDifficultyTable(new DifficultyTable
             {
-                Title = "SP CPI",
-                Description = "cpi.makecir.com: SP☆12 の EASY〜FC の適正CPI（SP のツリー、50 刻み）",
+                Title = "CPI", PlaySide = "SP☆12", Url = PageUrl,
+                Description = "EASY〜FC の適正CPI（フォルダは 50 刻み）",
                 Current = c => DifficultyTables.Current(c, Table),
+                Delete = c => DifficultyTables.Exec(c, $"DELETE FROM {Table}"),
                 Import = owner => ShowImport(host, owner),
             });
         }

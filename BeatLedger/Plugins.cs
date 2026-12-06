@@ -57,14 +57,20 @@ namespace BeatLedger.Plugins
     /// </summary>
     public sealed class DifficultyTable
     {
-        /// <summary>Button text, e.g. "SP ☆12参考表"</summary>
+        /// <summary>The 難易度表 column, e.g. "☆12参考表" (how it is read too, when not from the site: "ereter / DP難易度表（手動貼り付け）")</summary>
         public string Title { get; init; }
-        /// <summary>One line: the site and what the table gives</summary>
+        /// <summary>The 対象 column: the play style and levels it rates, e.g. "SP☆12"</summary>
+        public string PlaySide { get; init; }
+        /// <summary>The URL column: the page the table is on (サイトを開く opens it)</summary>
+        public string Url { get; init; }
+        /// <summary>The 内容 column: what the table gives, one line</summary>
         public string Description { get; init; }
         /// <summary>Charts imported and the time (UTC, ISO 8601) of the import; (0, null) when not imported</summary>
         public Func<SqliteConnection, (int rows, string importedAt)> Current { get; init; }
         /// <summary>Asks for the data (site, file, paste), imports it and reloads the views</summary>
         public Func<IWin32Window, Task> Import { get; init; }
+        /// <summary>Deletes what was imported (the client asks first and reloads the views after); null: no 削除</summary>
+        public Action<SqliteConnection> Delete { get; init; }
     }
 
     /// <summary>A column a plugin adds at the right end of the play history (プレー履歴 tab, a chart's history; also in its Excel sheet)</summary>
