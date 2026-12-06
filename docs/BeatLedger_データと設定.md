@@ -6,7 +6,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 起動 | 引数なし → 画面。`--export-html` など → 画面を出さずに HTML を書き出す（HTML の仕様書の「実行のしかた」）。`--export-csv` → 画面を出さずに公式風CSV を書き出す（下） |
+| 起動 | 引数なし → 画面。`--export-html` など → 画面を出さずに HTML を書き出す（HTML の仕様書の「実行のしかた」）。`--export-csv` → 画面を出さずに公式風CSV を書き出す（下）。プラグインが足したコマンド（3章）もある（`--help` に出る） |
 | データの保存先 | `%LOCALAPPDATA%\BeatLedger`。exe の隣に `client.json` か `beat-ledger.db` があればそちら（持ち運び用）。起動時にステータスバーに表示 |
 | `client.json` | 接続先と画面の設定（2章） |
 | `beat-ledger.db` | SQLite。曲・譜面・自己ベスト・クリアレート・ライバル・プレー履歴・AC のスコア・フォルダ（スキーマは `ScoreDatabase.cs` の先頭） |
@@ -15,6 +15,7 @@
 | `music-alias.user.tsv` | 自分で足した別名（データの保存先） |
 | `inf-csv-names.tsv` | 公式サイトの INFINITAS のスコア CSV が、ゲームと違う書き方をしている曲のタイトル・アーティスト（同梱、exe の隣。[GUI 仕様の 8章](BeatLedger_GUI仕様.md)） |
 | `export-pb.log` | コマンドラインの書き出し（HTML・CSV）のログ |
+| `logs\BeatLedger_yyyyMM.log` | 画面のときも含めたログ（月ごとのファイル、クライアントは消さない）。1行 = `日時 [出どころ] 内容`。ほかのサイトへのアクセス（難易度表の取り込み: URL・文字数・時間・失敗）、プラグインの読み込みの失敗・処理の失敗（出どころ `plugins`）、プラグインが書いたもの（出どころはプラグインの名前） |
 
 ### 公式風CSVの書き出し（コマンドライン）
 
@@ -64,5 +65,23 @@ exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・�
 
 - `BeatLedger.Plugins.IClientPlugin`（引数なしのコンストラクタを持つ public クラス）を実装し、クライアントの exe のアセンブリ（net9.0-windows）を参照してビルドする。Microsoft.Data.Sqlite などはクライアントのものを使う
 - `IClientHost`（`ApiVersion` = 2）でできること: Reflux API Server の API の GET、クライアントの SQLite（同期・書き出しと順番に使う）、同期のたびの通知（Reflux API Server の `status.pluginRevisions` を見て取得する。データを変えたら true を返すと表示を更新する）、表示の更新の前の通知、曲スコア一覧の右端の列（DOUBLE BATTLE の一覧に出すかどうかも）と一覧の下の文、マスターの表、接続欄のボタン、ステータスバーの文。`ApiVersion` 2 から、分類ツリーのフォルダのグループ（ツリーを作るたびに DB から作る。SP・DP のどちらかだけにも出せる。フォルダの条件は本体のフォルダと同じく `v_chart` の列に対する SQL の式）と、ボタンなどでデータを変えたあとの表示の更新、接続欄の「難易度表...」の一覧に並べる表（`DifficultyTable`: 名前・説明・今の取り込み・取り込みの処理。本体の ☆12参考表・CPI の後ろに並ぶ）。本体の `SongMatcher`（難易度表の曲名の照合）と `DifficultyTables`（取り込みの報告など）も使える
+- `ApiVersion` 2 では、使う予定がまだ無いものも含めて、次の差し込み口も用意してある
+
+| 種類 | `IClientHost` | 呼ばれるとき・できること |
+|---|---|---|
+| 起動・終了 | `OnDatabaseOpened` | DB を開いた直後（画面・コマンドラインとも、ほかより先）。プラグインの表を作る・作り直す |
+| | `OnClosing` | 画面を閉じるとき・コマンドラインの終わり（DB はまだ開いている） |
+| | `OnConnectionChanged` | 「Reflux接続」（true）・「切断」（false） |
+| | `CurrentInfinitasId` | Reflux API Server が今読んでいるプレイヤー |
+| 同期 | `SyncContext.NewPlays` | その同期で取ったプレー（`OnSync` の引数） |
+| 画面 | `AddTab` | Reflux設定の前にタブを足す（画面を作るときに1回だけ作る） |
+| | `AddChartMenuItem` | 曲スコア一覧・ライバル比較の右クリックメニューの項目（選んだ譜面、使えるかどうかも決められる） |
+| | `AddPlayMenuItem` | プレー履歴・譜面ごとの履歴・自己ベスト更新の右クリックメニューの項目（選んだプレー） |
+| | `AddPlayColumn` | プレー履歴（譜面ごとの履歴・Excel も）の右端の列 |
+| | `ShowChartPlays` | 譜面ごとのプレー履歴を開く |
+| 書き出し | `OnHtmlExport` | HTML 書き出しのファイルを書いたあと（フォルダ・プレイヤー・DB の接続・ログ。書き出しが DB を使っている間なので `WithDatabaseAsync` は使わない） |
+| コマンドライン | `AddCommand` | `BeatLedger.exe <名前> [引数]`（本体のコマンドの名前は使えない。DB は開いていて、Reflux API Server にはつながない。終了コードはプラグインが返す） |
+| ログ | `Log` | `logs\BeatLedger_yyyyMM.log` にプラグインの名前付きで書く（ほかのサイトから何を取ったか、失敗など） |
+
 - プラグインの設定は、データフォルダの `plugins\` に各プラグインが自分で持つ（`client.json` には入れない）
 - HTML 書き出しにはプラグインの列・表・フォルダは入らない。フォルダは曲スコア一覧・統計・ライバル比較・AC比較のツリーで、本体のグループの後ろに出る

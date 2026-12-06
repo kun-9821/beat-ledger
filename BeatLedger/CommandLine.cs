@@ -39,6 +39,22 @@ namespace BeatLedger
         public static int Run(string[] args)
         {
             AttachConsole(-1);
+            var command = Plugins.PluginHost.Commands.FirstOrDefault(c => string.Equals(c.Name, args[0], StringComparison.OrdinalIgnoreCase)
+                && !OwnNames.Contains(args[0].ToLowerInvariant()));
+            if (command != null)
+            {
+                try
+                {
+                    using var db = OpenDatabase();
+                    using var session = Plugins.PluginHost.Session();
+                    return command.Run(args.Skip(1).ToArray()).GetAwaiter().GetResult();
+                }
+                catch (Exception e)
+                {
+                    Log($"失敗しました: {e}");
+                    return 1;
+                }
+            }
             string dir = null, player = null;
             bool export = false, csv = false, noSync = false, refresh = false, noRivals = false;
             for (int i = 0; i < args.Length; i++)
@@ -51,7 +67,7 @@ namespace BeatLedger
                     case "--no-sync": noSync = true; break;
                     case "--refresh-images": refresh = true; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
-                    case "--help" or "-h" or "/?": Console.WriteLine(Usage); return 0;
+                    case "--help" or "-h" or "/?": Console.WriteLine(Usage + Plugins.PluginHost.CommandUsage()); return 0;
                     default:
                         if (args[i].StartsWith("-") || dir != null)
                         {
@@ -92,7 +108,8 @@ namespace BeatLedger
             ScreenshotStore.Settings = settings;
             if (AppPaths.TakenOverFrom != null) { Log($"旧 Score Manager のデータを {AppPaths.TakenOverFrom} から {AppPaths.DataDirectory} に引き継ぎました"); }
             if (AppPaths.TakeOverError != null) { Log($"旧 Score Manager のデータを引き継げませんでした: {AppPaths.TakeOverError}"); }
-            using var db = new ScoreDatabase(AppPaths.DatabasePath);
+            using var db = OpenDatabase();
+            using var session = Plugins.PluginHost.Session();
             using var api = noSync ? null : new ApiClient(settings.Host, settings.Port, settings.ApiKey);
             string corePlayer = null;
             if (api != null)
@@ -128,7 +145,8 @@ namespace BeatLedger
         {
             var settings = ClientSettings.Load();
             dir = Path.GetFullPath(dir ?? settings.CsvExportDir ?? InfCsvExport.DefaultDir);
-            using var db = new ScoreDatabase(AppPaths.DatabasePath);
+            using var db = OpenDatabase();
+            using var session = Plugins.PluginHost.Session();
             using var api = noSync ? null : new ApiClient(settings.Host, settings.Port, settings.ApiKey);
             string corePlayer = null;
             if (api != null)
@@ -192,12 +210,11 @@ namespace BeatLedger
                 db.SaveFavorites(await api.GetFavoritesAsync());
                 db.SetSynced("favorites", DateTime.UtcNow);
             }
-            var added = db.SavePlays(await api.GetPlaysAsync(db.LastPlayTime()));
+            var plays = await api.GetPlaysAsync(db.LastPlayTime());
+            var added = db.SavePlays(plays);
             db.SetSynced("plays", DateTime.UtcNow);
-            Plugins.PluginHost.Database = db;
             Plugins.PluginHost.Client = () => api;
-            Plugins.PluginHost.Status = Log;
-            await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = true, PlaysAdded = added > 0 });
+            await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = true, PlaysAdded = added > 0, NewPlays = plays });
             Plugins.PluginHost.Client = () => null;
             got.Add($"新しいプレー {added}");
             try
@@ -218,6 +235,19 @@ namespace BeatLedger
             $"{Names.FormatInfinitasId(id)} の HTML を書き出しました（譜面 {r.Charts}・自己ベスト更新 {r.Updates} 件）: {r.IndexPath}\n" +
             $"  画像 {r.Images} 枚（新しく書いた {r.ImagesWritten}・消した {r.ImagesDeleted}" +
             (r.ImagesMissing > 0 ? $"・取得できなかった {r.ImagesMissing}" : "") + "）";
+
+        /// <summary>The client's own commands: never given to a plugin</summary>
+        static readonly HashSet<string> OwnNames = new() { "--export-html", "--export-pb", "--export-csv", "--help", "-h", "/?" };
+
+        /// <summary>The database for a command line run, given to the plugins (their OnDatabaseOpened runs)</summary>
+        static ScoreDatabase OpenDatabase()
+        {
+            var db = new ScoreDatabase(AppPaths.DatabasePath);
+            Plugins.PluginHost.Database = db;
+            Plugins.PluginHost.Status = Log;
+            Plugins.PluginHost.DatabaseOpened(db.Connection);
+            return db;
+        }
 
         static void Log(string message)
         {

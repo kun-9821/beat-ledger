@@ -146,6 +146,7 @@ namespace BeatLedger
             WriteIfChanged(manifestPath, JsonSerializer.Serialize(manifest) + "\n");
             foreach (var old in OldFiles.Select(f => Path.Combine(outDir, f)).Where(File.Exists)) { File.Delete(old); }
             DeleteOldAcFiles(Path.Combine(outDir, "data"), acNames);
+            await Plugins.PluginHost.HtmlExported(new Plugins.HtmlExportContext { Directory = outDir, InfinitasId = playerId, Connection = db.Connection, Log = log });
 
             return new Result(updates.Count, charts.Count, images.Count, written, deleted, missing, Path.Combine(outDir, "index.html"));
         }

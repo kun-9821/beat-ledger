@@ -62,6 +62,49 @@ namespace BeatLedger.Plugins
         public Func<IWin32Window, Task> Import { get; init; }
     }
 
+    /// <summary>A column a plugin adds at the right end of the play history (プレー履歴 tab, a chart's history; also in its Excel sheet)</summary>
+    public sealed class PlayColumn
+    {
+        public string Header { get; init; }
+        public int Width { get; init; } = 60;
+        public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Left;
+        public Func<PlayRow, string> Text { get; init; }
+        /// <summary>Sort key, the text when null</summary>
+        public Func<PlayRow, IComparable> SortKey { get; init; }
+    }
+
+    /// <summary>An item a plugin adds at the end of a list's right-click menu, for the selected row (the first one when several are)</summary>
+    public sealed class RowMenuItem<T> where T : class
+    {
+        public string Text { get; init; }
+        public Action<T, IWin32Window> OnClick { get; init; }
+        /// <summary>Whether the item can be used for the row; null: whenever a row is selected</summary>
+        public Func<T, bool> Enabled { get; init; }
+    }
+
+    /// <summary>An HTML export that was written (window and command line)</summary>
+    public sealed class HtmlExportContext
+    {
+        /// <summary>The site's folder (index.html, assets, data, images): a plugin may add its own files, in a folder of its own</summary>
+        public string Directory { get; init; }
+        public string InfinitasId { get; init; }
+        /// <summary>The client's database: the export holds it, so read it here (WithDatabaseAsync would wait for the export to end)</summary>
+        public SqliteConnection Connection { get; init; }
+        /// <summary>The export's progress / log (status bar, or the console and export-pb.log)</summary>
+        public Action<string> Log { get; init; }
+    }
+
+    /// <summary>A command of the command line: BeatLedger.exe &lt;Name&gt; [arguments]</summary>
+    public sealed class PluginCommand
+    {
+        /// <summary>The first argument, e.g. "--my-export" (compared ignoring case; the client's own names are never passed to a plugin)</summary>
+        public string Name { get; init; }
+        /// <summary>Lines added to the --help text</summary>
+        public string Usage { get; init; }
+        /// <summary>Runs with the arguments after the name; returns the exit code. The database is open (WithDatabaseAsync), no core is connected</summary>
+        public Func<string[], Task<int>> Run { get; init; }
+    }
+
     /// <summary>One sync with the core (after the client's own data was fetched)</summary>
     public sealed class SyncContext
     {
@@ -70,6 +113,8 @@ namespace BeatLedger.Plugins
         public bool NewInstance { get; init; }
         /// <summary>New plays were fetched in this sync</summary>
         public bool PlaysAdded { get; init; }
+        /// <summary>The plays fetched in this sync (newer than the newest stored; empty when none were fetched)</summary>
+        public IReadOnlyList<PlayDto> NewPlays { get; init; } = Array.Empty<PlayDto>();
         /// <summary>The core's status.pluginRevisions[name], 0 when the core has none</summary>
         public int Revision(string name) => Status?.PluginRevisions != null && Status.PluginRevisions.TryGetValue(name, out var r) ? r : 0;
     }
@@ -112,6 +157,35 @@ namespace BeatLedger.Plugins
         void ReloadViews();
         /// <summary>A table listed by the 難易度表... button (its folders: AddFolderGroups)</summary>
         void AddDifficultyTable(DifficultyTable table);
+
+        /* Life cycle */
+        /// <summary>Once the database is open (window, command line), before anything else uses it: create or upgrade the plugin's tables</summary>
+        void OnDatabaseOpened(Action<SqliteConnection> handler);
+        /// <summary>When the window closes or a command line run ends (the database is still open)</summary>
+        void OnClosing(Action handler);
+        /// <summary>The Reflux接続 / 切断 button (true: connecting to the core starts; false: disconnected)</summary>
+        void OnConnectionChanged(Action<bool> handler);
+        /// <summary>INFINITAS ID of the player the core reads now (null when not known yet)</summary>
+        string CurrentInfinitasId { get; }
+
+        /* Window */
+        /// <summary>A main tab before Reflux設定, made once when the window is built (fill it in OnReload or from its own events)</summary>
+        void AddTab(string title, Func<Control> create);
+        /// <summary>An item of the right-click menu of the score lists (曲スコア一覧, ライバル比較)</summary>
+        void AddChartMenuItem(RowMenuItem<ChartRow> item);
+        /// <summary>An item of the right-click menu of the play lists (プレー履歴, a chart's history, 自己ベスト更新)</summary>
+        void AddPlayMenuItem(RowMenuItem<PlayRow> item);
+        void AddPlayColumn(PlayColumn column);
+        /// <summary>Opens the history of a chart (as the double click of a score list); on the UI thread</summary>
+        void ShowChartPlays(IWin32Window owner, string songId, string difficulty);
+
+        /* Export and command line */
+        /// <summary>After every HTML export, when its files are written</summary>
+        void OnHtmlExport(Func<HtmlExportContext, Task> handler);
+        void AddCommand(PluginCommand command);
+
+        /// <summary>A line of the client's log (logs\BeatLedger_yyyyMM.log in the data folder) with the plugin's name: what it fetched from where, its errors</summary>
+        void Log(string message);
     }
 
     /// <summary>Loads the plugins and passes the client's events to them</summary>
@@ -130,6 +204,15 @@ namespace BeatLedger.Plugins
         internal static readonly List<(string text, string toolTip, Func<IWin32Window, Task> onClick)> Buttons = new();
         internal static readonly List<string> Messages = new();
         internal static readonly List<DifficultyTable> DifficultyTables = new();
+        static readonly List<Action<SqliteConnection>> openedHandlers = new();
+        static readonly List<Action> closingHandlers = new();
+        static readonly List<Action<bool>> connectionHandlers = new();
+        static readonly List<Func<HtmlExportContext, Task>> exportHandlers = new();
+        internal static readonly List<(string title, Func<Control> create)> Tabs = new();
+        internal static readonly List<RowMenuItem<ChartRow>> ChartMenuItems = new();
+        internal static readonly List<RowMenuItem<PlayRow>> PlayMenuItems = new();
+        internal static readonly List<PlayColumn> PlayColumns = new();
+        internal static readonly List<PluginCommand> Commands = new();
 
         /* Set by the window or the command line */
         internal static Func<ApiClient> Client = () => null;
@@ -143,9 +226,8 @@ namespace BeatLedger.Plugins
         /// <summary>Loads plugins\*.dll next to the exe; a plugin that fails is skipped (its message is in Messages)</summary>
         internal static void Load()
         {
-            var host = new Host();
             /* The client's own difficulty tables use the same host: their folders and button come before the plugins' */
-            BeatLedger.DifficultyTables.Initialize(host);
+            BeatLedger.DifficultyTables.Initialize(new Host("BeatLedger"));
             var dir = Path.Combine(AppContext.BaseDirectory, "plugins");
             if (!Directory.Exists(dir)) { return; }
             foreach (var file in Directory.GetFiles(dir, "*.dll").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
@@ -156,7 +238,7 @@ namespace BeatLedger.Plugins
                     foreach (var t in asm.GetTypes().Where(t => typeof(IClientPlugin).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null))
                     {
                         var p = (IClientPlugin)Activator.CreateInstance(t);
-                        p.Initialize(host);
+                        p.Initialize(new Host(p.Name ?? t.Name));
                         loaded.Add(p);
                     }
                 }
@@ -164,6 +246,7 @@ namespace BeatLedger.Plugins
                 {
                     var detail = e is ReflectionTypeLoadException r ? string.Join("; ", r.LoaderExceptions.Select(x => x?.Message).Distinct()) : e.Message;
                     Messages.Add($"プラグイン {Path.GetFileName(file)} を読み込めませんでした: {detail}");
+                    AppLog.Write("plugins", $"{Path.GetFileName(file)} を読み込めませんでした: {e}");
                 }
             }
         }
@@ -176,7 +259,7 @@ namespace BeatLedger.Plugins
             {
                 try { changed |= await h(context); }
                 catch (HttpRequestException) { /* Core without the plugin's endpoint */ }
-                catch (Exception e) { Status($"プラグインの同期に失敗: {e.Message}"); }
+                catch (Exception e) { Fail("同期", e); }
             }
             return changed;
         }
@@ -186,7 +269,7 @@ namespace BeatLedger.Plugins
             foreach (var h in reloadHandlers.ToList())
             {
                 try { h(db.Connection); }
-                catch (Exception e) { Status($"プラグインの表示の更新に失敗: {e.Message}"); }
+                catch (Exception e) { Fail("表示の更新", e); }
             }
         }
 
@@ -202,7 +285,7 @@ namespace BeatLedger.Plugins
             {
                 MasterDto table;
                 try { table = m(db.Connection); }
-                catch (Exception e) { Status($"プラグインの表を作れませんでした: {e.Message}"); continue; }
+                catch (Exception e) { Fail("マスターの表", e); continue; }
                 if (table != null) { yield return table; }
             }
         }
@@ -218,7 +301,7 @@ namespace BeatLedger.Plugins
             {
                 List<PluginFolderGroup> groups;
                 try { groups = source(c)?.ToList() ?? new(); }
-                catch (Exception e) { Status($"プラグインのフォルダを作れませんでした: {e.Message}"); continue; }
+                catch (Exception e) { Fail("フォルダ", e); continue; }
                 foreach (var g in groups.Where(g => g?.Key != null && (g.PlaySide == null || g.PlaySide == playSide)))
                 {
                     var info = new FolderGroupInfo { GroupId = 1_000_000 + (int)(Hash(g.Key) % 1_000_000), Name = g.Name ?? g.Key };
@@ -233,6 +316,73 @@ namespace BeatLedger.Plugins
             return list;
         }
 
+        /// <summary>A plugin's handler failed: the status bar and the log</summary>
+        internal static void Fail(string what, Exception e)
+        {
+            Status($"プラグインの処理（{what}）に失敗: {e.Message}");
+            AppLog.Write("plugins", $"{what}: {e}");
+        }
+
+        static void Each<T>(List<T> handlers, string what, Action<T> run)
+        {
+            foreach (var h in handlers.ToList())
+            {
+                try { run(h); }
+                catch (Exception e) { Fail(what, e); }
+            }
+        }
+
+        internal static void DatabaseOpened(SqliteConnection c) => Each(openedHandlers, "データベースの準備", h => h(c));
+        internal static void Closing() => Each(closingHandlers, "終了", h => h());
+        internal static void ConnectionChanged(bool connected) => Each(connectionHandlers, "接続", h => h(connected));
+
+        /// <summary>For a command line run: the plugins' OnClosing when disposed (declare it after the database so it runs first)</summary>
+        internal static IDisposable Session() => new SessionEnd();
+        sealed class SessionEnd : IDisposable { public void Dispose() => Closing(); }
+
+        internal static async Task HtmlExported(HtmlExportContext context)
+        {
+            foreach (var h in exportHandlers.ToList())
+            {
+                try { await h(context); }
+                catch (Exception e) { Fail("HTML 書き出し", e); context.Log?.Invoke($"プラグインの処理に失敗: {e.Message}"); }
+            }
+        }
+
+        /// <summary>Adds the plugins' items to a list's right-click menu (enabled for the selected row when the menu opens)</summary>
+        internal static void AddRowMenu<T>(ContextMenuStrip menu, List<RowMenuItem<T>> items, Func<T> selected, Func<IWin32Window> owner) where T : class
+        {
+            if (menu == null || items.Count == 0) { return; }
+            menu.Items.Add(new ToolStripSeparator());
+            var made = new List<(RowMenuItem<T> item, ToolStripMenuItem mi)>();
+            foreach (var item in items)
+            {
+                var mi = new ToolStripMenuItem(item.Text);
+                mi.Click += (_, _) =>
+                {
+                    if (selected() is not T row) { return; }
+                    try { item.OnClick(row, owner()); }
+                    catch (Exception e) { Fail(item.Text, e); }
+                };
+                menu.Items.Add(mi);
+                made.Add((item, mi));
+            }
+            menu.Opening += (_, _) =>
+            {
+                var row = selected();
+                foreach (var (item, mi) in made)
+                {
+                    bool enabled;
+                    try { enabled = row != null && (item.Enabled == null || item.Enabled(row)); }
+                    catch (Exception) { enabled = false; }
+                    mi.Enabled = enabled;
+                }
+            };
+        }
+
+        /// <summary>The plugins' commands for the --help text</summary>
+        internal static string CommandUsage() => string.Concat(Commands.Where(c => !string.IsNullOrEmpty(c.Usage)).Select(c => "\n" + c.Usage.TrimEnd() + "\n"));
+
         /// <summary>FNV-1a: the same every run (string.GetHashCode is not)</summary>
         static uint Hash(string s)
         {
@@ -243,6 +393,9 @@ namespace BeatLedger.Plugins
 
         sealed class Host : IClientHost
         {
+            readonly string name;
+            public Host(string name) => this.name = name;
+
             public int ApiVersion => PluginHost.ApiVersion;
             public string DataDirectory => AppPaths.DataDirectory;
             public JsonSerializerOptions JsonOptions => ApiClient.JsonOptions;
@@ -268,6 +421,25 @@ namespace BeatLedger.Plugins
             public void AddFolderGroups(Func<SqliteConnection, IEnumerable<PluginFolderGroup>> groups) => folderGroups.Add(groups);
             public void ReloadViews() => PluginHost.ReloadViews();
             public void AddDifficultyTable(DifficultyTable table) => DifficultyTables.Add(table);
+            public void OnDatabaseOpened(Action<SqliteConnection> handler) => openedHandlers.Add(handler);
+            public void OnClosing(Action handler) => closingHandlers.Add(handler);
+            public void OnConnectionChanged(Action<bool> handler) => connectionHandlers.Add(handler);
+            public string CurrentInfinitasId => CurrentPlayer.InfinitasId;
+            public void AddTab(string title, Func<Control> create) => Tabs.Add((title, create));
+            public void AddChartMenuItem(RowMenuItem<ChartRow> item) => ChartMenuItems.Add(item);
+            public void AddPlayMenuItem(RowMenuItem<PlayRow> item) => PlayMenuItems.Add(item);
+            public void AddPlayColumn(PlayColumn column) => PlayColumns.Add(column);
+            public void OnHtmlExport(Func<HtmlExportContext, Task> handler) => exportHandlers.Add(handler);
+            public void AddCommand(PluginCommand command) => Commands.Add(command);
+            public void Log(string message) => AppLog.Write(name, message);
+
+            public void ShowChartPlays(IWin32Window owner, string songId, string difficulty)
+            {
+                var db = Database ?? throw new InvalidOperationException("no database");
+                var title = BeatLedger.DifficultyTables.Rows(db.Connection, "SELECT title FROM song WHERE song_id = $id", ("$id", songId)).FirstOrDefault()?[0] as string ?? songId;
+                using var dialog = new PlayHistoryDialog(db, songId, difficulty, title);
+                dialog.ShowDialog(owner);
+            }
         }
     }
 }

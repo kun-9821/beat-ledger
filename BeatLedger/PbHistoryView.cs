@@ -104,6 +104,7 @@ namespace BeatLedger
                 miDelete,
                 miComment,
                 new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenChartHistory()));
+            Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.PlayMenuItems, () => Selected?.Play, FindForm);
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miDelete.Enabled = Selected is PbUpdate u && ScreenshotStore.Has(u.Play);

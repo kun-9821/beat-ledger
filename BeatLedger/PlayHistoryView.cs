@@ -11,7 +11,10 @@ namespace BeatLedger
         static string N(int? v) => v?.ToString() ?? "";
         const string CommentHeader = "コメント";
 
-        static readonly Column[] Columns =
+        static readonly Column[] Columns = OwnColumns().Concat(Plugins.PluginHost.PlayColumns.Select(p =>
+            new Column(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")))).ToArray();
+
+        static Column[] OwnColumns() => new Column[]
         {
             new("日時", 140, HorizontalAlignment.Left, r => r.Time.ToLocalTime().ToString("yyyy/MM/dd HH:mm"), r => r.Time),
             new("画像", 40, HorizontalAlignment.Center, r => ScreenshotStore.Has(r) ? "○" : "", r => ScreenshotStore.Has(r)),
@@ -83,6 +86,8 @@ namespace BeatLedger
             var miComment = new ToolStripMenuItem("コメントを編集...", null, (_, _) => EditComment()) { ShortcutKeyDisplayString = "F2" };
             TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" },
                 miDelete, miComment);
+            Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.PlayMenuItems,
+                () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as PlayRow : null, FindForm);
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miDelete.Enabled = list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is PlayRow r && ScreenshotStore.Has(r);

@@ -93,9 +93,16 @@ namespace BeatLedger
             host.SetStatus($"{title}を読んでいます...");
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; BeatLedger)");
-            try { return await http.GetStringAsync(url); }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var text = await http.GetStringAsync(url);
+                host.Log($"GET {url}: {text.Length} 文字, {watch.ElapsedMilliseconds} ms");
+                return text;
+            }
             catch (Exception e)
             {
+                host.Log($"GET {url}: 失敗 ({watch.ElapsedMilliseconds} ms): {e.Message}");
                 MessageBox.Show(owner, $"読めませんでした: {e.Message}", title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 host.SetStatus("");
                 return null;

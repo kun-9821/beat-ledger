@@ -89,6 +89,7 @@ namespace BeatLedger
             Plugins.PluginHost.DatabaseLock = WithDb;
             Plugins.PluginHost.Status = SetStatus;
             Plugins.PluginHost.ReloadViews = ReloadViews;
+            Plugins.PluginHost.DatabaseOpened(db.Connection);
 
             txtHost.Text = settings.Host;
             numPort.Value = settings.Port;
@@ -115,7 +116,7 @@ namespace BeatLedger
                 ReloadViews();
                 Connect();
             };
-            FormClosed += (_, _) => { pollTimer.Stop(); api?.Dispose(); db.Dispose(); };
+            FormClosed += (_, _) => { pollTimer.Stop(); Plugins.PluginHost.Closing(); api?.Dispose(); db.Dispose(); };
         }
 
         static Label ValueLabel() => new() { AutoSize = true, Margin = new Padding(3, 4, 18, 4) };
@@ -233,6 +234,17 @@ namespace BeatLedger
                 }
                 finally { btnExportHtml.Enabled = true; }
             };
+            foreach (var (title, create) in Plugins.PluginHost.Tabs)
+            {
+                Control content;
+                try { content = create(); }
+                catch (Exception e) { Plugins.PluginHost.Fail($"タブ「{title}」", e); continue; }
+                if (content == null) { continue; }
+                content.Dock = DockStyle.Fill;
+                var page = new TabPage(title);
+                page.Controls.Add(content);
+                mainTabs.TabPages.Add(page);
+            }
             var settingsView = new CoreSettingsView(() => api);
             var settingsPage = new TabPage("Reflux設定");
             settingsPage.Controls.Add(settingsView);
@@ -437,6 +449,7 @@ namespace BeatLedger
             btnRetry.Enabled = btnResync.Enabled = true;
             SetStatus($"{api.BaseAddress} に接続します");
             pollTimer.Start();
+            Plugins.PluginHost.ConnectionChanged(true);
             _ = Poll();
         }
 
@@ -450,6 +463,7 @@ namespace BeatLedger
             btnRetry.Enabled = btnResync.Enabled = false;
             UpdateStatusLabels(null, null);
             SetStatus("切断しました");
+            Plugins.PluginHost.ConnectionChanged(false);
         }
 
         async Task RequestRetry()
@@ -495,6 +509,7 @@ namespace BeatLedger
             bool newInstance = status.InstanceId != syncedInstance;
             bool changed = false;
             bool playsAdded = false;
+            IReadOnlyList<PlayDto> newPlays = Array.Empty<PlayDto>();
 
             if (status.SongsRevision > 0 && (newInstance || status.SongsRevision != syncedSongsRevision))
             {
@@ -557,12 +572,13 @@ namespace BeatLedger
                 var plays = await client.GetPlaysAsync(db.LastPlayTime());
                 var added = await WriteDb(() => db.SavePlays(plays));
                 playsAdded = added > 0;
+                newPlays = plays;
                 syncedSessionPlays = status.SessionPlays;
                 syncedPlaysInstance = status.InstanceId;
                 db.SetSynced("plays", DateTime.UtcNow);
                 if (added > 0) { changed = true; }
             }
-            if (await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = newInstance, PlaysAdded = playsAdded })) { changed = true; }
+            if (await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = newInstance, PlaysAdded = playsAdded, NewPlays = newPlays })) { changed = true; }
             /* Screenshots are saved a few seconds after the play is recorded: refresh the list every 10 seconds */
             if (status.AttachState != null && DateTime.UtcNow - screenshotsCheckedAt > TimeSpan.FromSeconds(10))
             {

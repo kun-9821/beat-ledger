@@ -354,6 +354,8 @@ namespace BeatLedger
             }
             EnableDoubleBuffer(list);
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
+            Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.ChartMenuItems,
+                () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as ChartRow : null, FindForm);
             SetColumns(compare ? CompareColumns() : OwnColumns);
 
             standings = new ListView
