@@ -1,0 +1,124 @@
+namespace BeatLedger
+{
+    /// <summary>
+    /// The mark column of a chart list (column 0, left of the title, as the game's song select): each chart's clear lamp and
+    /// DJ LEVEL drawn like the folder lamps (LampPainter). The list is owner drawn only for that column, the other cells are drawn
+    /// as usual. The animation repaints only the marks of the visible animated rows.
+    /// </summary>
+    sealed class ListLamps : IDisposable
+    {
+        /// <summary>Header of the mark column (none: the marks explain themselves)</summary>
+        public const string Header = "";
+
+        /// <summary>The column's Tag: left out of the copies (TableCopy) and the Excel sheets</summary>
+        public const string NoCopy = "nocopy";
+
+        readonly ListView list;
+        readonly LampPainter painter;
+        readonly System.Windows.Forms.Timer timer = new() { Interval = LampPainter.FrameMs };
+        bool animate = true;
+        int shownFrame;
+
+        public ListLamps(ListView list)
+        {
+            this.list = list;
+            painter = new LampPainter(list);
+            list.OwnerDraw = true;
+            list.DrawColumnHeader += (_, e) => e.DrawDefault = true;
+            list.DrawItem += (_, _) => { /* the cells are drawn by DrawSubItem */ };
+            list.DrawSubItem += DrawSubItem;
+            timer.Tick += (_, _) => Tick();
+            timer.Enabled = true;
+        }
+
+        /// <summary>Default width of the column (at 96 dpi)</summary>
+        public static int ColumnWidth => 42;
+
+        /// <summary>The narrowest width showing the whole mark at the list's DPI</summary>
+        public int MinWidth => painter.Width(true) + painter.Px(5);
+
+        /// <summary>Flash FAILED / EXHARD / FULL COMBO (the folder lamps' check)</summary>
+        public bool Animate
+        {
+            get => animate;
+            set
+            {
+                if (animate == value) { return; }
+                animate = value;
+                timer.Enabled = animate;
+                shownFrame = -1;
+                if (list.IsHandleCreated) { list.Invalidate(); }
+            }
+        }
+
+        bool HasColumn => list.Columns.Count > 0 && list.Columns[0].Tag as string == NoCopy && list.Columns[0].Width > 0;
+
+        /// <summary>Lamp (0 none, 1 FAILED .. 7 FULL COMBO and PERFECT) and DJ LEVEL (0 none, 1 F .. 8 AAA, 9 AAA past MAX-, 10 MAX) of a chart</summary>
+        public static (int lamp, int dj) Of(ChartRow r)
+        {
+            int mark = Array.IndexOf(Names.ClearMarks, r.ClearMark); /* NOT DISPLAYED, LOCKED, NO PLAY, FAILED .. PERFECT CLEAR */
+            if (mark < 3) { return (0, 0); }
+            int lamp = Math.Min(mark - 2, 7);
+            int dj = r.DjLevel == "MAX" ? 10
+                : DjLevelBorder.IsMaxMinus(r) ? 9
+                : Math.Max(0, Array.IndexOf(Names.DjLevels, r.DjLevel) - 2); /* F at 3 */
+            return (lamp, dj);
+        }
+
+        /// <summary>Sort key of the mark column: the lamp, then the DJ LEVEL</summary>
+        public static int Key(ChartRow r)
+        {
+            var (lamp, dj) = Of(r);
+            return lamp * 100 + dj;
+        }
+
+        void DrawSubItem(object sender, DrawListViewSubItemEventArgs e)
+        {
+            if (e.ColumnIndex != 0 || !HasColumn || e.Item?.Tag is not ChartRow r)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+            var b = e.Bounds;
+            bool selected = e.Item.Selected;
+            var back = selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : e.Item.BackColor;
+            using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
+            var combo = Of(r);
+            if (combo.lamp <= 0 && combo.dj <= 0) { return; }
+            int frame = animate ? (shownFrame < 0 ? LampPainter.CurrentFrame : shownFrame) : 0;
+            var image = painter.Image(combo, frame, showDj: true);
+            var clip = e.Graphics.Clip;
+            e.Graphics.SetClip(b);
+            e.Graphics.DrawImage(image, b.Left + painter.Px(2), b.Top + (b.Height - image.Height) / 2);
+            e.Graphics.Clip = clip;
+        }
+
+        void Tick()
+        {
+            if (!list.IsHandleCreated || !list.Visible || !HasColumn || list.Items.Count == 0) { return; }
+            int frame = LampPainter.CurrentFrame;
+            if (frame == shownFrame) { return; }
+            shownFrame = frame;
+            var top = list.TopItem;
+            if (top == null) { return; }
+            int width = list.Columns[0].Width;
+            int height = list.ClientSize.Height;
+            for (int i = top.Index; i < list.Items.Count; i++)
+            {
+                var item = list.Items[i];
+                var b = item.Bounds;
+                if (b.Top > height) { break; }
+                if (item.Tag is ChartRow r && LampPainter.Animated(Of(r).lamp))
+                {
+                    list.Invalidate(new Rectangle(b.Left, b.Top, width, b.Height));
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            timer.Dispose();
+            painter.Dispose();
+        }
+    }
+}

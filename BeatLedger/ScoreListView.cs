@@ -29,6 +29,7 @@ namespace BeatLedger
         /* Normal mode: which charts are shown (all, each song's highest, one difficulty) and the folder lamps of the tree */
         string scope = "all";
         readonly FolderLamps lamps;
+        readonly ListLamps listLamps;
         readonly CheckBox chkDjLevel = new() { Text = "DJ LEVEL", AutoSize = true, Checked = true, Padding = new Padding(8, 4, 0, 0) };
         readonly CheckBox chkAnimate = new() { Text = "光らせる", AutoSize = true, Checked = true, Padding = new Padding(0, 4, 0, 0) };
         ClientSettings settings;
@@ -90,6 +91,8 @@ namespace BeatLedger
         {
             /// <summary>Shown only when true for the charts listed (the difficulty tables: in the folders of ☆12 charts), null: always</summary>
             public Func<IReadOnlyList<ChartRow>, bool> ShownFor { get; init; }
+            /// <summary>The mark column (ListLamps): drawn, not in the copies nor the Excel sheets</summary>
+            public bool Mark { get; init; }
         }
 
         static Column FromPlugin(Plugins.ScoreColumn p) =>
@@ -100,6 +103,7 @@ namespace BeatLedger
 
         static readonly Column[] ChartColumns = new[]
         {
+            C(ListLamps.Header, ListLamps.ColumnWidth, HorizontalAlignment.Left, r => "", r => ListLamps.Key(r)) with { Mark = true },
             C("曲名", 220, HorizontalAlignment.Left, r => r.Title, r => r.Title),
             C("アーティスト", 120, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
             C("BPM", 70, HorizontalAlignment.Right, r => r.Bpm, r => r.BpmMax),
@@ -362,6 +366,8 @@ namespace BeatLedger
                 dialog.ShowDialog(FindForm());
             }
             EnableDoubleBuffer(list);
+            listLamps = new ListLamps(list);
+            Disposed += (_, _) => listLamps.Dispose();
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.ChartMenuItems,
                 () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as ChartRow : null, FindForm);
@@ -441,7 +447,7 @@ namespace BeatLedger
                 top.Controls.Add(chkDjLevel);
                 top.Controls.Add(chkAnimate);
                 tip.SetToolTip(chkDjLevel, "フォルダのクリアランプの横に、フォルダの DJ LEVEL（いちばん低い譜面のもの）を出します");
-                tip.SetToolTip(chkAnimate, "FAILED・EXHARD・FULLCOMBO のランプを点滅・虹色に光らせます");
+                tip.SetToolTip(chkAnimate, "FAILED・EXHARD・FULLCOMBO のランプを点滅・虹色に光らせます（フォルダと、一覧の曲名の左のマーク）");
                 chkDjLevel.CheckedChanged += (_, _) =>
                 {
                     lamps.ShowDjLevel = chkDjLevel.Checked;
@@ -451,6 +457,7 @@ namespace BeatLedger
                 chkAnimate.CheckedChanged += (_, _) =>
                 {
                     lamps.Animate = chkAnimate.Checked;
+                    listLamps.Animate = chkAnimate.Checked;
                     SaveSettings(s => s.FolderLampAnimation = chkAnimate.Checked);
                 };
                 player.Items.Add("自分");
@@ -485,7 +492,7 @@ namespace BeatLedger
             list.BeginUpdate();
             list.Items.Clear();
             list.Columns.Clear();
-            foreach (var c in columns) { list.Columns.Add(c.Header, UiLayout.Width(list, c.Header, c.Width), c.Align); }
+            foreach (var c in columns) { AddColumn(c, UiLayout.Width(list, c.Header, c.Width)); }
             list.EndUpdate();
         }
 
@@ -649,11 +656,14 @@ namespace BeatLedger
             list.Columns.Clear();
             foreach (var c in shown)
             {
-                list.Columns.Add(c.Header, widths.TryGetValue(c.Header, out var w) ? w : UiLayout.Width(list, c.Header, c.Width), c.Align);
+                AddColumn(c, widths.TryGetValue(c.Header, out var w) ? w : UiLayout.Width(list, c.Header, c.Width));
             }
             sortColumn = sortHeader == null ? -1 : Array.FindIndex(shown, c => c.Header == sortHeader);
             list.ListViewItemSorter = null; /* set again with the new columns after the items are added */
         }
+
+        void AddColumn(Column c, int width) =>
+            list.Columns.Add(c.Header, c.Mark ? Math.Max(width, listLamps.MinWidth) : width, c.Align).Tag = c.Mark ? ListLamps.NoCopy : null;
 
         Column[] Shown(List<ChartRow> rows) =>
             allColumns.Where(c =>
@@ -672,10 +682,14 @@ namespace BeatLedger
         /// <summary>Every chart of this side in the chart scope (whatever folder is selected) with the columns shown, for Excel</summary>
         public ExcelSheet ExportSheet(string name)
         {
-            if (db == null) { return new ExcelSheet(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>()); }
+            if (db == null)
+            {
+                var none = columns.Where(c => !c.Mark).ToList();
+                return new ExcelSheet(name, none.Select(c => c.Header), none.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>());
+            }
             var rows = db.GetCharts(playSide, ScopeCondition, SelectedRival);
             if (compare) { AttachRivals(rows); }
-            var cols = Shown(rows);
+            var cols = Shown(rows).Where(c => !c.Mark).ToArray();
             return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
                 rows.Select(r => cols.Select(c => c.Text(r) ?? "").ToArray()));
         }

@@ -95,7 +95,7 @@ namespace BeatLedger
         /// <summary>Selected rows in the order shown, columns in the order shown</summary>
         public static void Copy(ListView list, bool header)
         {
-            var columns = list.Columns.Cast<ColumnHeader>().Where(c => c.Width > 0).OrderBy(c => c.DisplayIndex).ToList();
+            var columns = list.Columns.Cast<ColumnHeader>().Where(c => c.Width > 0 && c.Tag as string != ListLamps.NoCopy).OrderBy(c => c.DisplayIndex).ToList();
             var sb = new StringBuilder();
             if (header) { sb.Append(string.Join("\t", columns.Select(c => Cell(c.Text)))).Append("\r\n"); }
             foreach (var item in SelectedInOrder(list))
