@@ -137,7 +137,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 ### images/
 
 - 自己ベスト更新の画像があるものだけ。名前は行のキー `yyyyMMdd_曲ID_譜面[_n].jpg`（時刻を含まない）
-- 元はゲームPCの Reflux API Manager が撮ったリザルト画像（手元のキャッシュ、無ければ Reflux API Server から取る）。JPEG 品質 90。ライバルの DJ NAME を隠す
+- 元はゲームPCの Reflux API Manager が撮ったリザルト画像（手元のキャッシュ、無ければ Reflux API Server から取る）。JPEG 品質 90。ライバルの DJ NAME を隠す。隠す場所が見つからない画像（GUI 仕様書の「この版のマスクが対応していない可能性」と同じ条件。INFINITAS の更新でリザルト画面が変わったときなど）は、名前が出たまま公開しないよう書き出さず、ログに出す（次の書き出しでまた試す）
 - 既にある画像は作り直さない。使われなくなった画像は消す（この名前の形のファイルだけ）。クライアントで削除したリザルト画像（Reflux API Server の画像一覧を取れたうえで、Reflux API Server にも手元のキャッシュにも無いもの）は使わない扱いになり、消える
 
 ## 5. ページ

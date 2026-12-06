@@ -14,6 +14,29 @@ namespace BeatLedger
     /// </summary>
     public static class ResultMask
     {
+        /// <summary>What Apply found: the rival panel (masked), the RADAR tab (no names to hide), or neither</summary>
+        public enum Status { Masked, Radar, NotFound }
+
+        /// <summary>
+        /// The game's rivals of each play side (SP / DP), set when the views are loaded and by the HTML export: a normal play of a
+        /// side with rivals always shows the rival panel or the RADAR tab
+        /// </summary>
+        public static HashSet<string> RivalSides { get; set; }
+
+        /// <summary>
+        /// Neither panel was found on the result of a normal play (not DOUBLE BATTLE / BATTLE, not with a premium option, which show no
+        /// rival panel) of a side with rivals: the result screen may have changed with an update of INFINITAS, which this version
+        /// does not know (the names are not hidden)
+        /// </summary>
+        public static bool MaybeUnsupported(Status status, PlayRow play) =>
+            status == Status.NotFound && play != null && play.Time >= CurrentLayoutSince && !play.Battle && string.IsNullOrEmpty(play.Special)
+            && (RivalSides == null || (play.Difficulty?.Length >= 2 && RivalSides.Contains(play.Difficulty[..2])));
+
+        /// <summary>The current layout's start: older screenshots are known (some have no rival panel, e.g. DP in 2021-10), not a sign of a change</summary>
+        static readonly DateTime CurrentLayoutSince = new(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        public const string UnsupportedMessage =
+            "ライバル欄が見つかりません。INFINITAS の更新でリザルト画面が変わり、この版のマスクが対応していない可能性があります（名前は隠れていません）";
         sealed record Layout(string Name, int NameX0, int NameX1, double RowY0, double RowStep, int HalfHeight, int DiffX0, int DiffX1);
 
         static readonly Layout Current = new("current", 1488, 1604, 297, 106, 16, 1745, 1830);
@@ -137,11 +160,20 @@ namespace BeatLedger
             return rows.Where(r => r != mine).Select(r => r.Rect).ToList();
         }
 
+        /// <summary>The RADAR tab (current layout, 1P / 2P): the purple YOUR RADAR RANKING bar under the panel</summary>
+        static bool IsRadar(Pixels p)
+        {
+            static bool Purple(int r, int g, int b) => b > 140 && r > 60 && g < r && g < 90;
+            return p.Fraction(1400, 290, 1880, 304, Purple) > 0.5 || p.Fraction(1400 + Shift2P, 290, 1880 + Shift2P, 304, Purple) > 0.5;
+        }
+
         /// <summary>
         /// A copy of the image with the rivals' names painted over in the color of the name bar.
         /// null when no rival panel was found (another screen, or the RADAR tab)
         /// </summary>
-        public static Bitmap Apply(Image source)
+        public static Bitmap Apply(Image source) => Apply(source, out _);
+
+        public static Bitmap Apply(Image source, out Status status)
         {
             var bmp = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp)) { g.DrawImage(source, 0, 0, source.Width, source.Height); }
@@ -149,9 +181,11 @@ namespace BeatLedger
             var names = FindNames(p, out _);
             if (names == null)
             {
+                status = IsRadar(p) ? Status.Radar : Status.NotFound;
                 bmp.Dispose();
                 return null;
             }
+            status = Status.Masked;
             using (var g = Graphics.FromImage(bmp))
             {
                 foreach (var rect in names)

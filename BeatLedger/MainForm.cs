@@ -618,6 +618,7 @@ namespace BeatLedger
         {
             try
             {
+                ResultMask.RivalSides = new[] { "SP", "DP" }.Where(side => db.GetRivals(side).Any(r => !r.Csv)).ToHashSet();
                 Plugins.PluginHost.Reload(db);
                 spView.Reload(db);
                 dpView.Reload(db);

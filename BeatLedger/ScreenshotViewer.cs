@@ -136,6 +136,7 @@ namespace BeatLedger
         readonly CheckBox chkMask = new() { Text = "ライバルの DJ NAME を隠す", AutoSize = true, Margin = new Padding(12, 7, 3, 3) };
         readonly Label lblMask = new() { AutoSize = true, Margin = new Padding(3, 8, 3, 3), ForeColor = Color.Firebrick };
         readonly PlayRow play;
+        ResultMask.Status maskStatus;
         Image original;
         /// <summary>The image with the rivals' names hidden; null until needed or when no rival panel was found</summary>
         Bitmap masked;
@@ -224,7 +225,7 @@ namespace BeatLedger
                 if (!maskTried)
                 {
                     maskTried = true;
-                    try { masked = ResultMask.Apply(original); } catch { masked = null; }
+                    try { masked = ResultMask.Apply(original, out maskStatus); } catch { masked = null; maskStatus = ResultMask.Status.NotFound; }
                 }
                 return masked ?? original;
             }
@@ -233,7 +234,10 @@ namespace BeatLedger
         void ShowImage()
         {
             picture.Image = Current;
-            lblMask.Text = chkMask.Checked && original != null && masked == null ? "ライバル欄が見つからないため、そのまま表示しています" : "";
+            lblMask.Text = !chkMask.Checked || original == null || masked != null ? ""
+                : maskStatus == ResultMask.Status.Radar ? "RADAR の表示なので、隠す名前はありません"
+                : ResultMask.MaybeUnsupported(maskStatus, play) ? ResultMask.UnsupportedMessage
+                : "ライバル欄の無い画面なので、そのまま表示しています";
         }
 
         void CopyToClipboard()

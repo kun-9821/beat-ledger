@@ -89,6 +89,7 @@ namespace BeatLedger
             }
             catch (JsonException) { refreshImages = true; }
 
+            ResultMask.RivalSides = Sides.Where(s => db.GetRivals(s).Any(r => !r.Csv)).ToHashSet();
             var (images, written, missing) = await WriteImages(updates, keys, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, log);
             int deleted = 0;
             foreach (var file in Directory.GetFiles(imageDir))
@@ -465,6 +466,7 @@ namespace BeatLedger
             var images = new Dictionary<PbUpdate, string>();
             int written = 0, missing = 0;
             bool coreFailed = false;
+            var unsupported = new List<string>();
             foreach (var u in updates)
             {
                 var name = keys[u].key + ".jpg";
@@ -502,20 +504,37 @@ namespace BeatLedger
                     if (exists) { images[u] = name; } else { missing++; }
                     continue;
                 }
-                await Task.Run(() => WriteImage(src, dest, mask));
+                var status = await Task.Run(() => WriteImage(src, dest, mask, u.Play));
+                if (status == null)
+                {
+                    /* The rivals' names could not be hidden: not published (tried again by the next export) */
+                    unsupported.Add(name);
+                    missing++;
+                    continue;
+                }
                 images[u] = name;
                 written++;
+            }
+            if (unsupported.Count > 0)
+            {
+                log($"ライバルの名前を隠す場所が見つからない画像が {unsupported.Count} 枚あったので、書き出しませんでした: {string.Join(", ", unsupported.Take(5))}{(unsupported.Count > 5 ? " ..." : "")}");
+                log("  INFINITAS の更新でリザルト画面が変わり、この版のマスクが対応していない可能性があります（次の書き出しでまた試します）");
             }
             return (images, written, missing);
         }
 
-        /// <summary>The screenshot as JPEG, with the rivals' names hidden when asked (kept as it is when no rival panel was found)</summary>
-        static void WriteImage(string src, string dest, bool mask)
+        /// <summary>
+        /// The screenshot as JPEG, with the rivals' names hidden when asked (kept as it is when the screen has no rival panel).
+        /// Nothing is written, and null returned, when the names should be there but were not found (ResultMask.MaybeUnsupported)
+        /// </summary>
+        static ResultMask.Status? WriteImage(string src, string dest, bool mask, PlayRow play)
         {
             var tmp = dest + ".tmp";
+            var status = ResultMask.Status.Masked;
             using (var original = Image.FromStream(new MemoryStream(File.ReadAllBytes(src))))
             {
-                using var masked = mask ? ResultMask.Apply(original) : null;
+                using var masked = mask ? ResultMask.Apply(original, out status) : null;
+                if (mask && ResultMask.MaybeUnsupported(status, play)) { return null; }
                 if (masked == null && original.RawFormat.Equals(ImageFormat.Jpeg))
                 {
                     File.Copy(src, tmp, true);
@@ -529,6 +548,7 @@ namespace BeatLedger
                 }
             }
             File.Move(tmp, dest, true);
+            return status;
         }
         #endregion
 
