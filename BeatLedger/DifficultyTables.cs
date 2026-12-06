@@ -1,0 +1,204 @@
+using System.Globalization;
+using System.Text;
+
+using BeatLedger.Plugins;
+using Microsoft.Data.Sqlite;
+
+namespace BeatLedger
+{
+    /// <summary>
+    /// Difficulty tables of other sites as folders of the trees: the 難易度表... button on the connection bar lists them (the client's
+    /// SP ☆12参考表 and CPI, then the plugins' ones) with their state; each import replaces that table. Built on the plugin host
+    /// (folder groups after the client's own, not in the HTML export: the ratings are the sites' work)
+    /// </summary>
+    public static class DifficultyTables
+    {
+        internal static void Initialize(IClientHost host)
+        {
+            Sp12Table.Initialize(host);
+            CpiTable.Initialize(host);
+            host.AddButton("難易度表...", "ほかのサイトの難易度表（SP の ☆12参考表・CPI など）を取り込み、分類ツリーにフォルダとして出します",
+                async owner =>
+                {
+                    var tables = PluginHost.DifficultyTables.ToList();
+                    var current = await host.WithDatabaseAsync(c => tables.Select(t =>
+                    {
+                        try { return t.Current(c); }
+                        catch (Exception) { return (0, (string)null); }
+                    }).ToList());
+                    var chosen = Choose(owner, tables, current);
+                    if (chosen != null) { await chosen.Import(owner); }
+                });
+        }
+
+        /// <summary>"688 譜面（2026-12-06 10:00）" or "まだ取り込んでいません"</summary>
+        public static string State(int rows, string importedAt) =>
+            rows > 0 && importedAt != null
+                ? $"{rows} 譜面（{DateTime.Parse(importedAt, null, DateTimeStyles.RoundtripKind).ToLocalTime():yyyy-MM-dd HH:mm}）"
+                : "まだ取り込んでいません";
+
+        static DifficultyTable Choose(IWin32Window owner, List<DifficultyTable> tables, List<(int rows, string importedAt)> current)
+        {
+            using var form = NewDialog("難易度表の取り込み");
+            var panel = (FlowLayoutPanel)form.Controls[0];
+            panel.Controls.Add(new Label { AutoSize = true, Text = "取り込む表を選んでください。取り込むとその表の前回の内容は全部置き換わります。", Margin = new Padding(3, 3, 3, 8) });
+            DifficultyTable chosen = null;
+            for (int i = 0; i < tables.Count; i++)
+            {
+                var t = tables[i];
+                var b = new Button { Text = t.Title, AutoSize = true, MinimumSize = new Size(200, 0) };
+                b.Click += (_, _) => { chosen = t; form.DialogResult = DialogResult.OK; };
+                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 4) };
+                row.Controls.Add(b);
+                row.Controls.Add(new Label { AutoSize = true, Text = $"{t.Description}\r\n今の取り込み: {State(current[i].rows, current[i].importedAt)}", Margin = new Padding(6, 2, 3, 3) });
+                panel.Controls.Add(row);
+            }
+            var cancel = new Button { Text = "閉じる", DialogResult = DialogResult.Cancel, AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
+            panel.Controls.Add(cancel);
+            form.CancelButton = cancel;
+            return form.ShowDialog(owner) == DialogResult.OK ? chosen : null;
+        }
+
+        static Form NewDialog(string title)
+        {
+            var form = new Form
+            {
+                Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false,
+                StartPosition = FormStartPosition.CenterParent, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            };
+            form.Controls.Add(new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Padding = new Padding(10) });
+            return form;
+        }
+
+        /// <summary>Where to read a table from: Yes the site, No a saved file, Cancel</summary>
+        public static DialogResult AskSource(IWin32Window owner, string title, string text, int count, string importedAt, string fileButton)
+        {
+            using var form = NewDialog(title);
+            var panel = (FlowLayoutPanel)form.Controls[0];
+            panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(600, 0), Text = $"{text}\r\n今の取り込み: {State(count, importedAt)}" });
+            var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+            var web = new Button { Text = "サイトから読む", DialogResult = DialogResult.Yes, AutoSize = true };
+            var file = new Button { Text = fileButton, DialogResult = DialogResult.No, AutoSize = true };
+            var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, AutoSize = true };
+            buttons.Controls.AddRange(new Control[] { web, file, cancel });
+            panel.Controls.Add(buttons);
+            form.AcceptButton = web;
+            form.CancelButton = cancel;
+            return form.ShowDialog(owner);
+        }
+
+        /// <summary>One GET of the page (only when the player presses the button); null, after a message, when it fails</summary>
+        public static async Task<string> DownloadAsync(IClientHost host, IWin32Window owner, string url, string title)
+        {
+            host.SetStatus($"{title}を読んでいます...");
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; BeatLedger)");
+            try { return await http.GetStringAsync(url); }
+            catch (Exception e)
+            {
+                MessageBox.Show(owner, $"読めませんでした: {e.Message}", title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                host.SetStatus("");
+                return null;
+            }
+        }
+
+        /// <summary>Rows read, rows matched to an INFINITAS chart, and the rows left out (no such song / no such chart)</summary>
+        public sealed record ImportResult(int Rows, int Matched, List<string> NoSong, List<string> NoChart);
+
+        /// <summary>The import report shown after an import</summary>
+        public static string Report(ImportResult result, string noChartLabel)
+        {
+            var report = new StringBuilder($"{result.Rows} 譜面を読み、{result.Matched} 譜面を INFINITAS の譜面に結びつけました。\r\n");
+            if (result.NoSong.Count > 0)
+            {
+                report.Append($"\r\n曲が見つからない（AC だけの曲か、曲名の書き方の違い）: {result.NoSong.Count}\r\n").Append(string.Join("\r\n", result.NoSong)).Append("\r\n");
+            }
+            if (result.NoChart.Count > 0)
+            {
+                report.Append($"\r\n{noChartLabel}: {result.NoChart.Count}\r\n").Append(string.Join("\r\n", result.NoChart)).Append("\r\n");
+            }
+            if (result.NoSong.Count > 0)
+            {
+                report.Append("\r\n曲名の違いは、AC比較と同じ別名の表（music-alias.user.tsv）に足すと次の取り込みから結びつきます。");
+            }
+            return report.ToString();
+        }
+
+        /// <summary>Shows the report of an import</summary>
+        public static void ShowReport(IWin32Window owner, string title, string text)
+        {
+            using var form = new Form { Text = title, Width = 700, Height = 500, StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false };
+            var box = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Text = text };
+            var ok = new Button { Text = "閉じる", DialogResult = DialogResult.OK, Dock = DockStyle.Bottom };
+            form.Controls.Add(box);
+            form.Controls.Add(ok);
+            form.AcceptButton = ok;
+            form.Shown += (_, _) => { box.SelectionStart = 0; box.SelectionLength = 0; };
+            form.ShowDialog(owner);
+        }
+
+        /* Small SQL helpers for the tables */
+
+        internal static int Exec(SqliteConnection c, string sql, SqliteTransaction tx = null, params (string name, object value)[] args)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.Transaction = tx;
+            foreach (var (name, value) in args) { cmd.Parameters.AddWithValue(name, value ?? DBNull.Value); }
+            return cmd.ExecuteNonQuery();
+        }
+
+        internal static List<object[]> Rows(SqliteConnection c, string sql, params (string name, object value)[] args)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var (name, value) in args) { cmd.Parameters.AddWithValue(name, value ?? DBNull.Value); }
+            using var r = cmd.ExecuteReader();
+            var rows = new List<object[]>();
+            while (r.Read())
+            {
+                var row = new object[r.FieldCount];
+                for (int i = 0; i < r.FieldCount; i++) { row[i] = r.IsDBNull(i) ? null : r.GetValue(i); }
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        /// <summary>Charts and the latest import time of a table</summary>
+        internal static (int rows, string importedAt) Current(SqliteConnection c, string table)
+        {
+            var r = Rows(c, $"SELECT COUNT(*), MAX(imported_at) FROM {table}")[0];
+            return (Convert.ToInt32(r[0]), (string)r[1]);
+        }
+    }
+
+    /// <summary>
+    /// Title → INFINITAS song for the difficulty tables: the AC comparison's resolver (title, bundled / user aliases, normalized title),
+    /// then the title in NFKC without white space (the sites write spaces and full / half width differently), when only one song has it
+    /// </summary>
+    public sealed class SongMatcher
+    {
+        readonly MusicAliasResolver resolver;
+        readonly Dictionary<string, string> loose = new();
+
+        public SongMatcher(SqliteConnection c)
+        {
+            var songs = DifficultyTables.Rows(c, "SELECT song_id, title FROM song").Select(r => ((string)r[0], (string)r[1])).ToList();
+            resolver = new MusicAliasResolver(songs, normalize: true);
+            foreach (var g in songs.GroupBy(s => Loose(s.Item2)).Where(g => g.Select(s => s.Item1).Distinct().Count() == 1))
+            {
+                loose[g.Key] = g.First().Item1;
+            }
+        }
+
+        static string Loose(string title) =>
+            new string(title.Normalize(NormalizationForm.FormKC).Where(ch => !char.IsWhiteSpace(ch)).ToArray()).ToLowerInvariant();
+
+        /// <summary>The song id, null when no song (or more than one) has the title</summary>
+        public string Resolve(string title)
+        {
+            var (id, _) = resolver.Resolve(title.Trim());
+            return id ?? (loose.TryGetValue(Loose(title), out var l) ? l : null);
+        }
+    }
+}

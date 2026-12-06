@@ -63,6 +63,6 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・コマンドラインとも。`Plugins.cs`）。読めなかった DLL は起動時のステータスバーに理由を出す。
 
 - `BeatLedger.Plugins.IClientPlugin`（引数なしのコンストラクタを持つ public クラス）を実装し、クライアントの exe のアセンブリ（net9.0-windows）を参照してビルドする。Microsoft.Data.Sqlite などはクライアントのものを使う
-- `IClientHost`（`ApiVersion` = 2）でできること: Reflux API Server の API の GET、クライアントの SQLite（同期・書き出しと順番に使う）、同期のたびの通知（Reflux API Server の `status.pluginRevisions` を見て取得する。データを変えたら true を返すと表示を更新する）、表示の更新の前の通知、曲スコア一覧の右端の列（DOUBLE BATTLE の一覧に出すかどうかも）と一覧の下の文、マスターの表、接続欄のボタン、ステータスバーの文。`ApiVersion` 2 から、分類ツリーのフォルダのグループ（ツリーを作るたびに DB から作る。SP・DP のどちらかだけにも出せる。フォルダの条件は本体のフォルダと同じく `v_chart` の列に対する SQL の式）と、ボタンなどでデータを変えたあとの表示の更新
+- `IClientHost`（`ApiVersion` = 2）でできること: Reflux API Server の API の GET、クライアントの SQLite（同期・書き出しと順番に使う）、同期のたびの通知（Reflux API Server の `status.pluginRevisions` を見て取得する。データを変えたら true を返すと表示を更新する）、表示の更新の前の通知、曲スコア一覧の右端の列（DOUBLE BATTLE の一覧に出すかどうかも）と一覧の下の文、マスターの表、接続欄のボタン、ステータスバーの文。`ApiVersion` 2 から、分類ツリーのフォルダのグループ（ツリーを作るたびに DB から作る。SP・DP のどちらかだけにも出せる。フォルダの条件は本体のフォルダと同じく `v_chart` の列に対する SQL の式）と、ボタンなどでデータを変えたあとの表示の更新、接続欄の「難易度表...」の一覧に並べる表（`DifficultyTable`: 名前・説明・今の取り込み・取り込みの処理。本体の ☆12参考表・CPI の後ろに並ぶ）。本体の `SongMatcher`（難易度表の曲名の照合）と `DifficultyTables`（取り込みの報告など）も使える
 - プラグインの設定は、データフォルダの `plugins\` に各プラグインが自分で持つ（`client.json` には入れない）
 - HTML 書き出しにはプラグインの列・表・フォルダは入らない。フォルダは曲スコア一覧・統計・ライバル比較・AC比較のツリーで、本体のグループの後ろに出る

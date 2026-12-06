@@ -47,6 +47,21 @@ namespace BeatLedger.Plugins
         public IReadOnlyList<PluginFolder> Folders { get; init; }
     }
 
+    /// <summary>
+    /// A difficulty table of another site, listed by the 難易度表... button (the client's own ones first): its state and its import
+    /// </summary>
+    public sealed class DifficultyTable
+    {
+        /// <summary>Button text, e.g. "SP ☆12参考表"</summary>
+        public string Title { get; init; }
+        /// <summary>One line: the site and what the table gives</summary>
+        public string Description { get; init; }
+        /// <summary>Charts imported and the time (UTC, ISO 8601) of the import; (0, null) when not imported</summary>
+        public Func<SqliteConnection, (int rows, string importedAt)> Current { get; init; }
+        /// <summary>Asks for the data (site, file, paste), imports it and reloads the views</summary>
+        public Func<IWin32Window, Task> Import { get; init; }
+    }
+
     /// <summary>One sync with the core (after the client's own data was fetched)</summary>
     public sealed class SyncContext
     {
@@ -95,6 +110,8 @@ namespace BeatLedger.Plugins
         void AddFolderGroups(Func<SqliteConnection, IEnumerable<PluginFolderGroup>> groups);
         /// <summary>Reload the views (after the plugin changed data outside a sync, e.g. from its button); on the UI thread</summary>
         void ReloadViews();
+        /// <summary>A table listed by the 難易度表... button (its folders: AddFolderGroups)</summary>
+        void AddDifficultyTable(DifficultyTable table);
     }
 
     /// <summary>Loads the plugins and passes the client's events to them</summary>
@@ -112,6 +129,7 @@ namespace BeatLedger.Plugins
         internal static readonly List<ScoreColumn> ScoreColumns = new();
         internal static readonly List<(string text, string toolTip, Func<IWin32Window, Task> onClick)> Buttons = new();
         internal static readonly List<string> Messages = new();
+        internal static readonly List<DifficultyTable> DifficultyTables = new();
 
         /* Set by the window or the command line */
         internal static Func<ApiClient> Client = () => null;
@@ -125,9 +143,11 @@ namespace BeatLedger.Plugins
         /// <summary>Loads plugins\*.dll next to the exe; a plugin that fails is skipped (its message is in Messages)</summary>
         internal static void Load()
         {
+            var host = new Host();
+            /* The client's own difficulty tables use the same host: their folders and button come before the plugins' */
+            BeatLedger.DifficultyTables.Initialize(host);
             var dir = Path.Combine(AppContext.BaseDirectory, "plugins");
             if (!Directory.Exists(dir)) { return; }
-            var host = new Host();
             foreach (var file in Directory.GetFiles(dir, "*.dll").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
             {
                 try
@@ -247,6 +267,7 @@ namespace BeatLedger.Plugins
             public void SetStatus(string text) => Status(text);
             public void AddFolderGroups(Func<SqliteConnection, IEnumerable<PluginFolderGroup>> groups) => folderGroups.Add(groups);
             public void ReloadViews() => PluginHost.ReloadViews();
+            public void AddDifficultyTable(DifficultyTable table) => DifficultyTables.Add(table);
         }
     }
 }

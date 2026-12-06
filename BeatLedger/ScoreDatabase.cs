@@ -247,12 +247,13 @@ namespace BeatLedger
     ///   score_history – each player's best per chart from the time it changed (the statistics as of a past day, ScoreHistory.cs)
     ///   favorite     – the player's favorite songs per play side (MY FAVORITE of song select), replaced by every sync (v21)
     ///   chart_notes  – notes per lane, charge notes, backspin scratches of the charts played (from the play records when a core plugin reads the chart, v18)
+    ///   sp12_tier / cpi_sp – difficulty tables of other sites (SP☆12: ☆12参考表, CPI), replaced by every import (DifficultyTables.cs, v24)
     ///   ac_import / ac_song / ac_score – the arcade score CSV from the KONAMI site (latest file per arcade version and play side), songs matched to INFINITAS by title / alias
     /// </summary>
     public sealed partial class ScoreDatabase : IDisposable
     {
         public const int GroupLevel = 1, GroupSeries = 2, GroupClearMark = 3, GroupDjLevel = 4, GroupPack = 5, GroupInitial = 6, GroupFavorite = 7;
-        const int SchemaVersion = 23;
+        const int SchemaVersion = 24;
 
         /// <summary>Arcade score CSV tables (v9: per arcade version)</summary>
         const string AcTablesSql = @"
@@ -449,6 +450,33 @@ CREATE TABLE IF NOT EXISTS play_comment (
     updated_at    TEXT NOT NULL,       -- UTC, ISO 8601
     PRIMARY KEY (infinitas_id, played_at, song_id, difficulty)
 );
+CREATE TABLE IF NOT EXISTS sp12_tier (
+    name         TEXT NOT NULL,        -- the SP☆12 reference table (☆12参考表, v24): title as in its songs.json
+    chart        TEXT NOT NULL,        -- H / A / L as in songs.json
+    song_id      TEXT,                 -- matched INFINITAS song and chart, null when none
+    difficulty   TEXT,                 -- SPH / SPA / SPL
+    normal       TEXT,                 -- 地力A / 個人差B+ ..., null when not rated yet
+    normal_value REAL,                 -- the site's sort value: 地力 F 1 .. S+ 10, 個人差 half a step below (0.5 .. 9.5)
+    hard         TEXT,
+    hard_value   REAL,
+    version      INTEGER,
+    imported_at  TEXT NOT NULL,        -- UTC, ISO 8601
+    PRIMARY KEY (name, chart)
+);
+CREATE INDEX IF NOT EXISTS sp12_tier_chart ON sp12_tier (song_id, difficulty);
+CREATE TABLE IF NOT EXISTS cpi_sp (
+    cpi_id       INTEGER PRIMARY KEY,  -- CPI's SP☆12 table (v24): the site's chart id (/scores/view/<id>)
+    title        TEXT NOT NULL,        -- as on the page: [L] / [H] / [A] after the title for charts other than the usual one
+    song_id      TEXT,                 -- matched INFINITAS song and chart, null when none
+    difficulty   TEXT,                 -- SPH / SPA / SPL
+    ec REAL, ec_pd REAL, ec_note TEXT, -- per lamp (ec / cl / hc / exh / fc): 適正CPI, 個人差度, the page's text when there is no value (- or inf)
+    cl REAL, cl_pd REAL, cl_note TEXT,
+    hc REAL, hc_pd REAL, hc_note TEXT,
+    exh REAL, exh_pd REAL, exh_note TEXT,
+    fc REAL, fc_pd REAL, fc_note TEXT,
+    imported_at  TEXT NOT NULL         -- UTC, ISO 8601
+);
+CREATE INDEX IF NOT EXISTS cpi_sp_chart ON cpi_sp (song_id, difficulty);
 CREATE TABLE IF NOT EXISTS sync_info (
     name       TEXT PRIMARY KEY,   -- all (every kind fetched after connecting / resync), songs, scores, clearRates, rivals, favorites, plays, downloads
     synced_at  TEXT NOT NULL       -- UTC, ISO 8601
