@@ -50,6 +50,8 @@ namespace BeatLedger.Plugins
         /// <summary>"SP" or "DP": only that side's trees (not the DOUBLE BATTLE categories); null for every tree</summary>
         public string PlaySide { get; init; }
         public IReadOnlyList<PluginFolder> Folders { get; init; }
+        /// <summary>A group of another site's difficulty table: under the tree's 外部難易度表 heading (after the other groups)</summary>
+        public bool DifficultyTable { get; init; }
     }
 
     /// <summary>
@@ -315,7 +317,7 @@ namespace BeatLedger.Plugins
                 catch (Exception e) { Fail("フォルダ", e); continue; }
                 foreach (var g in groups.Where(g => g?.Key != null && (g.PlaySide == null || g.PlaySide == playSide)))
                 {
-                    var info = new FolderGroupInfo { GroupId = 1_000_000 + (int)(Hash(g.Key) % 1_000_000), Name = g.Name ?? g.Key };
+                    var info = new FolderGroupInfo { GroupId = 1_000_000 + (int)(Hash(g.Key) % 1_000_000), Name = g.Name ?? g.Key, DifficultyTable = g.DifficultyTable };
                     foreach (var f in g.Folders ?? Array.Empty<PluginFolder>())
                     {
                         if (f?.Condition == null) { continue; }
@@ -324,7 +326,8 @@ namespace BeatLedger.Plugins
                     list.Add(info);
                 }
             }
-            return list;
+            /* The difficulty tables last: under the 外部難易度表 heading (TreeSections) */
+            return list.OrderBy(g => g.DifficultyTable).ToList();
         }
 
         /// <summary>A plugin's handler failed: the status bar and the log</summary>

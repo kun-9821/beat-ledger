@@ -533,15 +533,16 @@ namespace BeatLedger
             tree.BeginUpdate();
             tree.Nodes.Clear();
             lamps?.Begin();
+            var top = new List<TreeNode>();
             if (lamps != null)
             {
                 /* 全曲 at the top: every chart of the scope, the lamp space only when it has a lamp (the group nodes have none) */
                 var all = db.GetAllFolder("全曲", playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: true);
                 var allNode = new TreeNode($"{all.Name} ({all.Count})") { Name = "all", Tag = all };
                 SetLamp(allNode, all, onlyLit: true);
-                tree.Nodes.Add(allNode);
+                top.Add(allNode);
             }
-            foreach (var g in db.GetFolderTree(playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: lamps != null))
+            TreeSections.AddGroups(tree, db.GetFolderTree(playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: lamps != null), g =>
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}", Tag = null };
                 foreach (var f in g.Folders)
@@ -551,9 +552,9 @@ namespace BeatLedger
                     SetLamp(node, f);
                     groupNode.Nodes.Add(node);
                 }
-                tree.Nodes.Add(groupNode);
-                if (expanded.Contains(groupNode.Name)) { groupNode.Expand(); }
-            }
+                return groupNode;
+            }, top.ToArray());
+            foreach (TreeNode n in tree.Nodes) { if (expanded.Contains(n.Name)) { n.Expand(); } }
             lamps?.End();
             tree.EndUpdate();
 
@@ -593,6 +594,13 @@ namespace BeatLedger
                 if (f.Count < 0) { list.Items.Clear(); summary.Text = $"条件式エラー: {f.Condition}"; return; }
                 folderCondition = f.Condition;
                 title = node.Parent == null ? f.Name : $"{node.Parent.Text} / {f.Name}";
+            }
+            else if (TreeSections.IsHeading(node))
+            {
+                list.Items.Clear();
+                summary.Text = "左のフォルダを選択してください";
+                if (compare) { FillStandings(null); }
+                return;
             }
             else if (node != null)
             {

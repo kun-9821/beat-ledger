@@ -511,8 +511,7 @@ namespace BeatLedger
             tree.BeginUpdate();
             tree.Nodes.Clear();
             int total = db.GetAcCharts(PlaySide, acVer.Value, null, Filter).Count;
-            tree.Nodes.Add(new TreeNode($"全譜面 ({total})") { Name = "all" });
-            foreach (var g in db.GetAcFolderTree(PlaySide, acVer.Value, Filter))
+            TreeSections.AddGroups(tree, db.GetAcFolderTree(PlaySide, acVer.Value, Filter), g =>
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
                 foreach (var f in g.Folders)
@@ -520,12 +519,12 @@ namespace BeatLedger
                     var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
                     groupNode.Nodes.Add(new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f });
                 }
-                tree.Nodes.Add(groupNode);
-                if (expanded.Contains(groupNode.Name)) { groupNode.Expand(); }
-            }
+                return groupNode;
+            }, new TreeNode($"全譜面 ({total})") { Name = "all" });
+            foreach (TreeNode n in tree.Nodes) { if (expanded.Contains(n.Name)) { n.Expand(); } }
             tree.EndUpdate();
             var toSelect = selectedKey == null ? null : tree.Nodes.Find(selectedKey, true).FirstOrDefault();
-            if (toSelect == null && firstLoad) { toSelect = tree.Nodes[0]; }
+            if (toSelect == null && firstLoad) { toSelect = tree.Nodes.Find("all", false).FirstOrDefault(); }
             firstLoad = false;
             if (toSelect != null)
             {
@@ -542,7 +541,7 @@ namespace BeatLedger
         (string condition, string title)? SelectedFolder()
         {
             var node = tree.SelectedNode;
-            if (node == null) { return null; }
+            if (node == null || TreeSections.IsHeading(node)) { return null; }
             if (node.Tag is FolderInfo f) { return f.Count < 0 ? null : (f.Condition, $"{node.Parent.Text} / {f.Name}"); }
             return (null, node.Name == "all" ? "全譜面" : $"{node.Text}（全譜面）");
         }

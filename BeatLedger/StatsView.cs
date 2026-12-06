@@ -227,7 +227,7 @@ namespace BeatLedger
 
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            foreach (var g in db.GetFolderTree(playSide, SelectedRival, asOf: CurrentAsOf))
+            TreeSections.AddGroups(tree, db.GetFolderTree(playSide, SelectedRival, asOf: CurrentAsOf), g =>
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
                 foreach (var f in g.Folders)
@@ -235,11 +235,11 @@ namespace BeatLedger
                     var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
                     groupNode.Nodes.Add(new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f });
                 }
-                tree.Nodes.Add(groupNode);
-                if (expanded.Contains(groupNode.Name) || (firstLoad && g.GroupId == ScoreDatabase.GroupSeries))
-                {
-                    groupNode.Expand();
-                }
+                return groupNode;
+            });
+            foreach (TreeNode n in tree.Nodes)
+            {
+                if (expanded.Contains(n.Name) || (firstLoad && n.Name == $"g{ScoreDatabase.GroupSeries}")) { n.Expand(); }
             }
             tree.EndUpdate();
 
@@ -264,6 +264,12 @@ namespace BeatLedger
         {
             if (db == null || tree.SelectedNode == null) { return; }
             var node = tree.SelectedNode;
+            if (TreeSections.IsHeading(node))
+            {
+                byFolder.SetTable(null);
+                folderTitle.Text = "左のフォルダを選択してください";
+                return;
+            }
             List<ChartRow> rows;
             if (node.Tag is FolderInfo f)
             {

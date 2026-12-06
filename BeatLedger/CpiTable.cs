@@ -77,7 +77,7 @@ namespace BeatLedger
                         folders.Add(new PluginFolder { Name = label, Condition = In($"{col}_note = '{note}'") });
                     }
                 }
-                if (folders.Count > 0) { yield return new PluginFolderGroup { Key = "cpi." + col, Name = name, PlaySide = "SP", Folders = folders }; }
+                if (folders.Count > 0) { yield return new PluginFolderGroup { Key = "cpi." + col, Name = name, PlaySide = "SP", Folders = folders, DifficultyTable = true }; }
             }
         }
 
