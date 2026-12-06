@@ -33,7 +33,10 @@ namespace BeatLedger
 
         Bitmap Blank(bool showDj) => new(Width(showDj), Height, PixelFormat.Format32bppArgb);
 
-        /// <summary>The image of a lamp / DJ LEVEL at an animation frame (cached)</summary>
+        /// <summary>
+        /// The image of a lamp / DJ LEVEL at an animation frame (cached): the DJ LEVEL on the left (right aligned) and the lamp on
+        /// the right, as the arcade's song select (the lamp alone when !showDj)
+        /// </summary>
         public Bitmap Image((int lamp, int dj) c, int frame, bool showDj)
         {
             if (!Animated(c.lamp)) { frame = 0; }
@@ -44,7 +47,13 @@ namespace BeatLedger
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                if (c.lamp > 0) { DrawLamp(g, c.lamp, frame); }
+                if (c.lamp > 0)
+                {
+                    var state = g.Save();
+                    g.TranslateTransform(Width(showDj) - BarWidth, 0);
+                    DrawLamp(g, c.lamp, frame);
+                    g.Restore(state);
+                }
                 if (showDj && c.dj > 0) { DrawDjLevel(g, c.dj, Width(showDj)); }
             }
             cache[key] = bmp;
@@ -127,7 +136,8 @@ namespace BeatLedger
             float room = width - BarWidth - Px(1);
             float squeeze = Math.Min(1f, room / size.Width);
             var state = g.Save();
-            g.TranslateTransform(BarWidth, (Height - size.Height) / 2);
+            /* Right aligned, before the lamp */
+            g.TranslateTransform(Math.Max(0, room - size.Width * squeeze) + Px(1), (Height - size.Height) / 2);
             g.ScaleTransform(squeeze, 1);
             g.DrawString(text, font, brush, 0, 0, format);
             g.Restore(state);
