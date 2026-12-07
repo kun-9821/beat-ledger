@@ -1,4 +1,4 @@
-namespace BeatLedger
+﻿namespace BeatLedger
 {
     /// <summary>
     /// Folder tree (2 levels: folder group → folder) on the left, chart list of the selected folder on the right.
@@ -79,8 +79,7 @@ namespace BeatLedger
                     if (!button.Checked) { return; }
                     scope = (string)button.Tag;
                     if (db == null) { return; }
-                    if (compare) { CountSide(); }
-                    RebuildTree();
+                    _ = ScopeChangedAsync();
                 };
                 top.Controls.Add(button);
             }
@@ -293,13 +292,32 @@ namespace BeatLedger
         }
 
         /// <summary>Wins / losses of every chart of the side in the chart scope (regardless of the outcome filter)</summary>
-        void CountSide()
+        async Task CountSideAsync()
         {
-            var all = db.GetCharts(playSide, ScopeCondition);
-            AttachRivals(all);
-            sideTally = Count(all);
+            var condition = ScopeCondition;
+            sideTally = await db.ReadAsync(() =>
+            {
+                var all = db.GetCharts(playSide, condition);
+                AttachRivals(all);
+                return Count(all);
+            });
             FillStandings(null);
         }
+
+        async Task ScopeChangedAsync()
+        {
+            try
+            {
+                if (compare) { await CountSideAsync(); }
+                await RebuildTreeAsync();
+            }
+            catch (Exception e) { summary.Text = $"読み込みに失敗しました: {e.Message}"; }
+        }
+
+        /* The latest tree / list asked for: an older read finishing later is dropped */
+        int treeGeneration;
+        int listGeneration;
+        Task listTask = Task.CompletedTask;
 
         /// <summary>Win / lose table: every chart of the side, and the selected folder (both in the chart scope, regardless of the filter)</summary>
         void FillStandings(Dictionary<int, (Tally clear, Tally score)> folder)
@@ -341,7 +359,7 @@ namespace BeatLedger
             this.compare = compare;
 
             tree = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true, ShowNodeToolTips = !compare };
-            tree.AfterSelect += (_, _) => ShowSelectedFolder();
+            tree.AfterSelect += (_, _) => listTask = ShowSelectedFolderAsync();
             if (!compare)
             {
                 lamps = new FolderLamps(tree);
@@ -425,11 +443,11 @@ namespace BeatLedger
                 top.Controls.Add(help);
                 outcomeBox.Items.AddRange(Outcomes);
                 outcomeBox.SelectedIndex = 0;
-                outcomeBox.SelectedIndexChanged += (_, _) => { if (db != null) { RebuildTree(); } };
+                outcomeBox.SelectedIndexChanged += (_, _) => { if (db != null) { _ = RebuildTreeAsync(); } };
                 rivalBox.SelectedIndexChanged += (_, _) =>
                 {
                     foreach (ListViewItem item in standings.Items) { item.Selected = item.Tag == rivalBox.SelectedItem; }
-                    if (db != null && SelectedOutcome.Score != null) { RebuildTree(); }
+                    if (db != null && SelectedOutcome.Score != null) { _ = RebuildTreeAsync(); }
                 };
                 Controls.Add(standings);
             }
@@ -452,7 +470,7 @@ namespace BeatLedger
                 {
                     lamps.ShowDjLevel = chkDjLevel.Checked;
                     SaveSettings(s => s.FolderDjLevelLamp = chkDjLevel.Checked);
-                    if (db != null) { RebuildTree(); }
+                    if (db != null) { _ = RebuildTreeAsync(); }
                 };
                 chkAnimate.CheckedChanged += (_, _) =>
                 {
@@ -465,7 +483,7 @@ namespace BeatLedger
                 player.SelectedIndexChanged += (_, _) =>
                 {
                     SetColumns(SelectedRival == null ? OwnColumns : RivalColumns);
-                    if (db != null) { RebuildTree(); }
+                    if (db != null) { _ = RebuildTreeAsync(); }
                 };
             }
             Controls.Add(top);
@@ -497,10 +515,11 @@ namespace BeatLedger
         }
 
         /// <summary>Reload rivals and the folder tree from the database, keeping the current selections</summary>
-        public void Reload(ScoreDatabase database)
+        /// <summary>Reads the database again (on the thread pool; the tree and the list are filled when the reads are done)</summary>
+        public async Task ReloadAsync(ScoreDatabase database)
         {
             db = database;
-            var newRivals = db.GetRivals(playSide);
+            var newRivals = await db.ReadAsync(() => db.GetRivals(playSide));
             bool rivalsChanged = !newRivals.Select(r => r.ToString()).SequenceEqual(rivals.Select(r => r.ToString()));
             rivals = newRivals;
             var gameIds = rivals.Where(r => !r.Csv).Select(r => r.InfinitasId).ToHashSet();
@@ -517,7 +536,7 @@ namespace BeatLedger
                     rivalBox.EndUpdate();
                     rivalBox.SelectedItem = rivals.FirstOrDefault(r => r.Index == keep) ?? rivals.FirstOrDefault();
                 }
-                CountSide();
+                await CountSideAsync();
             }
             else if (rivalsChanged)
             {
@@ -529,33 +548,90 @@ namespace BeatLedger
                 var again = rivals.FirstOrDefault(r => r.Index == keep);
                 player.SelectedItem = again != null ? again : player.Items[0]; /* Rebuilds the tree through SelectedIndexChanged when it changes */
             }
-            RebuildTree();
+            await RebuildTreeAsync();
         }
 
-        void RebuildTree()
+        async Task RebuildTreeAsync()
         {
+            int generation = ++treeGeneration;
+            var rival = SelectedRival;
+            var condition = And(OutcomeFilter, ScopeCondition);
+            bool withLamps = lamps != null;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            if (tree.Nodes.Count == 0)
+            {
+                /* The folder names first (counting the charts and the lamps takes seconds): the frame of the tree while they are counted */
+                summary.Text = "フォルダの件数を集計中...";
+                try
+                {
+                    var names = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, condition, counted: false));
+                    if (generation != treeGeneration || IsDisposed) { return; }
+                    if (tree.Nodes.Count == 0)
+                    {
+                        FillTree(withLamps ? new FolderInfo { FolderId = 0, Name = "全曲", Condition = "1 = 1" } : null, names, counted: false, new HashSet<string>());
+                    }
+                }
+                catch (Exception) { /* the counting below reports it */ }
+            }
+            List<FolderGroupInfo> groups;
+            FolderInfo all;
+            try
+            {
+                (all, groups) = await db.ReadAsync(() => (
+                    withLamps ? db.GetAllFolder("全曲", playSide, rival, condition, lamps: true) : null,
+                    db.GetFolderTree(playSide, rival, condition, lamps: withLamps)));
+            }
+            catch (Exception e)
+            {
+                if (generation == treeGeneration) { summary.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != treeGeneration || IsDisposed) { return; }
+            StartupTiming.Add($"  {playSide}:フォルダの集計", watch.ElapsedMilliseconds);
+            watch.Restart();
+
+            /* What is selected and open now (the folders may have been opened while they were counted) */
             var selectedKey = tree.SelectedNode?.Name;
             var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
+            FillTree(all, groups, counted: true, expanded);
 
+            var toSelect = selectedKey == null ? null : tree.Nodes.Find(selectedKey, true).FirstOrDefault();
+            StartupTiming.Add($"  {playSide}:ツリー", watch.ElapsedMilliseconds);
+            if (toSelect != null)
+            {
+                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolderAsync via AfterSelect */
+                await listTask;
+            }
+            else
+            {
+                listGeneration++;
+                list.Items.Clear();
+                summary.Text = "左のフォルダを選択してください";
+                if (compare) { FillStandings(null); }
+            }
+        }
+
+        /// <summary>The tree of the folders: with the counts and lamps, or (!counted) the names while they are counted</summary>
+        void FillTree(FolderInfo all, List<FolderGroupInfo> groups, bool counted, HashSet<string> expanded)
+        {
+            string Text(FolderInfo f) => !counted ? $"{f.Name} (…)" : f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
             tree.BeginUpdate();
             tree.Nodes.Clear();
             lamps?.Begin();
             var top = new List<TreeNode>();
-            if (lamps != null)
+            if (all != null)
             {
                 /* 全曲 at the top: every chart of the scope, the lamp space only when it has a lamp (the group nodes have none) */
-                var all = db.GetAllFolder("全曲", playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: true);
-                var allNode = new TreeNode($"{all.Name} ({all.Count})") { Name = "all", Tag = all };
+                var allNode = new TreeNode(Text(all)) { Name = "all", Tag = all };
                 SetLamp(allNode, all, onlyLit: true);
                 top.Add(allNode);
             }
-            TreeSections.AddGroups(tree, db.GetFolderTree(playSide, SelectedRival, And(OutcomeFilter, ScopeCondition), lamps: lamps != null), g =>
+            TreeSections.AddGroups(tree, groups, g =>
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}", Tag = null };
                 foreach (var f in g.Folders)
                 {
-                    var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
-                    var node = new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f };
+                    var node = new TreeNode(Text(f)) { Name = $"f{f.FolderId}", Tag = f };
                     SetLamp(node, f);
                     groupNode.Nodes.Add(node);
                 }
@@ -564,18 +640,6 @@ namespace BeatLedger
             foreach (TreeNode n in tree.Nodes) { if (expanded.Contains(n.Name)) { n.Expand(); } }
             lamps?.End();
             tree.EndUpdate();
-
-            var toSelect = selectedKey == null ? null : tree.Nodes.Find(selectedKey, true).FirstOrDefault();
-            if (toSelect != null)
-            {
-                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolder via AfterSelect */
-            }
-            else
-            {
-                list.Items.Clear();
-                summary.Text = "左のフォルダを選択してください";
-                if (compare) { FillStandings(null); }
-            }
         }
 
         void SetLamp(TreeNode node, FolderInfo f, bool onlyLit = false)
@@ -587,9 +651,10 @@ namespace BeatLedger
                 : $"フォルダランプ: {FolderLamps.LampNames[f.Lamp.Value]}　DJ LEVEL: {FolderLamps.DjLevelTip(f.DjRank ?? 0)}（未解禁・非表示の譜面を除く）";
         }
 
-        void ShowSelectedFolder()
+        async Task ShowSelectedFolderAsync()
         {
             if (db == null) { return; }
+            int generation = ++listGeneration;
             var node = tree.SelectedNode;
             List<ChartRow> rows;
             string title;
@@ -618,18 +683,34 @@ namespace BeatLedger
             {
                 return;
             }
-            rows = db.GetCharts(playSide, And(And(folderCondition, filter), ScopeCondition), rival);
-            if (compare)
+            var scopeCondition = ScopeCondition;
+            Dictionary<int, (Tally clear, Tally score)> folderTally = null;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
             {
-                AttachRivals(rows);
-                var folderAll = rows;
-                if (filter != null)
+                (rows, folderTally) = await db.ReadAsync(() =>
                 {
-                    folderAll = db.GetCharts(playSide, And(folderCondition, ScopeCondition));
-                    AttachRivals(folderAll);
-                }
-                FillStandings(Count(folderAll));
+                    var found = db.GetCharts(playSide, And(And(folderCondition, filter), scopeCondition), rival);
+                    if (!compare) { return (found, null); }
+                    AttachRivals(found);
+                    var folderAll = found;
+                    if (filter != null)
+                    {
+                        folderAll = db.GetCharts(playSide, And(folderCondition, scopeCondition));
+                        AttachRivals(folderAll);
+                    }
+                    return (found, Count(folderAll));
+                });
             }
+            catch (Exception e)
+            {
+                if (generation == listGeneration) { summary.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != listGeneration || IsDisposed) { return; }
+            StartupTiming.Add($"  {playSide}:一覧の読み込み", watch.ElapsedMilliseconds);
+            watch.Restart();
+            if (compare) { FillStandings(folderTally); }
 
             var scroll = list.TopItem?.Index ?? 0;
             list.BeginUpdate();
@@ -641,6 +722,7 @@ namespace BeatLedger
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.Name}］" : "";
             var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
+            StartupTiming.Add($"  {playSide}:一覧の表示 {rows.Count}件", watch.ElapsedMilliseconds);
             summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
         }
 

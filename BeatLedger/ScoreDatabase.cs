@@ -302,6 +302,20 @@ CREATE TABLE IF NOT EXISTS ac_score (
 );";
 
         readonly SqliteConnection conn;
+
+        /// <summary>
+        /// One user of the connection at a time where it is used off the UI thread: the sync's writes, the exports, and the views
+        /// reading on the thread pool (ReadAsync). A command run while another thread's transaction is open fails
+        /// </summary>
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+
+        /// <summary>A read on the thread pool, in turn with the other users of the connection (Gate): the UI stays responsive</summary>
+        public async Task<T> ReadAsync<T>(Func<T> read)
+        {
+            await Gate.WaitAsync();
+            try { return await Task.Run(read); }
+            finally { Gate.Release(); }
+        }
         /// <summary>For the plugins (PluginHost)</summary>
         internal SqliteConnection Connection => conn;
 
@@ -1154,8 +1168,11 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <param name="lamps">Also the folder lamps (FolderInfo.Lamp / DjRank)</param>
         /// <param name="asOf">Statistics as of a past day (my scores only), null for now</param>
         /// <param name="plugins">Also the plugins' folder groups (not for the HTML export: their data is the plugins' own)</param>
-        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false, AsOf asOf = null, bool plugins = true)
+        /// <param name="counted">false: the folders only, not counted (quick: the tree's names while it is counted)</param>
+        public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false, AsOf asOf = null, bool plugins = true,
+            bool counted = true)
         {
+            if (!counted) { return GetFolderTree(playSide, null, null, rival, plugins: plugins, counted: false); }
             var (from, filter) = Source(playSide, rival, asOf);
             if (condition != null) { filter += $" AND ({condition})"; }
             return GetFolderTree(playSide, from, filter, rival, lamps, plugins);
@@ -1204,7 +1221,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         const string LampCounts = "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";
 
         /// <param name="filter">"AND ..." on the view, or ""</param>
-        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false, bool plugins = true)
+        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false, bool plugins = true, bool counted = true)
         {
             var groups = new List<FolderGroupInfo>();
             using (var cmd = Command("SELECT group_id, name FROM folder_group ORDER BY sort_order"))
@@ -1225,6 +1242,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 }
             }
             if (plugins) { groups.AddRange(Plugins.PluginHost.FolderGroups(conn, playSide)); }
+            if (!counted) { return groups; }
             CountFolders(groups.SelectMany(g => g.Folders).ToList(), playSide, from, filter, rival, lamps);
             return groups;
         }
@@ -1386,6 +1404,27 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             Bind(cmd, ("$n", name), ("$t", utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")));
             cmd.ExecuteNonQuery();
         }
+
+        /// <summary>
+        /// A fingerprint of the data last saved by a sync ("hash:songs" etc. in sync_info, the value in synced_at): the same data again
+        /// (as after every start of the client or the core) is not saved again, and the views are not rebuilt for it
+        /// </summary>
+        public string GetSyncHash(string name)
+        {
+            using var cmd = Command("SELECT synced_at FROM sync_info WHERE name = $n");
+            Bind(cmd, ("$n", "hash:" + name));
+            return cmd.ExecuteScalar() as string;
+        }
+
+        public void SetSyncHash(string name, string hash)
+        {
+            using var cmd = Command("INSERT OR REPLACE INTO sync_info (name, synced_at) VALUES ($n, $t)");
+            Bind(cmd, ("$n", "hash:" + name), ("$t", hash));
+            cmd.ExecuteNonQuery();
+        }
+
+        /// <summary>Forget the fingerprints (全データ再取得 saves everything again)</summary>
+        public void ClearSyncHashes() => Exec("DELETE FROM sync_info WHERE name LIKE 'hash:%'");
 
         public DateTime? GetSynced(string name)
         {

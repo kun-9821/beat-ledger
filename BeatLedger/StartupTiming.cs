@@ -35,6 +35,12 @@ namespace BeatLedger
 
         public static void Measure(string step, Action work) => Measure(step, () => { work(); return 0; });
 
+        /// <summary>A step measured elsewhere (not moving the mark)</summary>
+        public static void Add(string step, long ms)
+        {
+            if (!done) { parts.Add($"{step} {ms}"); }
+        }
+
         /// <summary>Writes the steps to the log (once)</summary>
         public static void Finish(string end)
         {

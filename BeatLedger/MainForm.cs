@@ -11,7 +11,7 @@ namespace BeatLedger
         /// One user of the database at a time where a sync writes it on the thread pool: the sync's writes, and the exports that read
         /// it (a command on the UI thread while a write's transaction is open fails: "Execute requires the command to have a transaction")
         /// </summary>
-        readonly SemaphoreSlim dbLock = new(1, 1);
+        SemaphoreSlim dbLock => db.Gate;
 
         async Task<T> WithDb<T>(Func<Task<T>> work)
         {
@@ -50,6 +50,10 @@ namespace BeatLedger
         readonly Label lblMessage = ValueLabel();
         readonly Label lblSynced = ValueLabel();
         readonly ToolStripStatusLabel stLabel = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+        /* While views are read: what is being read and a moving bar */
+        readonly ToolStripStatusLabel busyLabel = new() { Visible = false, ForeColor = SystemColors.GrayText };
+        readonly ToolStripProgressBar busyBar = new() { Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 30, Visible = false, Width = 120 };
+        StatusStrip strip;
 
         readonly ScoreListView spView = new("SP") { Dock = DockStyle.Fill };
         readonly ScoreListView dpView = new("DP") { Dock = DockStyle.Fill };
@@ -93,6 +97,8 @@ namespace BeatLedger
             Plugins.PluginHost.ReloadViews = ReloadViews;
             DifficultyTables.Settings = settings;
             Plugins.PluginHost.DatabaseOpened(db.Connection);
+            /* The player of the scores kept, so the first sync of the same player doesn't count as a change */
+            CurrentPlayer.InfinitasId ??= db.ScorePlayer();
             StartupTiming.Mark("プラグインのDB");
 
             txtHost.Text = settings.Host;
@@ -100,6 +106,7 @@ namespace BeatLedger
             txtKey.Text = settings.ApiKey;
 
             BuildLayout();
+            BuildViewList();
             StartupTiming.Mark("画面の部品");
             /* Window position and size, splitters and column widths as when last closed (DOUBLE BATTLE pages may not be in the window yet) */
             UiLayout.Attach(this, settings, dbPages.SelectMany(p => p.pages));
@@ -111,15 +118,23 @@ namespace BeatLedger
 
             btnConnect.Click += (_, _) => { if (api == null) Connect(); else Disconnect(); };
             btnRetry.Click += async (_, _) => await RequestRetry();
-            btnResync.Click += (_, _) => { syncedInstance = null; syncedPlaysInstance = null; SetStatus("全データを再取得します"); };
+            btnResync.Click += async (_, _) =>
+            {
+                syncedInstance = null;
+                syncedPlaysInstance = null;
+                await WriteDb(() => db.ClearSyncHashes()); /* saved again even when the same */
+                SetStatus("全データを再取得します");
+            };
 
             pollTimer.Interval = Math.Max(500, settings.PollIntervalMs);
             pollTimer.Tick += async (_, _) => await Poll();
 
-            Shown += (_, _) =>
+            Shown += async (_, _) =>
             {
                 StartupTiming.Mark("配置・表示まで");
-                ReloadViews();
+                Refresh(); /* the window's frame first, the contents of the shown tab after */
+                MarkViewsStale();
+                await RefreshViewsAsync();
                 StartupTiming.Mark("手元のDBで表示");
                 Connect();
             };
@@ -236,6 +251,7 @@ namespace BeatLedger
                 btnExportHtml.Enabled = false;
                 try
                 {
+                    await RefreshViewsAsync(all: true); /* the player list of 自己ベスト更新 */
                     var path = await pbHistory.ExportHtml(m => SetStatus($"HTMLエクスポート中: {m}"), run => WithDb(run));
                     SetStatus(path != null ? $"HTMLエクスポートしました: {path}" : "");
                 }
@@ -262,8 +278,10 @@ namespace BeatLedger
                 if (mainTabs.SelectedTab == mastersPage) { await mastersView.LoadFromCore(); }
             };
 
-            var strip = new StatusStrip();
+            strip = new StatusStrip();
             strip.Items.Add(stLabel);
+            strip.Items.Add(busyLabel);
+            strip.Items.Add(busyBar);
 
             Controls.Add(mainTabs);
             Controls.Add(statusPanel);
@@ -389,6 +407,7 @@ namespace BeatLedger
             btnExportAll.Enabled = false;
             try
             {
+                await RefreshViewsAsync(all: true); /* the tabs not opened yet */
                 foreach (var tab in tabs)
                 {
                     SetStatus($"Excel に書き出し中: {tab}...");
@@ -518,6 +537,7 @@ namespace BeatLedger
         {
             bool newInstance = status.InstanceId != syncedInstance;
             bool changed = false;
+            var changedBy = new List<string>(); /* for the log of the start */
             bool playsAdded = false;
             IReadOnlyList<PlayDto> newPlays = Array.Empty<PlayDto>();
 
@@ -527,95 +547,114 @@ namespace BeatLedger
                 var songs = await client.GetSongsAsync();
                 var charts = await client.GetChartsAsync();
                 StartupTiming.Mark("同期:曲・譜面の取得");
-                await WriteDb(() => db.SaveSongsAndCharts(songs, charts, status.GameVersion));
+                if (await SaveIfNew("songs", new { songs, charts, status.GameVersion }, () => db.SaveSongsAndCharts(songs, charts, status.GameVersion))) { changed = true; changedBy.Add("songs"); }
                 StartupTiming.Mark("同期:曲・譜面の保存");
                 syncedSongsRevision = status.SongsRevision;
-                db.SetSynced("songs", DateTime.UtcNow);
-                changed = true;
+                await WriteDb(() => db.SetSynced("songs", DateTime.UtcNow));
                 SetStatus($"曲 {songs.Count} / 譜面 {charts.Count} 件を同期しました");
             }
             if (status.ScoresRevision > 0 && (newInstance || changed || status.ScoresRevision != syncedScoresRevision))
             {
                 var scores = await client.GetScoresAsync();
                 StartupTiming.Mark("同期:スコアの取得");
-                await WriteDb(() => db.SaveScores(scores, status.InfinitasId));
+                if (await SaveIfNew("scores", new { scores, status.InfinitasId }, () => db.SaveScores(scores, status.InfinitasId))) { changed = true; changedBy.Add("scores"); }
                 StartupTiming.Mark("同期:スコアの保存");
                 syncedScoresRevision = status.ScoresRevision;
-                db.SetSynced("scores", DateTime.UtcNow);
-                changed = true;
+                await WriteDb(() => db.SetSynced("scores", DateTime.UtcNow));
                 SetStatus($"スコア {scores.Count} 件を同期しました（{DateTime.Now:HH:mm:ss}）");
             }
             if (status.ClearRatesRevision > 0 && (newInstance || changed || status.ClearRatesRevision != syncedClearRatesRevision))
             {
                 var rates = await client.GetClearRatesAsync();
-                await WriteDb(() => db.SaveClearRates(rates));
+                if (await SaveIfNew("clearRates", rates, () => db.SaveClearRates(rates))) { changed = true; changedBy.Add("clearRates"); }
                 StartupTiming.Mark("同期:クリアレート");
                 syncedClearRatesRevision = status.ClearRatesRevision;
-                db.SetSynced("clearRates", DateTime.UtcNow);
-                changed = true;
+                await WriteDb(() => db.SetSynced("clearRates", DateTime.UtcNow));
             }
             if (status.RivalsRevision > 0 && (newInstance || changed || status.RivalsRevision != syncedRivalsRevision))
             {
                 var rivals = await client.GetRivalsAsync();
                 var rivalScores = await client.GetRivalScoresAsync();
-                await WriteDb(() => db.SaveRivals(rivals, rivalScores));
+                if (await SaveIfNew("rivals", new { rivals, rivalScores }, () => db.SaveRivals(rivals, rivalScores))) { changed = true; changedBy.Add("rivals"); }
                 StartupTiming.Mark("同期:ライバル");
                 syncedRivalsRevision = status.RivalsRevision;
-                db.SetSynced("rivals", DateTime.UtcNow);
-                changed = true;
+                await WriteDb(() => db.SetSynced("rivals", DateTime.UtcNow));
             }
             if (status.FavoritesRevision > 0 && (newInstance || status.FavoritesRevision != syncedFavoritesRevision))
             {
                 var favorites = await client.GetFavoritesAsync();
-                await WriteDb(() => db.SaveFavorites(favorites));
+                if (await SaveIfNew("favorites", favorites, () => db.SaveFavorites(favorites))) { changed = true; changedBy.Add("favorites"); }
                 StartupTiming.Mark("同期:お気に入り");
                 syncedFavoritesRevision = status.FavoritesRevision;
-                db.SetSynced("favorites", DateTime.UtcNow);
-                changed = true;
+                await WriteDb(() => db.SetSynced("favorites", DateTime.UtcNow));
             }
             if (settings.RememberDjName(status.InfinitasId, status.DjName))
             {
                 try { settings.Save(); } catch { /* remembered until the client is closed */ }
             }
-            if (status.InfinitasId != CurrentPlayer.InfinitasId)
+            if (status.InfinitasId != null && status.InfinitasId != CurrentPlayer.InfinitasId) /* null while INFINITAS is not running: the player of the kept scores stays */
             {
                 CurrentPlayer.InfinitasId = status.InfinitasId;
-                changed = true;
+                changed = true; changedBy.Add("player");
             }
             if (status.AttachState != null && (status.InstanceId != syncedPlaysInstance || status.SessionPlays != syncedSessionPlays))
             {
                 /* Plays are only added; fetch what is newer than the newest stored one. The core serves them from plays.jsonl,
                    so this also works while INFINITAS isn't running (look at the evening's plays after closing the game) */
-                var plays = await client.GetPlaysAsync(db.LastPlayTime());
+                var plays = await client.GetPlaysAsync(await db.ReadAsync(db.LastPlayTime));
                 var added = await WriteDb(() => db.SavePlays(plays));
                 playsAdded = added > 0;
                 newPlays = plays;
                 syncedSessionPlays = status.SessionPlays;
                 syncedPlaysInstance = status.InstanceId;
-                db.SetSynced("plays", DateTime.UtcNow);
-                if (added > 0) { changed = true; }
+                await WriteDb(() => db.SetSynced("plays", DateTime.UtcNow));
+                if (added > 0) { changed = true; changedBy.Add("plays"); }
                 StartupTiming.Mark("同期:プレー");
             }
-            if (await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = newInstance, PlaysAdded = playsAdded, NewPlays = newPlays })) { changed = true; }
+            if (await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = newInstance, PlaysAdded = playsAdded, NewPlays = newPlays })) { changed = true; changedBy.Add("plugins"); }
             /* Screenshots are saved a few seconds after the play is recorded: refresh the list every 10 seconds */
             if (status.AttachState != null && DateTime.UtcNow - screenshotsCheckedAt > TimeSpan.FromSeconds(10))
             {
                 screenshotsCheckedAt = DateTime.UtcNow;
                 try
                 {
-                    if (ScreenshotStore.SetAvailable(await client.GetScreenshotsAsync()) && !changed) { history.RefreshScreenshots(); pbHistory.RefreshScreenshots(); }
+                    if (ScreenshotStore.SetAvailable(await client.GetScreenshotsAsync()) && !changed)
+                    {
+                        await WithDb(() => { history.RefreshScreenshots(); pbHistory.RefreshScreenshots(); return Task.FromResult(0); });
+                    }
                 }
                 catch (HttpRequestException) { /* Core without screenshot support */ }
             }
             if (status.SongsRevision > 0 && status.ScoresRevision > 0)
             {
                 /* Everything was fetched again (new core instance, or 全データ再取得) */
-                if (newInstance) { db.SetSynced("all", DateTime.UtcNow); }
+                if (newInstance) { await WriteDb(() => db.SetSynced("all", DateTime.UtcNow)); }
                 syncedInstance = status.InstanceId;
             }
             StartupTiming.Mark("同期:プラグイン・画像の一覧");
-            UpdateSyncedLabel();
-            if (changed) { ReloadViews(); }
+            await WithDb(() => { UpdateSyncedLabel(); return Task.FromResult(0); });
+            if (changed)
+            {
+                StartupTiming.Add($"変更あり（{string.Join("・", changedBy)}）", 0);
+                MarkViewsStale();
+                await RefreshViewsAsync();
+            }
+        }
+
+        /// <summary>
+        /// Saves data of a sync unless it is the same as the data last saved (by a fingerprint kept in the database): after every start
+        /// the core's data are fetched again, mostly unchanged. True when saved (the views are to be read again)
+        /// </summary>
+        Task<bool> SaveIfNew(string name, object data, Action save)
+        {
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(data, ApiClient.JsonOptions)));
+            return WriteDb(() =>
+            {
+                if (db.GetSyncHash(name) == hash) { return false; }
+                save();
+                db.SetSyncHash(name, hash);
+                return true;
+            });
         }
 
         /// <summary>Add or remove the DOUBLE BATTLE category tabs after the SP / DP ones</summary>
@@ -632,32 +671,100 @@ namespace BeatLedger
             }
         }
 
+        /* The views and how each is read again. Only the shown views are read; the others are marked stale and read when their tab
+           is opened (reading every tab took most of the start) */
+        readonly List<(string name, Control view, Func<Task> reload)> views = new();
+        readonly HashSet<Control> staleViews = new();
+        bool pluginsStale;
+        bool refreshing;
+        bool refreshAgain;
+
+        void BuildViewList()
+        {
+            /* A view reading on the UI thread: in turn with the reads of the other views on the thread pool */
+            Func<Task> OnUi(Action reload) => async () =>
+            {
+                await db.Gate.WaitAsync();
+                try { reload(); }
+                finally { db.Gate.Release(); }
+            };
+            views.Add(("曲スコア一覧SP", spView, () => spView.ReloadAsync(db)));
+            views.Add(("曲スコア一覧DP", dpView, () => dpView.ReloadAsync(db)));
+            foreach (var (v, c) in dbViews.Zip(DoubleBattle.Categories)) { views.Add(($"曲スコア一覧{c.code}", v, () => v.ReloadAsync(db))); }
+            views.Add(("統計SP", spStats, OnUi(() => spStats.Reload(db))));
+            views.Add(("統計DP", dpStats, OnUi(() => dpStats.Reload(db))));
+            foreach (var (v, c) in dbStats.Zip(DoubleBattle.Categories)) { views.Add(($"統計{c.code}", v, OnUi(() => v.Reload(db)))); }
+            views.Add(("ライバル比較SP", spCompare, () => spCompare.ReloadAsync(db)));
+            views.Add(("ライバル比較DP", dpCompare, () => dpCompare.ReloadAsync(db)));
+            views.Add(("プレー履歴", history, OnUi(() => history.Reload(db))));
+            views.Add(("自己ベスト更新", pbHistory, OnUi(() => pbHistory.Reload(db))));
+            views.Add(("AC比較", acCompare, OnUi(() => acCompare.Reload(db))));
+            views.Add(("狙い目", targets, OnUi(() => targets.Reload(db))));
+            foreach (var (_, view, _) in views)
+            {
+                view.VisibleChanged += (_, _) =>
+                {
+                    if (view.Visible && staleViews.Contains(view)) { _ = RefreshViewsAsync(); }
+                };
+            }
+        }
+
+        /// <summary>The data changed: the shown views are read again now, the others when they are shown</summary>
         void ReloadViews()
         {
+            MarkViewsStale();
+            if (IsHandleCreated) { _ = RefreshViewsAsync(); }
+        }
+
+        void MarkViewsStale()
+        {
+            pluginsStale = true;
+            foreach (var (_, view, _) in views) { staleViews.Add(view); }
+        }
+
+        /// <summary>Reads the stale views that are shown (every stale view with all: before the exports, which use them all)</summary>
+        async Task RefreshViewsAsync(bool all = false)
+        {
+            while (refreshing)
+            {
+                if (!all) { refreshAgain = true; return; }
+                await Task.Delay(50);
+            }
+            refreshing = true;
             try
             {
-                static void T(string view, Action reload) => StartupTiming.Measure(" " + view, reload);
-                ResultMask.RivalSides = new[] { "SP", "DP" }.Where(side => db.GetRivals(side).Any(r => !r.Csv)).ToHashSet();
-                T("プラグイン", () => Plugins.PluginHost.Reload(db));
-                T("曲スコア一覧SP", () => spView.Reload(db));
-                T("曲スコア一覧DP", () => dpView.Reload(db));
-                T("統計SP", () => spStats.Reload(db));
-                T("統計DP", () => dpStats.Reload(db));
-                if (DoubleBattle.Show)
+                do
                 {
-                    T("DBの一覧", () => { foreach (var v in dbViews) { v.Reload(db); } });
-                    T("DBの統計", () => { foreach (var v in dbStats) { v.Reload(db); } });
+                    refreshAgain = false;
+                    if (pluginsStale)
+                    {
+                        pluginsStale = false;
+                        await WithDb(() =>
+                        {
+                            ResultMask.RivalSides = new[] { "SP", "DP" }.Where(side => db.GetRivals(side).Any(r => !r.Csv)).ToHashSet();
+                            StartupTiming.Measure(" プラグイン", () => Plugins.PluginHost.Reload(db));
+                            return Task.FromResult(0);
+                        });
+                    }
+                    foreach (var (name, view, reload) in views)
+                    {
+                        if (!staleViews.Contains(view) || !(all || view.Visible)) { continue; }
+                        staleViews.Remove(view);
+                        busyLabel.Text = $"表示を作成中: {name}...";
+                        busyLabel.Visible = busyBar.Visible = true;
+                        strip.Refresh(); /* painted before a view reading on the UI thread holds it */
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        try { await reload(); }
+                        catch (Exception e) { SetStatus($"表示の更新に失敗（{name}）: {e.Message}"); }
+                        StartupTiming.Add(" " + name, watch.ElapsedMilliseconds);
+                    }
                 }
-                T("ライバル比較SP", () => spCompare.Reload(db));
-                T("ライバル比較DP", () => dpCompare.Reload(db));
-                T("プレー履歴", () => history.Reload(db));
-                T("自己ベスト更新", () => pbHistory.Reload(db));
-                T("AC比較", () => acCompare.Reload(db));
-                T("狙い目", () => targets.Reload(db));
+                while (refreshAgain);
             }
-            catch (Exception e)
+            finally
             {
-                SetStatus($"表示の更新に失敗: {e.Message}");
+                refreshing = false;
+                busyLabel.Visible = busyBar.Visible = false;
             }
         }
         #endregion
