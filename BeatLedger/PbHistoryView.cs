@@ -261,7 +261,7 @@ namespace BeatLedger
                 foreach (var c in Columns.Skip(1))
                 {
                     var sub = item.SubItems.Add(c.Text(u) ?? "");
-                    ChartColors.Paint(item, sub, c.Header, u.Play.DifficultyLabel);
+                    ChartColors.Paint(item, sub, c.Header, u.Play.DifficultyLabel, lamps: false);
                     /* The best beside a value the play didn't update: gray, so the updated (colored) cells stand out */
                     if (c.Dim?.Invoke(u) == true) { sub.ForeColor = SystemColors.GrayText; }
                     if (c.Back?.Invoke(u) is Color back)
