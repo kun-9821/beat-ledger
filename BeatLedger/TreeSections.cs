@@ -11,6 +11,20 @@ namespace BeatLedger
 
         public static bool IsHeading(TreeNode node) => node?.Tag == HeadingTag;
 
+        /// <summary>
+        /// Condition of a group node: the charts of any of its folders (a difficulty table's group: every chart of the table), null
+        /// when it has no folder (then every chart)
+        /// </summary>
+        public static string GroupCondition(TreeNode node)
+        {
+            var conditions = node.Nodes.Cast<TreeNode>().Select(n => n.Tag).OfType<FolderInfo>().Where(f => f.Count >= 0)
+                .Select(f => $"({f.Condition})").ToList();
+            return conditions.Count == 0 ? null : string.Join(" OR ", conditions);
+        }
+
+        /// <summary>The title of a group node's list: its folders together, or every chart</summary>
+        public static string GroupTitle(TreeNode node) => GroupCondition(node) == null ? $"{node.Text}（全譜面）" : $"{node.Text}（全フォルダ）";
+
         static TreeNode Heading(string text, string name) =>
             new($"── {text} ──") { Name = name, Tag = HeadingTag, ForeColor = SystemColors.GrayText };
 

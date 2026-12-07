@@ -592,7 +592,7 @@ namespace BeatLedger
             var node = tree.SelectedNode;
             if (node == null || TreeSections.IsHeading(node)) { return null; }
             if (node.Tag is FolderInfo f) { return f.Count < 0 ? null : (f.Condition, $"{node.Parent.Text} / {f.Name}"); }
-            return (null, node.Name == "all" ? "全譜面" : $"{node.Text}（全譜面）");
+            return node.Name == "all" ? (null, "全譜面") : (TreeSections.GroupCondition(node), TreeSections.GroupTitle(node));
         }
 
         async Task ShowSelectedFolderAsync()

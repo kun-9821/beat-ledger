@@ -676,8 +676,8 @@
             }
             else if (node != null)
             {
-                folderCondition = null;
-                title = $"{node.Text}（全譜面）";
+                folderCondition = TreeSections.GroupCondition(node);
+                title = TreeSections.GroupTitle(node);
             }
             else
             {

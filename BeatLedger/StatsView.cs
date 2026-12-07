@@ -331,6 +331,10 @@
                 if (f.Count < 0) { byFolder.SetTable(null); folderTitle.Text = $"条件式エラー: {f.Condition}"; return; }
                 condition = f.Condition;
             }
+            else
+            {
+                condition = TreeSections.GroupCondition(node);
+            }
             var rival = SelectedRival;
             var asOf = CurrentAsOf;
             var types = chartTypes;
@@ -349,7 +353,7 @@
                 return;
             }
             if (generation != folderGeneration || IsDisposed) { return; }
-            folderTitle.Text = node.Tag is FolderInfo fi ? $"{node.Parent.Text} / {fi.Name}: {rows.Count} 譜面" : $"{node.Text}（全譜面）: {rows.Count} 譜面";
+            folderTitle.Text = node.Tag is FolderInfo fi ? $"{node.Parent.Text} / {fi.Name}: {rows.Count} 譜面" : $"{TreeSections.GroupTitle(node)}: {rows.Count} 譜面";
             byFolder.SetTable(Mark(table));
         }
     }
