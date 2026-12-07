@@ -82,7 +82,9 @@ namespace BeatLedger
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
+            StartupTiming.Mark("設定");
             db = new ScoreDatabase(AppPaths.DatabasePath);
+            StartupTiming.Mark("DBを開く");
             Plugins.PluginHost.Database = db;
             PlayComments.Database = db;
             Plugins.PluginHost.Client = () => api;
@@ -91,12 +93,14 @@ namespace BeatLedger
             Plugins.PluginHost.ReloadViews = ReloadViews;
             DifficultyTables.Settings = settings;
             Plugins.PluginHost.DatabaseOpened(db.Connection);
+            StartupTiming.Mark("プラグインのDB");
 
             txtHost.Text = settings.Host;
             numPort.Value = settings.Port;
             txtKey.Text = settings.ApiKey;
 
             BuildLayout();
+            StartupTiming.Mark("画面の部品");
             /* Window position and size, splitters and column widths as when last closed (DOUBLE BATTLE pages may not be in the window yet) */
             UiLayout.Attach(this, settings, dbPages.SelectMany(p => p.pages));
             UpdateSyncedLabel();
@@ -114,7 +118,9 @@ namespace BeatLedger
 
             Shown += (_, _) =>
             {
+                StartupTiming.Mark("配置・表示まで");
                 ReloadViews();
+                StartupTiming.Mark("手元のDBで表示");
                 Connect();
             };
             FormClosed += (_, _) => { pollTimer.Stop(); Plugins.PluginHost.Closing(); api?.Dispose(); db.Dispose(); };
@@ -492,12 +498,15 @@ namespace BeatLedger
             {
                 var status = await client.GetStatusAsync();
                 if (client != api) { return; } /* Disconnected meanwhile */
+                StartupTiming.Mark("接続・状態の取得");
                 UpdateStatusLabels(status, null);
                 await SyncIfNeeded(client, status);
+                StartupTiming.Finish("同期後の表示");
             }
             catch (Exception e)
             {
                 if (client == api) { UpdateStatusLabels(null, e.Message); }
+                StartupTiming.Finish("接続できず");
             }
             finally
             {
@@ -517,7 +526,9 @@ namespace BeatLedger
                 SetStatus("曲・譜面データを取得中...");
                 var songs = await client.GetSongsAsync();
                 var charts = await client.GetChartsAsync();
+                StartupTiming.Mark("同期:曲・譜面の取得");
                 await WriteDb(() => db.SaveSongsAndCharts(songs, charts, status.GameVersion));
+                StartupTiming.Mark("同期:曲・譜面の保存");
                 syncedSongsRevision = status.SongsRevision;
                 db.SetSynced("songs", DateTime.UtcNow);
                 changed = true;
@@ -526,7 +537,9 @@ namespace BeatLedger
             if (status.ScoresRevision > 0 && (newInstance || changed || status.ScoresRevision != syncedScoresRevision))
             {
                 var scores = await client.GetScoresAsync();
+                StartupTiming.Mark("同期:スコアの取得");
                 await WriteDb(() => db.SaveScores(scores, status.InfinitasId));
+                StartupTiming.Mark("同期:スコアの保存");
                 syncedScoresRevision = status.ScoresRevision;
                 db.SetSynced("scores", DateTime.UtcNow);
                 changed = true;
@@ -536,6 +549,7 @@ namespace BeatLedger
             {
                 var rates = await client.GetClearRatesAsync();
                 await WriteDb(() => db.SaveClearRates(rates));
+                StartupTiming.Mark("同期:クリアレート");
                 syncedClearRatesRevision = status.ClearRatesRevision;
                 db.SetSynced("clearRates", DateTime.UtcNow);
                 changed = true;
@@ -545,6 +559,7 @@ namespace BeatLedger
                 var rivals = await client.GetRivalsAsync();
                 var rivalScores = await client.GetRivalScoresAsync();
                 await WriteDb(() => db.SaveRivals(rivals, rivalScores));
+                StartupTiming.Mark("同期:ライバル");
                 syncedRivalsRevision = status.RivalsRevision;
                 db.SetSynced("rivals", DateTime.UtcNow);
                 changed = true;
@@ -553,6 +568,7 @@ namespace BeatLedger
             {
                 var favorites = await client.GetFavoritesAsync();
                 await WriteDb(() => db.SaveFavorites(favorites));
+                StartupTiming.Mark("同期:お気に入り");
                 syncedFavoritesRevision = status.FavoritesRevision;
                 db.SetSynced("favorites", DateTime.UtcNow);
                 changed = true;
@@ -578,6 +594,7 @@ namespace BeatLedger
                 syncedPlaysInstance = status.InstanceId;
                 db.SetSynced("plays", DateTime.UtcNow);
                 if (added > 0) { changed = true; }
+                StartupTiming.Mark("同期:プレー");
             }
             if (await Plugins.PluginHost.SyncAsync(new Plugins.SyncContext { Status = status, NewInstance = newInstance, PlaysAdded = playsAdded, NewPlays = newPlays })) { changed = true; }
             /* Screenshots are saved a few seconds after the play is recorded: refresh the list every 10 seconds */
@@ -596,6 +613,7 @@ namespace BeatLedger
                 if (newInstance) { db.SetSynced("all", DateTime.UtcNow); }
                 syncedInstance = status.InstanceId;
             }
+            StartupTiming.Mark("同期:プラグイン・画像の一覧");
             UpdateSyncedLabel();
             if (changed) { ReloadViews(); }
         }
@@ -618,23 +636,24 @@ namespace BeatLedger
         {
             try
             {
+                static void T(string view, Action reload) => StartupTiming.Measure(" " + view, reload);
                 ResultMask.RivalSides = new[] { "SP", "DP" }.Where(side => db.GetRivals(side).Any(r => !r.Csv)).ToHashSet();
-                Plugins.PluginHost.Reload(db);
-                spView.Reload(db);
-                dpView.Reload(db);
-                spStats.Reload(db);
-                dpStats.Reload(db);
+                T("プラグイン", () => Plugins.PluginHost.Reload(db));
+                T("曲スコア一覧SP", () => spView.Reload(db));
+                T("曲スコア一覧DP", () => dpView.Reload(db));
+                T("統計SP", () => spStats.Reload(db));
+                T("統計DP", () => dpStats.Reload(db));
                 if (DoubleBattle.Show)
                 {
-                    foreach (var v in dbViews) { v.Reload(db); }
-                    foreach (var v in dbStats) { v.Reload(db); }
+                    T("DBの一覧", () => { foreach (var v in dbViews) { v.Reload(db); } });
+                    T("DBの統計", () => { foreach (var v in dbStats) { v.Reload(db); } });
                 }
-                spCompare.Reload(db);
-                dpCompare.Reload(db);
-                history.Reload(db);
-                pbHistory.Reload(db);
-                acCompare.Reload(db);
-                targets.Reload(db);
+                T("ライバル比較SP", () => spCompare.Reload(db));
+                T("ライバル比較DP", () => dpCompare.Reload(db));
+                T("プレー履歴", () => history.Reload(db));
+                T("自己ベスト更新", () => pbHistory.Reload(db));
+                T("AC比較", () => acCompare.Reload(db));
+                T("狙い目", () => targets.Reload(db));
             }
             catch (Exception e)
             {
