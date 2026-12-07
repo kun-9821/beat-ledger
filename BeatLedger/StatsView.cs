@@ -1,4 +1,4 @@
-namespace BeatLedger
+﻿namespace BeatLedger
 {
     /// <summary>
     /// Statistics of one play side (SP / DP): sub tabs for overall (by chart type), by level, by series,
@@ -61,7 +61,7 @@ namespace BeatLedger
             tabs.TabPages.Add(Page("Lv別", byLevel));
             tabs.TabPages.Add(Page("シリーズ別", bySeries));
 
-            tree.AfterSelect += (_, _) => ShowSelectedFolder();
+            tree.AfterSelect += (_, _) => folderTask = ShowSelectedFolderAsync();
             var right = new Panel { Dock = DockStyle.Fill };
             byFolder.Dock = DockStyle.Fill;
             right.Controls.Add(byFolder);
@@ -85,7 +85,7 @@ namespace BeatLedger
                        "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
             };
 
-            chkIncludeLocked.CheckedChanged += (_, _) => { RenderTables(); ShowSelectedFolder(); };
+            chkIncludeLocked.CheckedChanged += async (_, _) => { await RenderTablesAsync(); await ShowSelectedFolderAsync(); };
 
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
             top.Controls.Add(new Label { Text = "表示:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
@@ -97,7 +97,7 @@ namespace BeatLedger
             });
             player.Items.Add("自分");
             player.SelectedIndex = 0;
-            player.SelectedIndexChanged += (_, _) => { if (db != null) { UpdateAsOfControls(); LoadRows(); } };
+            player.SelectedIndexChanged += (_, _) => { if (db != null) { UpdateAsOfControls(); _ = LoadRowsAsync(); } };
 
             /* Arrow keys step the day one by one: count once the day has stayed for a moment */
             var asOfDelay = new System.Windows.Forms.Timer { Interval = 350 };
@@ -106,7 +106,7 @@ namespace BeatLedger
                 asOfDelay.Stop();
                 asOfDay = asOfPicker.Value.Date >= DateTime.Today ? null : asOfPicker.Value.Date;
                 UpdateAsOfControls();
-                if (db != null) { LoadRows(); }
+                if (db != null) { _ = LoadRowsAsync(); }
             };
             asOfPicker.ValueChanged += (_, _) =>
             {
@@ -119,7 +119,7 @@ namespace BeatLedger
                 if (asOfDay == null) { return; }
                 asOfDay = null;
                 UpdateAsOfControls();
-                if (db != null) { LoadRows(); }
+                if (db != null) { _ = LoadRowsAsync(); }
             };
             var asOfBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
             asOfBar.Controls.Add(new Label { Text = "時点:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
@@ -149,30 +149,44 @@ namespace BeatLedger
             return page;
         }
 
-        public void Reload(ScoreDatabase database)
+        /* The latest rows / tables / tree / folder asked for: an older read finishing later is dropped */
+        int rowsGeneration;
+        int tablesGeneration;
+        int treeGeneration;
+        int folderGeneration;
+        DateTime? historyStart;
+
+        /// <summary>Reads the database again (on the thread pool; the tables and the tree are filled when the reads are done)</summary>
+        public async Task ReloadAsync(ScoreDatabase database)
         {
             db = database;
-            var newRivals = db.GetRivals(playSide);
+            var me = CurrentPlayer.InfinitasId;
+            var (newRivals, player, start) = await db.ReadAsync(() =>
+            {
+                var hp = db.HistoryPlayer(me);
+                return (db.GetRivals(playSide), hp, hp == null ? null : db.HistoryStart(hp));
+            });
             if (!newRivals.Select(r => r.ToString()).SequenceEqual(rivals.Select(r => r.ToString())))
             {
                 var keep = SelectedRival;
                 rivals = newRivals;
-                player.BeginUpdate();
-                while (player.Items.Count > 1) { player.Items.RemoveAt(1); }
-                foreach (var r in rivals) { player.Items.Add(r); }
-                player.EndUpdate();
+                this.player.BeginUpdate();
+                while (this.player.Items.Count > 1) { this.player.Items.RemoveAt(1); }
+                foreach (var r in rivals) { this.player.Items.Add(r); }
+                this.player.EndUpdate();
                 var again = rivals.FirstOrDefault(r => r.Index == keep);
-                player.SelectedItem = again != null ? again : player.Items[0];
+                this.player.SelectedItem = again != null ? again : this.player.Items[0];
             }
-            historyPlayer = db.HistoryPlayer(CurrentPlayer.InfinitasId);
+            historyPlayer = player;
+            historyStart = start;
             UpdateAsOfControls();
-            LoadRows();
+            await LoadRowsAsync();
         }
 
         /// <summary>The day picker: from the first day of the player's history to today; disabled for a rival or without history</summary>
         void UpdateAsOfControls()
         {
-            var start = historyPlayer == null ? null : db?.HistoryStart(historyPlayer);
+            var start = historyPlayer == null ? null : historyStart;
             settingPicker = true;
             try
             {
@@ -196,38 +210,74 @@ namespace BeatLedger
                 : $"現在の自己ベスト。過去の日付を選ぶとその日の終了時点で集計します（{start.Value.ToLocalTime():yyyy/MM/dd} から）";
         }
 
-        void LoadRows()
+        async Task LoadRowsAsync()
         {
-            allRows = db.GetCharts(playSide, null, SelectedRival, CurrentAsOf);
+            int generation = ++rowsGeneration;
+            var rival = SelectedRival;
+            var asOf = CurrentAsOf;
+            List<ChartRow> rows;
+            try
+            {
+                rows = await db.ReadAsync(() => db.GetCharts(playSide, null, rival, asOf));
+            }
+            catch (Exception e)
+            {
+                if (generation == rowsGeneration) { folderTitle.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != rowsGeneration || IsDisposed) { return; }
+            allRows = rows;
             chartTypes = StatsCalculator.ChartTypesOf(allRows);
-            RenderTables();
-            ReloadTree();
+            await RenderTablesAsync();
+            await ReloadTreeAsync();
         }
 
-        /// <summary>Overall / level / series tables from the cached rows</summary>
-        void RenderTables()
+        /// <summary>Overall / level / series tables from the cached rows (counted on the thread pool)</summary>
+        async Task RenderTablesAsync()
         {
+            int generation = ++tablesGeneration;
             var all = allRows;
+            var types = chartTypes;
             bool locked = chkIncludeLocked.Checked;
-            overall.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(all, chartTypes), all, locked, DoubleBattle.IsDb(playSide))));
-
-            var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
-                .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
-            byLevel.SetTable(Mark(StatsCalculator.Build(levels, all, locked, DoubleBattle.IsDb(playSide))));
-
-            var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
-                .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
-            bySeries.SetTable(Mark(StatsCalculator.Build(series, all, locked, DoubleBattle.IsDb(playSide))));
+            bool isDb = DoubleBattle.IsDb(playSide);
+            var (o, l, s) = await Task.Run(() =>
+            {
+                var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
+                    .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
+                var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
+                    .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
+                return (StatsCalculator.Build(StatsCalculator.ByChartType(all, types), all, locked, isDb),
+                    StatsCalculator.Build(levels, all, locked, isDb),
+                    StatsCalculator.Build(series, all, locked, isDb));
+            });
+            if (generation != tablesGeneration || IsDisposed) { return; }
+            overall.SetTable(Mark(o));
+            byLevel.SetTable(Mark(l));
+            bySeries.SetTable(Mark(s));
         }
 
-        void ReloadTree()
+        async Task ReloadTreeAsync()
         {
+            int generation = ++treeGeneration;
+            var rival = SelectedRival;
+            var asOf = CurrentAsOf;
+            List<FolderGroupInfo> groups;
+            try
+            {
+                groups = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, asOf: asOf));
+            }
+            catch (Exception e)
+            {
+                if (generation == treeGeneration) { folderTitle.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != treeGeneration || IsDisposed) { return; }
+
             var selectedKey = tree.SelectedNode?.Name;
             var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
-
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            TreeSections.AddGroups(tree, db.GetFolderTree(playSide, SelectedRival, asOf: CurrentAsOf), g =>
+            TreeSections.AddGroups(tree, groups, g =>
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
                 foreach (var f in g.Folders)
@@ -251,18 +301,23 @@ namespace BeatLedger
             firstLoad = false;
             if (toSelect != null)
             {
-                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolder via AfterSelect (nodes are new objects) */
+                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolderAsync via AfterSelect (nodes are new objects) */
+                await folderTask;
             }
             else
             {
+                folderGeneration++;
                 byFolder.SetTable(null);
                 folderTitle.Text = "左のフォルダを選択してください";
             }
         }
 
-        void ShowSelectedFolder()
+        Task folderTask = Task.CompletedTask;
+
+        async Task ShowSelectedFolderAsync()
         {
             if (db == null || tree.SelectedNode == null) { return; }
+            int generation = ++folderGeneration;
             var node = tree.SelectedNode;
             if (TreeSections.IsHeading(node))
             {
@@ -270,19 +325,32 @@ namespace BeatLedger
                 folderTitle.Text = "左のフォルダを選択してください";
                 return;
             }
-            List<ChartRow> rows;
+            string condition = null;
             if (node.Tag is FolderInfo f)
             {
                 if (f.Count < 0) { byFolder.SetTable(null); folderTitle.Text = $"条件式エラー: {f.Condition}"; return; }
-                rows = db.GetCharts(playSide, f.Condition, SelectedRival, CurrentAsOf);
-                folderTitle.Text = $"{node.Parent.Text} / {f.Name}: {rows.Count} 譜面";
+                condition = f.Condition;
             }
-            else
+            var rival = SelectedRival;
+            var asOf = CurrentAsOf;
+            var types = chartTypes;
+            bool locked = chkIncludeLocked.Checked;
+            bool isDb = DoubleBattle.IsDb(playSide);
+            List<ChartRow> rows;
+            StatsTable table;
+            try
             {
-                rows = db.GetCharts(playSide, null, SelectedRival, CurrentAsOf);
-                folderTitle.Text = $"{node.Text}（全譜面）: {rows.Count} 譜面";
+                rows = await db.ReadAsync(() => db.GetCharts(playSide, condition, rival, asOf));
+                table = await Task.Run(() => StatsCalculator.Build(StatsCalculator.ByChartType(rows, types), rows, locked, isDb));
             }
-            byFolder.SetTable(Mark(StatsCalculator.Build(StatsCalculator.ByChartType(rows, chartTypes), rows, chkIncludeLocked.Checked, DoubleBattle.IsDb(playSide))));
+            catch (Exception e)
+            {
+                if (generation == folderGeneration) { folderTitle.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != folderGeneration || IsDisposed) { return; }
+            folderTitle.Text = node.Tag is FolderInfo fi ? $"{node.Parent.Text} / {fi.Name}: {rows.Count} 譜面" : $"{node.Text}（全譜面）: {rows.Count} 譜面";
+            byFolder.SetTable(Mark(table));
         }
     }
 

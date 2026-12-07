@@ -691,15 +691,15 @@ namespace BeatLedger
             views.Add(("曲スコア一覧SP", spView, () => spView.ReloadAsync(db)));
             views.Add(("曲スコア一覧DP", dpView, () => dpView.ReloadAsync(db)));
             foreach (var (v, c) in dbViews.Zip(DoubleBattle.Categories)) { views.Add(($"曲スコア一覧{c.code}", v, () => v.ReloadAsync(db))); }
-            views.Add(("統計SP", spStats, OnUi(() => spStats.Reload(db))));
-            views.Add(("統計DP", dpStats, OnUi(() => dpStats.Reload(db))));
-            foreach (var (v, c) in dbStats.Zip(DoubleBattle.Categories)) { views.Add(($"統計{c.code}", v, OnUi(() => v.Reload(db)))); }
+            views.Add(("統計SP", spStats, () => spStats.ReloadAsync(db)));
+            views.Add(("統計DP", dpStats, () => dpStats.ReloadAsync(db)));
+            foreach (var (v, c) in dbStats.Zip(DoubleBattle.Categories)) { views.Add(($"統計{c.code}", v, () => v.ReloadAsync(db))); }
             views.Add(("ライバル比較SP", spCompare, () => spCompare.ReloadAsync(db)));
             views.Add(("ライバル比較DP", dpCompare, () => dpCompare.ReloadAsync(db)));
             views.Add(("プレー履歴", history, OnUi(() => history.Reload(db))));
-            views.Add(("自己ベスト更新", pbHistory, OnUi(() => pbHistory.Reload(db))));
-            views.Add(("AC比較", acCompare, OnUi(() => acCompare.Reload(db))));
-            views.Add(("狙い目", targets, OnUi(() => targets.Reload(db))));
+            views.Add(("自己ベスト更新", pbHistory, () => pbHistory.ReloadAsync(db)));
+            views.Add(("AC比較", acCompare, () => acCompare.ReloadAsync(db)));
+            views.Add(("狙い目", targets, () => targets.ReloadAsync(db)));
             foreach (var (_, view, _) in views)
             {
                 view.VisibleChanged += (_, _) =>

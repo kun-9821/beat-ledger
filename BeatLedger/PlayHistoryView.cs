@@ -296,9 +296,11 @@ namespace BeatLedger
         public override string ToString() => Id == null ? "全員" : Names.FormatInfinitasId(Id) + (Id == CurrentPlayer.InfinitasId ? "（今のプレイヤー）" : "");
 
         /// <summary>Refresh the players of the combo box, keeping the selection (the current player at first)</summary>
-        public static void Fill(ComboBox player, ScoreDatabase db)
+        public static void Fill(ComboBox player, ScoreDatabase db) => Fill(player, db.GetPlayers());
+
+        /// <summary>The players of the history (read beforehand, as on the thread pool)</summary>
+        public static void Fill(ComboBox player, List<string> ids)
         {
-            var ids = db.GetPlayers();
             if (CurrentPlayer.InfinitasId != null && !ids.Contains(CurrentPlayer.InfinitasId)) { ids.Insert(0, CurrentPlayer.InfinitasId); }
             var keep = (player.SelectedItem as PlayerItem)?.Id ?? CurrentPlayer.InfinitasId;
             var items = new List<PlayerItem> { new PlayerItem((string)null) };

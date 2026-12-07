@@ -160,7 +160,7 @@ namespace BeatLedger
             top.Controls.Add(btnBaseline);
             top.Controls.Add(baselineInfo);
             btnBaseline.Click += (_, _) => ImportBaseline();
-            player.SelectedIndexChanged += (_, _) => Reload();
+            player.SelectedIndexChanged += (_, _) => { if (!filling) { Reload(); } };
             side.SelectedIndexChanged += (_, _) => Refill();
             search.TextChanged += (_, _) => Refill();
             foreach (var chk in new[] { chkLamp, chkGrade, chkEx, chkMiss, chkFirst }) { chk.CheckedChanged += (_, _) => Refill(); }
@@ -176,22 +176,51 @@ namespace BeatLedger
         }
 
         /// <summary>Refresh the player list and the updates (called after a sync)</summary>
-        public void Reload(ScoreDatabase database)
+        public async Task ReloadAsync(ScoreDatabase database)
         {
             db = database;
-            PlayerItem.Fill(player, db);
-            Reload();
+            var ids = await db.ReadAsync(db.GetPlayers);
+            filling = true;
+            try { PlayerItem.Fill(player, ids); }
+            finally { filling = false; }
+            await LoadAsync();
         }
 
-        void Reload()
+        bool filling;
+        int loadGeneration;
+
+        void Reload() => _ = LoadAsync();
+
+        /// <summary>The player's plays and their updates, read and computed on the thread pool</summary>
+        async Task LoadAsync()
         {
             if (db == null || player.SelectedItem == null) { return; }
-            var baselines = db.GetBaselines();
-            updates = Compute(db.GetPlays(((PlayerItem)player.SelectedItem).Id, null, null, null, null, null), baselines);
-            var id = BaselinePlayer();
-            baselineInfo.Text = id != null && baselines.takenAt.TryGetValue(id, out var at)
-                ? $"基準: {at.ToLocalTime():yyyy/MM/dd HH:mm} 時点のスコア"
-                : "基準なし（記録より前の自己ベストは不明）";
+            int generation = ++loadGeneration;
+            var id = ((PlayerItem)player.SelectedItem).Id;
+            var me = CurrentPlayer.InfinitasId;
+            List<PbUpdate> computed;
+            string info;
+            try
+            {
+                (computed, info) = await db.ReadAsync(() =>
+                {
+                    var baselines = db.GetBaselines();
+                    var found = Compute(db.GetPlays(id, null, null, null, null, null), baselines);
+                    var ids = db.GetPlayers();
+                    var basePlayer = id ?? me ?? (ids.Count == 1 ? ids[0] : null);
+                    return (found, basePlayer != null && baselines.takenAt.TryGetValue(basePlayer, out var at)
+                        ? $"基準: {at.ToLocalTime():yyyy/MM/dd HH:mm} 時点のスコア"
+                        : "基準なし（記録より前の自己ベストは不明）");
+                });
+            }
+            catch (Exception e)
+            {
+                if (generation == loadGeneration) { summary.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != loadGeneration || IsDisposed) { return; }
+            updates = computed;
+            baselineInfo.Text = info;
             Refill();
         }
 

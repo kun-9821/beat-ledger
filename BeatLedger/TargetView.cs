@@ -135,10 +135,10 @@ namespace BeatLedger
             Controls.Add(bar);
         }
 
-        public void Reload(ScoreDatabase database)
+        public async Task ReloadAsync(ScoreDatabase database)
         {
             db = database;
-            var imports = db.GetAcImports();
+            var imports = await db.ReadAsync(db.GetAcImports);
             filling = true;
             var keep = SelectedVersion ?? settings.TargetAcVersion ?? AllVersions;
             versionBox.BeginUpdate();
@@ -155,16 +155,17 @@ namespace BeatLedger
             var items = versionBox.Items.Cast<VersionItem>().ToList();
             versionBox.SelectedItem = items.FirstOrDefault(i => i.No == keep) ?? items.FirstOrDefault();
             filling = false;
-            ShowAll();
+            await ShowAllAsync();
         }
 
-        void ShowAll()
+        void ShowAll() => _ = ShowAllAsync();
+
+        Task ShowAllAsync()
         {
-            if (db == null) { return; }
+            if (db == null) { return Task.CompletedTask; }
             var ver = SelectedVersion;
             var name = ver == null ? null : VersionName(ver.Value);
-            sp.Reload(db, settings.Targets, ver, name);
-            dp.Reload(db, settings.Targets, ver, name);
+            return Task.WhenAll(sp.ReloadAsync(db, settings.Targets, ver, name), dp.ReloadAsync(db, settings.Targets, ver, name));
         }
 
         public IEnumerable<(string, string)> ExportInfo()
@@ -295,13 +296,28 @@ namespace BeatLedger
         }
 
         /// <param name="acVer">Arcade version for the AC再現 lists, null when no arcade score is imported</param>
-        public void Reload(ScoreDatabase database, TargetThresholds t, int? acVer, string acName)
+        int generation;
+
+        /// <summary>Reads and sorts the targets on the thread pool, then shows them</summary>
+        public async Task ReloadAsync(ScoreDatabase database, TargetThresholds t, int? acVer, string acName)
         {
             db = database;
+            int asked = ++generation;
+            var me = CurrentPlayer.InfinitasId;
+            List<Category> built;
+            try { built = await db.ReadAsync(() => Read(me, t, acVer, acName)); }
+            catch (Exception) { return; }
+            if (asked != generation || IsDisposed) { return; }
+            categories = built;
+            RebuildTree();
+        }
+
+        List<Category> Read(string me, TargetThresholds t, int? acVer, string acName)
+        {
             var charts = db.GetCharts(playSide, null);
             /* The scores are the core's current player's; combo breaks come from that player's plays */
             var players = db.GetPlayers();
-            var player = CurrentPlayer.InfinitasId ?? (players.Count == 1 ? players[0] : null);
+            var player = me ?? (players.Count == 1 ? players[0] : null);
             var breaks = player == null ? new Dictionary<(string, string), int>() : db.GetBestComboBreaks(player);
             foreach (var r in charts) { r.BestComboBreak = breaks.TryGetValue((r.SongId, r.Difficulty), out var cb) ? cb : null; }
             var dead = player == null ? new List<DeadPlay>() : db.GetDeadPlays(player);
@@ -317,8 +333,7 @@ namespace BeatLedger
                     .Select(g => g.OrderBy(a => a.AcMatch == ScoreDatabase.AcDuplicate).First());
                 ac = BestOfVersions(perVersion);
             }
-            categories = Build(charts, t, ac, acImported ? acName : null, dead);
-            RebuildTree();
+            return Build(charts, t, ac, acImported ? acName : null, dead);
         }
 
         /// <summary>

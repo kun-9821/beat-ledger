@@ -86,20 +86,26 @@ namespace BeatLedger
         MusicAliasResolver Resolver() => new(db.GetSongTitles(), settings.AcNormalizeTitles);
 
         /// <summary>Match the arcade titles again (aliases, the option or the INFINITAS songs may have changed) and redraw</summary>
-        public void Reload(ScoreDatabase database)
+        public void Reload(ScoreDatabase database) => _ = ReloadAsync(database);
+
+        /// <summary>Matches the arcade titles and reads the versions on the thread pool, then the two sides</summary>
+        public async Task ReloadAsync(ScoreDatabase database)
         {
             db = database;
-            var resolver = Resolver();
-            db.ResolveAcSongs(resolver);
-            aliasWarnings = resolver.Warnings.Count;
-            imports = db.GetAcImports();
-            FillVersions(settings.AcVersion);
+            bool normalize = settings.AcNormalizeTitles;
+            (aliasWarnings, imports) = await db.ReadAsync(() =>
+            {
+                var resolver = new MusicAliasResolver(db.GetSongTitles(), normalize);
+                db.ResolveAcSongs(resolver);
+                return (resolver.Warnings.Count, db.GetAcImports());
+            });
+            await FillVersions(settings.AcVersion);
         }
 
         int aliasWarnings;
 
         /// <summary>Versions that have a file, newest first; selects <paramref name="select"/> when it's there, else the newest</summary>
-        void FillVersions(int? select)
+        Task FillVersions(int? select)
         {
             filling = true;
             versionBox.BeginUpdate();
@@ -112,12 +118,12 @@ namespace BeatLedger
             var items = versionBox.Items.Cast<VersionItem>().ToList();
             versionBox.SelectedItem = items.FirstOrDefault(i => i.No == select) ?? items.FirstOrDefault();
             filling = false;
-            ShowVersion();
+            return ShowVersion();
         }
 
         static string DateOnly(string played) => string.IsNullOrEmpty(played) ? "-" : played.Length >= 10 ? played[..10] : played;
 
-        void ShowVersion()
+        Task ShowVersion()
         {
             var ver = SelectedVersion;
             btnDelete.Enabled = ver != null;
@@ -136,10 +142,7 @@ namespace BeatLedger
             }
             infoTip.SetToolTip(importInfo, detail);
             infoTip.SetToolTip(versionBox, detail);
-            foreach (var v in new[] { sp, dp })
-            {
-                v.SetVersion(db, ver, ver == null ? null : VersionName(ver.Value), files.Any(i => i.Side == v.PlaySide));
-            }
+            return Task.WhenAll(new[] { sp, dp }.Select(v => v.SetVersion(db, ver, ver == null ? null : VersionName(ver.Value), files.Any(i => i.Side == v.PlaySide))));
         }
 
         bool CanImport()
@@ -400,7 +403,7 @@ namespace BeatLedger
             preset.SelectedIndexChanged += (_, _) => RebuildTree();
             chkHidden.CheckedChanged += (_, _) => Reload();
             chkPlayed.CheckedChanged += (_, _) => Reload();
-            tree.AfterSelect += (_, _) => ShowSelectedFolder();
+            tree.AfterSelect += (_, _) => folderTask = ShowSelectedFolderAsync();
             list.EditRequested += EditAcScore;
             list.IncludeHidden = cross.IncludeHidden = () => chkHidden.Checked;
             cross.CellOpened += (title, rows) =>
@@ -468,50 +471,94 @@ namespace BeatLedger
         }
 
         /// <summary>Show one arcade version (null: none imported); <paramref name="hasFile"/> = this side has a file of that version</summary>
-        public void SetVersion(ScoreDatabase database, int? ver, string name, bool hasFile)
+        public Task SetVersion(ScoreDatabase database, int? ver, string name, bool hasFile)
         {
             db = database;
             acVer = ver;
             acVerName = name;
             imported = hasFile;
-            Reload();
+            return ReloadAsync();
         }
 
-        void Reload()
+        void Reload() => _ = ReloadAsync();
+
+        /* The latest side / tree / folder asked for: an older read finishing later is dropped */
+        int sideGeneration;
+        int treeGeneration;
+        int folderGeneration;
+        Task folderTask = Task.CompletedTask;
+
+        /// <summary>The side's counts, then the tree and the selected folder (read and counted on the thread pool)</summary>
+        async Task ReloadAsync()
         {
+            int generation = ++sideGeneration;
             if (!HasData)
             {
                 sideSummary.Text = acVer == null
                     ? "AC のスコア CSV を取り込むと、ここに INF と AC の比較が出ます"
                     : $"{acVerName} の {PlaySide} の CSV は取り込まれていません";
-                RebuildTree();
+                await RebuildTreeAsync();
                 return;
             }
-            var all = db.GetAcCharts(PlaySide, acVer.Value, null, ScopeCond);
+            int ver = acVer.Value;
+            var scopeCond = ScopeCond;
+            bool hidden = chkHidden.Checked, played = chkPlayed.Checked;
+            string counts, record;
+            try
+            {
+                (counts, record) = await db.ReadAsync(() =>
+                {
+                    var all = db.GetAcCharts(PlaySide, ver, null, scopeCond);
+                    return (AcCounts.Of(all, hidden).Text, AcRecord.Of(all, hidden, played).Text);
+                });
+            }
+            catch (Exception e)
+            {
+                if (generation == sideGeneration) { sideSummary.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != sideGeneration || IsDisposed) { return; }
             var scopeLabel = scope == "all" ? "" : $"［{ScopeText}］";
-            sideRecord = AcRecord.Of(all, chkHidden.Checked, chkPlayed.Checked).Text;
-            sideSummary.Text = $"{PlaySide} 全体{scopeLabel}（AC {acVerName}）　" + AcCounts.Of(all, chkHidden.Checked).Text + $"　｜　INF の勝敗　{sideRecord}";
-            RebuildTree();
+            sideRecord = record;
+            sideSummary.Text = $"{PlaySide} 全体{scopeLabel}（AC {acVerName}）　" + counts + $"　｜　INF の勝敗　{sideRecord}";
+            await RebuildTreeAsync();
         }
 
         string sideRecord = "";
 
-        void RebuildTree()
+        void RebuildTree() => _ = RebuildTreeAsync();
+
+        async Task RebuildTreeAsync()
         {
+            int generation = ++treeGeneration;
             if (!HasData)
             {
+                folderGeneration++;
                 tree.Nodes.Clear();
                 list.SetRows(new List<AcChartRow>());
                 cross.SetRows(new List<AcChartRow>());
                 folderSummary.Text = "";
                 return;
             }
+            int ver = acVer.Value;
+            var filter = Filter;
+            int total;
+            List<FolderGroupInfo> groups;
+            try
+            {
+                (total, groups) = await db.ReadAsync(() => (db.GetAcCharts(PlaySide, ver, null, filter).Count, db.GetAcFolderTree(PlaySide, ver, filter)));
+            }
+            catch (Exception e)
+            {
+                if (generation == treeGeneration) { folderSummary.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != treeGeneration || IsDisposed) { return; }
             var selectedKey = tree.SelectedNode?.Name;
             var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
             tree.BeginUpdate();
             tree.Nodes.Clear();
-            int total = db.GetAcCharts(PlaySide, acVer.Value, null, Filter).Count;
-            TreeSections.AddGroups(tree, db.GetAcFolderTree(PlaySide, acVer.Value, Filter), g =>
+            TreeSections.AddGroups(tree, groups, g =>
             {
                 var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
                 foreach (var f in g.Folders)
@@ -528,10 +575,12 @@ namespace BeatLedger
             firstLoad = false;
             if (toSelect != null)
             {
-                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolder (nodes are new objects) */
+                tree.SelectedNode = toSelect; /* triggers ShowSelectedFolderAsync (nodes are new objects) */
+                await folderTask;
             }
             else
             {
+                folderGeneration++;
                 list.SetRows(new List<AcChartRow>());
                 cross.SetRows(new List<AcChartRow>());
                 folderSummary.Text = "左のフォルダを選択してください";
@@ -546,9 +595,10 @@ namespace BeatLedger
             return (null, node.Name == "all" ? "全譜面" : $"{node.Text}（全譜面）");
         }
 
-        void ShowSelectedFolder()
+        async Task ShowSelectedFolderAsync()
         {
             if (!HasData) { return; }
+            int generation = ++folderGeneration;
             var selected = SelectedFolder();
             if (selected == null)
             {
@@ -558,13 +608,32 @@ namespace BeatLedger
                 return;
             }
             var (condition, title) = selected.Value;
-            var shown = db.GetAcCharts(PlaySide, acVer.Value, condition, Filter);
-            var folderAll = db.GetAcCharts(PlaySide, acVer.Value, condition, ScopeCond);
+            int ver = acVer.Value;
+            var filter = Filter;
+            var scopeCond = ScopeCond;
+            bool hidden = chkHidden.Checked, played = chkPlayed.Checked;
+            List<AcChartRow> shown;
+            string counts, record;
+            try
+            {
+                (shown, counts, record) = await db.ReadAsync(() =>
+                {
+                    var rows = db.GetAcCharts(PlaySide, ver, condition, filter);
+                    var folderAll = db.GetAcCharts(PlaySide, ver, condition, scopeCond);
+                    return (rows, AcCounts.Of(folderAll, hidden).Text, AcRecord.Of(folderAll, hidden, played).Text);
+                });
+            }
+            catch (Exception e)
+            {
+                if (generation == folderGeneration) { folderSummary.Text = $"読み込みに失敗しました: {e.Message}"; }
+                return;
+            }
+            if (generation != folderGeneration || IsDisposed) { return; }
             if (scope != "all") { title += $"［{ScopeText}］"; }
             list.SetRows(shown);
             cross.SetRows(shown);
             var name = (preset.SelectedItem as Preset)?.Name ?? "";
-            folderSummary.Text = $"{title}　{AcCounts.Of(folderAll, chkHidden.Checked).Text}　｜　INF の勝敗　{AcRecord.Of(folderAll, chkHidden.Checked, chkPlayed.Checked).Text}" +
+            folderSummary.Text = $"{title}　{counts}　｜　INF の勝敗　{record}" +
                                  $"　｜　表示（{name}）: {shown.Count:N0} 譜面";
         }
 
