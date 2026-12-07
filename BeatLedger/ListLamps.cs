@@ -29,6 +29,21 @@ namespace BeatLedger
             list.DrawSubItem += DrawSubItem;
             timer.Tick += (_, _) => Tick();
             timer.Enabled = true;
+            /* Moved to a monitor of another DPI the marks grow but the column doesn't (only the DJ LEVEL was left): widened
+               after the list has scaled its columns */
+            list.DpiChangedAfterParent += (_, _) =>
+            {
+                if (list.IsHandleCreated) { list.BeginInvoke(FitWidth); }
+            };
+            /* The columns made before the window was shown were measured at the DPI of the primary monitor */
+            list.HandleCreated += (_, _) => list.BeginInvoke(FitWidth);
+        }
+
+        /// <summary>Widens the mark column to show the whole mark at the list's DPI (never narrows it)</summary>
+        public void FitWidth()
+        {
+            if (list.IsDisposed || !HasColumn) { return; }
+            if (list.Columns[0].Width < MinWidth) { list.Columns[0].Width = MinWidth; }
         }
 
         /// <summary>Default width of the column (at 96 dpi)</summary>
