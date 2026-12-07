@@ -30,13 +30,13 @@ namespace BeatLedger
         /// <summary>
         /// Like the game: the DJ LEVEL the score is nearer to, with the EX score above it ("AA+100") or short of it ("AAA-50").
         /// The half way point between two levels goes to the upper one ("MAX-" from 17/18 of the maximum). F is from 0, E from 2/9.
-        /// "-" at MAX, "" when not played or the notes are unknown
+        /// "MAX" at MAX (MAX±0), "" when not played or the notes are unknown
         /// </summary>
         public static string Text(ChartRow r)
         {
             if (!Played(r) || r.ExScore is not int ex || r.Notes <= 0) { return ""; }
             int max = r.Notes * 2;
-            if (ex >= max) { return "-"; }
+            if (ex >= max) { return "MAX"; }
             int k = 8;
             while (k >= 2 && ex * 9 < max * k) { k--; } /* current level k (2 E .. 8 AAA), below 2 is F */
             int low = k >= 2 ? k : 0;   /* level borders in ninths: F 0, E 2 .. AAA 8, MAX 9 */

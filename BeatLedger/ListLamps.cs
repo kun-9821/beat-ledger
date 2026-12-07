@@ -87,11 +87,43 @@ namespace BeatLedger
             return lamp * 100 + dj;
         }
 
+        /// <summary>Columns whose "MAX" is drawn in rainbow letters</summary>
+        static readonly HashSet<string> MaxColumns = new() { "DJ LEVEL", DjLevelBorder.Header };
+
+        Font boldFont;
+
+        /// <summary>"MAX" of the DJ LEVEL columns in rainbow letters (white on the selection's color)</summary>
+        bool DrawMax(DrawListViewSubItemEventArgs e)
+        {
+            if (e.SubItem?.Text != "MAX" || e.ColumnIndex >= list.Columns.Count || !MaxColumns.Contains(list.Columns[e.ColumnIndex].Text)) { return false; }
+            var b = e.Bounds;
+            bool selected = e.Item.Selected;
+            bool highlighted = selected && list.Focused;
+            var back = selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : e.SubItem.BackColor;
+            using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
+            boldFont ??= new Font(list.Font, FontStyle.Bold);
+            var size = e.Graphics.MeasureString("MAX", boldFont);
+            var align = list.Columns[e.ColumnIndex].TextAlign;
+            float x = align == HorizontalAlignment.Right ? b.Right - size.Width - painter.Px(2)
+                : align == HorizontalAlignment.Center ? b.Left + (b.Width - size.Width) / 2
+                : b.Left + painter.Px(2);
+            var at = new RectangleF(x, b.Top + (b.Height - size.Height) / 2, size.Width, size.Height);
+            var clip = e.Graphics.Clip;
+            e.Graphics.SetClip(b);
+            e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            using (Brush text = highlighted ? new SolidBrush(SystemColors.HighlightText) : LampPainter.RainbowBrush(at))
+            {
+                e.Graphics.DrawString("MAX", boldFont, text, at.Location);
+            }
+            e.Graphics.Clip = clip;
+            return true;
+        }
+
         void DrawSubItem(object sender, DrawListViewSubItemEventArgs e)
         {
             if (e.ColumnIndex != 0 || !HasColumn || e.Item?.Tag is not ChartRow r)
             {
-                e.DrawDefault = true;
+                if (!DrawMax(e)) { e.DrawDefault = true; }
                 return;
             }
             var b = e.Bounds;
@@ -134,6 +166,7 @@ namespace BeatLedger
         {
             timer.Dispose();
             painter.Dispose();
+            boldFont?.Dispose();
         }
     }
 }

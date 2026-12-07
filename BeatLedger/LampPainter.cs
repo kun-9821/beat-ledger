@@ -138,10 +138,11 @@ namespace BeatLedger
                 _ => Color.FromArgb(130, 130, 130),
             };
             using var font = new Font("Segoe UI", Px(10f), FontStyle.Bold, GraphicsUnit.Pixel);
-            using var brush = new SolidBrush(color);
             /* Measured without padding; squeezed horizontally when wider than the area (AAA / MAX were cut to 2 letters) */
             var format = StringFormat.GenericTypographic;
             var size = g.MeasureString(text, font, PointF.Empty, format);
+            /* MAX in rainbow letters */
+            using Brush brush = rank == 10 ? RainbowBrush(new RectangleF(0, 0, size.Width, size.Height)) : new SolidBrush(color);
             float room = width - BarWidth - Px(1);
             float squeeze = Math.Min(1f, room / size.Width);
             var state = g.Save();
@@ -157,6 +158,26 @@ namespace BeatLedger
             Color.FromArgb(255, 60, 60), Color.FromArgb(255, 170, 40), Color.FromArgb(250, 230, 40), Color.FromArgb(60, 210, 90),
             Color.FromArgb(40, 200, 230), Color.FromArgb(70, 110, 255), Color.FromArgb(200, 80, 240),
         };
+
+        /// <summary>The rainbow of text on white (deeper than the FULL COMBO lamp's: yellow and cyan are hard to read on white)</summary>
+        static readonly Color[] TextRainbowColors =
+        {
+            Color.FromArgb(225, 40, 40), Color.FromArgb(240, 130, 0), Color.FromArgb(200, 165, 0), Color.FromArgb(40, 160, 60),
+            Color.FromArgb(0, 150, 200), Color.FromArgb(50, 90, 230), Color.FromArgb(165, 60, 220),
+        };
+
+        /// <summary>A brush painting a rainbow from left to right over the rectangle (the letters of MAX)</summary>
+        public static Brush RainbowBrush(RectangleF r)
+        {
+            if (r.Width < 1 || r.Height < 1) { return new SolidBrush(TextRainbowColors[0]); }
+            var brush = new LinearGradientBrush(r, TextRainbowColors[0], TextRainbowColors[^1], LinearGradientMode.Horizontal);
+            brush.InterpolationColors = new ColorBlend
+            {
+                Colors = TextRainbowColors,
+                Positions = Enumerable.Range(0, TextRainbowColors.Length).Select(i => i / (float)(TextRainbowColors.Length - 1)).ToArray(),
+            };
+            return brush;
+        }
 
         /// <summary>Color of the rainbow at t (0 .. 1, wraps around to red)</summary>
         static Color Rainbow(double t)
