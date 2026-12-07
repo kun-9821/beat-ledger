@@ -59,7 +59,7 @@ namespace BeatLedger
         const int PeriodCustom = 4;
         readonly ComboBox side = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
         readonly TextBox search = new() { Width = 200, PlaceholderText = "曲名で絞り込み" };
-        readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
+        readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
         readonly string fixedSong, fixedDifficulty, fixedDbCategory;
         ScoreDatabase db;
         int sortColumn = 0;

@@ -68,7 +68,7 @@ namespace BeatLedger
         readonly CheckBox chkFirst = new() { Text = "初記録も含める", AutoSize = true, Checked = false, Padding = new Padding(12, 4, 0, 0) };
         readonly CheckBox chkShowBest = new() { Text = "自己ベストを併記", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
         readonly CheckBox chkDanAssist = new() { Text = "ASSIST → 段位Gクリアも更新", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
-        readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 4, 0, 0) };
+        readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
         readonly Button btnBaseline = new() { Text = "基準を取り込む...", AutoSize = true, Margin = new Padding(16, 2, 3, 2) };
         readonly Label baselineInfo = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(2, 7, 0, 0) };
         readonly ClientSettings settings;
