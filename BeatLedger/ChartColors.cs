@@ -3,7 +3,7 @@ namespace BeatLedger
     /// <summary>
     /// Text colors of the chart types (BEGINNER green, NORMAL blue, HYPER yellow, ANOTHER red, LEGGENDARIA purple, as the
     /// difficulty colors of the game and the score sites), darkened to be read on the white of the lists. Used for the chart and
-    /// Lv columns
+    /// Lv columns, and the title of a LEGGENDARIA
     /// </summary>
     static class ChartColors
     {
@@ -29,13 +29,14 @@ namespace BeatLedger
             };
         }
 
-        /// <summary>The chart and Lv columns colored by the chart type</summary>
-        public static bool Colored(string header) => header == "譜面" || header == "Lv" || header == "INF Lv";
+        /// <summary>The chart and Lv columns colored by the chart type (the title only for a LEGGENDARIA)</summary>
+        public static bool Colored(string header, Color color) =>
+            header == "譜面" || header == "Lv" || header == "INF Lv" || (header == "曲名" && color == Leggendaria);
 
-        /// <summary>Colors the cell of a chart / Lv column with the chart's color (the item then keeps the styles of its cells)</summary>
+        /// <summary>Colors the cell of a chart / Lv / title column with the chart's color (the item then keeps the styles of its cells)</summary>
         public static void Paint(ListViewItem item, ListViewItem.ListViewSubItem sub, string header, string chart)
         {
-            if (!Colored(header) || Of(chart) is not Color color) { return; }
+            if (Of(chart) is not Color color || !Colored(header, color)) { return; }
             item.UseItemStyleForSubItems = false;
             sub.ForeColor = color;
         }

@@ -772,6 +772,7 @@ namespace BeatLedger
         ListViewItem ToItem(AcChartRow r)
         {
             var item = new ListViewItem(columns[0].Text(r)) { Tag = r, UseItemStyleForSubItems = false };
+            ChartColors.Paint(item, item.SubItems[0], columns[0].Header, r.ChartType);
             for (int i = 1; i < columns.Length; i++)
             {
                 var sub = item.SubItems.Add(columns[i].Text(r) ?? "");
