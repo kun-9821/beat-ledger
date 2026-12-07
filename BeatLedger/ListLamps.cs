@@ -100,7 +100,7 @@ namespace BeatLedger
             using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
             var combo = Of(r);
             if (combo.lamp <= 0 && combo.dj <= 0) { return; }
-            int frame = animate ? (shownFrame < 0 ? LampPainter.CurrentFrame : shownFrame) : 0;
+            int frame = animate ? (shownFrame < 0 ? LampPainter.CurrentFrame : shownFrame) : LampPainter.Static;
             var image = painter.Image(combo, frame, showDj: true);
             var clip = e.Graphics.Clip;
             e.Graphics.SetClip(b);

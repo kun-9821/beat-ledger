@@ -112,7 +112,7 @@ namespace BeatLedger
 
         static bool Animated(int lamp) => LampPainter.Animated(lamp);
 
-        int CurrentFrame => animate ? LampPainter.CurrentFrame : 0;
+        int CurrentFrame => animate ? LampPainter.CurrentFrame : LampPainter.Static;
 
         void DrawNode(object sender, DrawTreeNodeEventArgs e)
         {
@@ -129,7 +129,7 @@ namespace BeatLedger
             using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
             if (n.combo.lamp > 0 || n.combo.dj > 0)
             {
-                e.Graphics.DrawImage(painter.Image(n.combo, shownFrame < 0 ? 0 : shownFrame, showDj), b.Left, b.Top + (b.Height - Height) / 2);
+                e.Graphics.DrawImage(painter.Image(n.combo, shownFrame < 0 ? CurrentFrame : shownFrame, showDj), b.Left, b.Top + (b.Height - Height) / 2);
             }
             var text = new Rectangle(b.Left + Width + Gap, b.Top, Math.Max(0, b.Width - Width - Gap), b.Height);
             TextRenderer.DrawText(e.Graphics, n.label, tree.Font, text, fore,

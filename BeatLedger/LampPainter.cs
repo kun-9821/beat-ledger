@@ -15,6 +15,9 @@ namespace BeatLedger
         public const int Frames = 30;
         public const int FrameMs = 66; /* one cycle 2 s */
 
+        /// <summary>The frame of a lamp not animated (the folder lamps' check off): EXHARD is the orange between its red and yellow</summary>
+        public const int Static = Frames;
+
         readonly Control control;
         readonly Dictionary<(int lamp, int dj, int frame, bool showDj, float scale), Bitmap> cache = new();
 
@@ -64,7 +67,8 @@ namespace BeatLedger
         {
             var rect = new RectangleF(Px(2), Px(1), Px(6), Height - Px(2));
             using var path = Rounded(rect, Px(2));
-            double phase = frame / (double)Frames; /* 0 .. 1 */
+            bool still = frame >= Frames;
+            double phase = still ? 0 : frame / (double)Frames; /* 0 .. 1 */
             Color border;
             if (lamp == 7)
             {
@@ -94,8 +98,11 @@ namespace BeatLedger
                 }
                 else if (lamp == 6)
                 {
-                    /* EXHARD: pulses between yellow and pale yellow */
-                    fill = Mix(fill, Color.FromArgb(255, 252, 215), (1 - Math.Cos(phase * 2 * Math.PI)) / 2 * 0.8);
+                    /* EXHARD: flashes yellow and red by turns, as in the game (twice a cycle, a short fade between);
+                       still, the orange between them */
+                    double t = still ? 0.5 : Math.Clamp((1 - Math.Cos(phase * 4 * Math.PI)) / 2 * 3 - 1, 0, 1);
+                    fill = Mix(fill, ExHardRed, t);
+                    edge = Mix(edge, Color.FromArgb(140, 20, 20), t);
                 }
                 using var brush = new SolidBrush(fill);
                 g.FillPath(brush, path);
@@ -104,6 +111,8 @@ namespace BeatLedger
             using var pen = new Pen(border, Math.Max(1, Scale));
             g.DrawPath(pen, path);
         }
+
+        static readonly Color ExHardRed = Color.FromArgb(230, 35, 35);
 
         static (Color fill, Color edge) LampColors(int lamp) => lamp switch
         {
