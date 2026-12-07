@@ -98,9 +98,9 @@ namespace BeatLedger
                 }
                 else if (lamp == 6)
                 {
-                    /* EXHARD: flashes yellow and red by turns, as in the game (twice a cycle, a short fade between);
-                       still, the orange between them */
-                    double t = still ? 0.5 : Math.Clamp((1 - Math.Cos(phase * 4 * Math.PI)) / 2 * 3 - 1, 0, 1);
+                    /* EXHARD: yellow and red by turns, as in the game, through orange (every frame a shade between them) at the
+                       pace of FULL COMBO's rainbow (one round a cycle); still, the orange between them */
+                    double t = still ? 0.5 : (1 - Math.Cos(phase * 2 * Math.PI)) / 2;
                     fill = Mix(fill, ExHardRed, t);
                     edge = Mix(edge, Color.FromArgb(140, 20, 20), t);
                 }
