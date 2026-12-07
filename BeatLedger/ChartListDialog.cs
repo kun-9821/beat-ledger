@@ -58,7 +58,7 @@ namespace BeatLedger
                 .Select(r =>
                 {
                     var item = new ListViewItem(columns[0].Text(r)) { Tag = r };
-                    foreach (var c in columns.Skip(1)) { item.SubItems.Add(c.Text(r) ?? ""); }
+                    foreach (var c in columns.Skip(1)) { ChartColors.Paint(item, item.SubItems.Add(c.Text(r) ?? ""), c.Header, r.ChartType); }
                     return item;
                 }).ToArray());
             list.ColumnClick += (_, e) =>

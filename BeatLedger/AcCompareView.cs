@@ -775,6 +775,7 @@ namespace BeatLedger
             for (int i = 1; i < columns.Length; i++)
             {
                 var sub = item.SubItems.Add(columns[i].Text(r) ?? "");
+                ChartColors.Paint(item, sub, columns[i].Header, r.ChartType);
                 if (columns[i].Header == "比較")
                 {
                     sub.ForeColor = sub.Text == "INF▲" ? InfBetter : sub.Text == "AC▲" ? AcBetter : SystemColors.GrayText;

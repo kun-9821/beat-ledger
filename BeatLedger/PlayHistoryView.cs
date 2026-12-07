@@ -198,7 +198,7 @@ namespace BeatLedger
             list.Items.AddRange(rows.Select(r =>
             {
                 var item = new ListViewItem(Columns[0].Text(r)) { Tag = r };
-                foreach (var c in Columns.Skip(1)) { item.SubItems.Add(c.Text(r) ?? ""); }
+                foreach (var c in Columns.Skip(1)) { ChartColors.Paint(item, item.SubItems.Add(c.Text(r) ?? ""), c.Header, r.DifficultyLabel); }
                 return item;
             }).ToArray());
             list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);

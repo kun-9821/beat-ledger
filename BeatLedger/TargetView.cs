@@ -470,6 +470,7 @@ namespace BeatLedger
             for (int i = 1; i < columns.Length; i++)
             {
                 var sub = item.SubItems.Add(columns[i].Text(t) ?? "");
+                ChartColors.Paint(item, sub, columns[i].Header, t.Chart.ChartType);
                 if (columns[i].Header == "DJ LEVEL" && DjLevelBorder.IsMaxMinus(t.Chart))
                 {
                     item.UseItemStyleForSubItems = false;
