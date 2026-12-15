@@ -403,12 +403,24 @@
     var el = $('lightbox');
     if (on === docked()) { return; }
     el.classList.toggle('docked', on);
-    if (on) { $('tab-pb').querySelector('.body').appendChild(el); } else { lbHome.insertBefore(el, lbAfter); }
+    if (on) {
+      /* The bar between the list and the viewer, dragged to size them */
+      var body = $('tab-pb').querySelector('.body');
+      body.appendChild($('pb-split'));
+      body.appendChild(el);
+      applySize();
+    } else {
+      lbHome.insertBefore(el, lbAfter);
+      el.style.flexBasis = '';
+    }
+    showSplit();
   }
+  function showSplit() { $('pb-split').classList.toggle('on', docked() && !$('lightbox').hidden); }
   function openImage(i) {
     lb.list = shown.filter(function (r) { return r.img; });
     lb.pos = Math.max(0, lb.list.findIndex(function (r) { return r.i === i; }));
     $('lightbox').hidden = false;
+    showSplit();
     showImage();
   }
   function showImage() {
@@ -455,6 +467,7 @@
   function closeImage() {
     $('lightbox').hidden = true;
     $('lbImg').removeAttribute('src');
+    showSplit();
   }
   $('pb-list').tBodies[0].addEventListener('click', function (e) {
     var b = e.target.closest('.shot');
@@ -525,19 +538,58 @@
     });
   });
   $('pb-viewexit').addEventListener('click', function () { location.hash = '#pb'; });
-  /* The view of several: the list and the result screen side by side, or the screen above the list (the viewer's choice is remembered) */
-  var LAYOUT_KEY = 'rsm.pb.stack';
+  /* The view of several: the list above the result screen (the default), or side by side; the share of the viewer set by dragging the bar
+     between them. The viewer's choices are remembered (rsm.pb.layout: stack / side, rsm.pb.size.<layout>: the viewer's share) */
+  var LAYOUT_KEY = 'rsm.pb.layout';
+  function stacked() { return $('tab-pb').classList.contains('stack'); }
   function setStack(on) {
     $('tab-pb').classList.toggle('stack', on);
     $('pb-layout').textContent = on ? '左右に並べる' : '上下に並べる';
-    try { localStorage.setItem(LAYOUT_KEY, on ? '1' : '0'); } catch (e) { /* only for this visit */ }
+    applySize();
   }
-  try { setStack(localStorage.getItem(LAYOUT_KEY) === '1'); } catch (e) { setStack(false); }
+  function wide() { return window.matchMedia('(min-width: 761px)').matches; }
+  /* The viewer's share of the list's area (0.15 to 0.85), on a wide screen only (a phone has the viewer above, sized by itself) */
+  function sizeKey() { return 'rsm.pb.size.' + (stacked() ? 'stack' : 'side'); }
+  function applySize() {
+    var share = null;
+    try { share = Number(localStorage.getItem(sizeKey())) || null; } catch (e) { /* no storage */ }
+    $('lightbox').style.flexBasis = docked() && wide() && share ? (share * 100).toFixed(1) + '%' : '';
+  }
+  var savedLayout = null;
+  try { savedLayout = localStorage.getItem(LAYOUT_KEY); } catch (e) { /* no storage */ }
+  setStack(savedLayout !== 'side');
   $('pb-layout').addEventListener('click', function () {
-    setStack(!$('tab-pb').classList.contains('stack'));
+    setStack(!stacked());
+    try { localStorage.setItem(LAYOUT_KEY, stacked() ? 'stack' : 'side'); } catch (e) { /* only for this visit */ }
     var tr = $('pb-list').querySelector('tr.target');
     if (tr) { tr.scrollIntoView({ block: 'nearest' }); }
   });
+  window.addEventListener('resize', applySize);
+  (function () {
+    var split = $('pb-split'), dragging = false;
+    split.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      split.setPointerCapture(e.pointerId);
+      split.classList.add('drag');
+      e.preventDefault();
+    });
+    split.addEventListener('pointermove', function (e) {
+      if (!dragging) { return; }
+      var rect = split.parentNode.getBoundingClientRect();
+      var share = stacked() ? (rect.bottom - e.clientY) / rect.height : (rect.right - e.clientX) / rect.width;
+      share = Math.min(0.85, Math.max(0.15, share));
+      $('lightbox').style.flexBasis = (share * 100).toFixed(1) + '%';
+      try { localStorage.setItem(sizeKey(), share.toFixed(3)); } catch (err) { /* only for this visit */ }
+    });
+    function end() { dragging = false; split.classList.remove('drag'); }
+    split.addEventListener('pointerup', end);
+    split.addEventListener('pointercancel', end);
+    /* A double click puts the bar back in the middle */
+    split.addEventListener('dblclick', function () {
+      try { localStorage.removeItem(sizeKey()); } catch (e) { /* no storage */ }
+      applySize();
+    });
+  })();
   function hashOf(keys) { return 'pb/sel/' + keys.map(function (k) { return shortId(byKey[k]); }).join(','); }
 
   /* The view of several (#pb/sel/<id>,...): only those rows, every filter off, the first result screen beside the list */
