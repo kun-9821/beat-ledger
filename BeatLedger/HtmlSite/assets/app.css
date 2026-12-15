@@ -227,9 +227,11 @@ table.stats td.x-inf:hover, table.stats td.x-ac:hover, table.stats td.x-same:hov
 .summary { padding: 6px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 
 .lightbox {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, .88); display: flex; flex-direction: column; z-index: 20;
+  position: fixed; inset: 0; background: rgba(0, 0, 0, .78); display: flex; flex-direction: column; z-index: 20;
 }
 .lightbox[hidden] { display: none; }
+/* The page shows faintly through the overlay; the texts at the top on a darker band to stay readable */
+.lightbox:not(.docked) .lb-bar { background: rgba(0, 0, 0, .55); }
 .lb-bar { display: flex; align-items: flex-start; gap: 6px; padding: 8px 12px; color: #fff; }
 /* Song [chart], the update in short and the date: wraps on a phone */
 .lb-text { flex: 1; min-width: 0; }
@@ -266,7 +268,12 @@ tr.chosen .chk::before { content: '☑'; }
 #tab-pb.selecting .listwrap { padding-bottom: 56px; }
 .viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; background: var(--target); border-bottom: 1px solid var(--line); }
 #tab-pb.viewing .filters, #tab-pb.viewing #pb-tree, #tab-pb.viewing .selbar { display: none; }
-.lightbox.docked { position: static; flex: 0 0 50%; min-width: 0; z-index: auto; }
+.lightbox.docked { position: static; flex: 0 0 50%; min-width: 0; z-index: auto; background: #1b1b1b; }
+/* 上下に並べる: the result screen above the list (a phone always has it so) */
+@media (min-width: 761px) {
+  #tab-pb.stack .body { flex-direction: column; }
+  #tab-pb.stack .lightbox.docked { order: -1; flex: 0 0 55%; min-height: 0; }
+}
 #tab-pb.viewing #pb-list tbody tr[data-i] { cursor: pointer; }
 
 .dialog { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; z-index: 10; }

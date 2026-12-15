@@ -525,6 +525,19 @@
     });
   });
   $('pb-viewexit').addEventListener('click', function () { location.hash = '#pb'; });
+  /* The view of several: the list and the result screen side by side, or the screen above the list (the viewer's choice is remembered) */
+  var LAYOUT_KEY = 'rsm.pb.stack';
+  function setStack(on) {
+    $('tab-pb').classList.toggle('stack', on);
+    $('pb-layout').textContent = on ? '左右に並べる' : '上下に並べる';
+    try { localStorage.setItem(LAYOUT_KEY, on ? '1' : '0'); } catch (e) { /* only for this visit */ }
+  }
+  try { setStack(localStorage.getItem(LAYOUT_KEY) === '1'); } catch (e) { setStack(false); }
+  $('pb-layout').addEventListener('click', function () {
+    setStack(!$('tab-pb').classList.contains('stack'));
+    var tr = $('pb-list').querySelector('tr.target');
+    if (tr) { tr.scrollIntoView({ block: 'nearest' }); }
+  });
   function hashOf(keys) { return 'pb/sel/' + keys.map(function (k) { return shortId(byKey[k]); }).join(','); }
 
   /* The view of several (#pb/sel/<id>,...): only those rows, every filter off, the first result screen beside the list */
