@@ -68,12 +68,30 @@
     /* The row in the address (#pb/2026-11/20261111_10041_SPH) and its image: date, song id, chart (_2, _3 ... for later ones of the same day) */
     r.key = r.t.replace(/\D/g, '') + '_' + (r.song || '') + '_' + r.df + (at(a, 14) ? '_' + a[14] : '');
     r.img = at(a, 13) ? 'images/' + r.key + '.jpg' : null;
+    r.n = at(a, 14) || 1;
     return r;
   });
 
+  /* The short id of an update for a link to several (#pb/sel/<id>,<id>,...): the day (from 2020-01-01), the song id and the chart in
+     one number in base 36 (7 letters), and .2, .3 ... for the later ones of the same chart on the same day */
+  var DIFFS = ['SPB', 'SPN', 'SPH', 'SPA', 'SPL', 'DPB', 'DPN', 'DPH', 'DPA', 'DPL', 'DBB', 'DBN', 'DBH', 'DBA', 'DBL'];
+  var EPOCH = Date.UTC(2020, 0, 1);
+  function shortId(r) {
+    var days = Math.round((Date.UTC(Number(r.day.slice(0, 4)), Number(r.day.slice(5, 7)) - 1, Number(r.day.slice(8, 10))) - EPOCH) / 864e5);
+    var d = DIFFS.indexOf(r.df), song = Number(r.song);
+    if (days < 0 || d < 0 || !(song > 0)) { return r.key; }
+    return ((days * 100000 + song) * 20 + d).toString(36) + (r.n > 1 ? '.' + r.n : '');
+  }
+  var byKey = {}, byShort = {};
+  rows.forEach(function (r) { byKey[r.key] = r; byShort[shortId(r)] = r; });
+  /* A token of the address: a short id, or a row's key (20261111_10041_SPH, also the first version's with the time) */
+  function rowOf(token) {
+    return /^\d{8}/.test(token) ? byKey[token.replace(/^(\d{8})\d{4}_/, '$1_')] : byShort[token.toLowerCase()];
+  }
+
   var COLS = [
     { h: '', key: function (r) { return r.ord; },
-      html: function (r) { return '<button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
+      html: function (r) { return '<span class="chk"></span><button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
@@ -94,12 +112,15 @@
   ];
 
   /* target: the key of the row picked (clicked, or given in the address), shown highlighted; or of a day (20261111): its rows */
-  var state = { period: '', sort: 0, desc: true, open: {}, target: '' };
+  /* sel: the keys of the rows chosen (Ctrl+click, or a tap in 選択 mode), kept across the periods; view: the rows of a link to several
+     (#pb/sel/...), shown instead of the filtered ones, with the result screen beside the list */
+  var state = { period: '', sort: 0, desc: true, open: {}, target: '', sel: {}, anchor: null, picking: false, view: null, viewIds: '', missing: 0 };
   var shown = [];
 
   $('pb-baseline').textContent = P.baseline ? '基準: ' + P.baseline + ' 時点のスコア' : '基準なし（記録より前の自己ベストは不明）';
 
   function filtered() {
+    if (state.view) { return state.view.slice(); }
     var side = $('pb-side').value, text = $('pb-search').value.trim().toLowerCase();
     var kl = $('pb-kLamp').checked, kg = $('pb-kGrade').checked, ke = $('pb-kEx').checked, km = $('pb-kMiss').checked, kf = $('pb-kFirst').checked;
     return rows.filter(function (r) {
@@ -111,6 +132,7 @@
   }
 
   function inPeriod(r) {
+    if (state.view) { return true; }
     var p = state.period;
     return !p || (p.length === 4 ? r.y === p : r.ym === p);
   }
@@ -203,7 +225,7 @@
       var date = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
       var dk = d.replace(/-/g, '');
       h += '<tr class="day' + (dk === state.target ? ' target-day' : '') + '" data-d="' + dk + '"><td colspan="' + COLS.length + '">'
-        + '<button type="button" class="link" title="この日の更新へのリンクをコピー">🔗</button> '
+        + (state.view ? '' : '<button type="button" class="link" title="この日の更新へのリンクをコピー">🔗</button> ')
         + d.replace(/-/g, '/') + '（' + WD[date.getDay()] + '）　' + g.length + ' 譜面　' + parts.join(' / ') + '</td></tr>';
       g.forEach(function (r) {
         shown.push(r);
@@ -227,11 +249,15 @@
     renderTree(list);
     renderHead();
     renderList(list);
-    RSM.setHash(['pb', state.period, state.target]);
+    RSM.setHash(hashParts());
   }
 
+  /* The address: the period and the row or day picked, or the link to several being shown */
+  function hashParts() { return state.view ? ['pb', 'sel', state.viewIds] : ['pb', state.period, state.target]; }
+
   function rowClass(r) {
-    return r.key === state.target ? ' class="target"' : r.dk === state.target ? ' class="target-day"' : '';
+    var c = [r.key === state.target ? 'target' : r.dk === state.target ? 'target-day' : '', !state.view && state.sel[r.key] ? 'chosen' : ''].join(' ').trim();
+    return c ? ' class="' + c + '"' : '';
   }
 
   /* Picks a row or a day (key: the row's key, or the day's 20261111; '' for none): highlighted, and in the address so the
@@ -243,7 +269,43 @@
       tr.classList.toggle('target', !!r && !!key && r.key === key);
       tr.classList.toggle('target-day', !!key && (r ? r.dk : tr.dataset.d) === key);
     });
-    RSM.setHash(['pb', state.period, state.target]);
+    RSM.setHash(hashParts());
+  }
+
+  /* Choosing several rows for one link: Ctrl+click (Shift+click: the rows between), or a tap in 選択 mode */
+  function selKeys() {
+    return rows.filter(function (r) { return state.sel[r.key]; }).map(function (r) { return r.key; });
+  }
+  function choose(list, on) {
+    list.forEach(function (r) { if (on) { state.sel[r.key] = true; } else { delete state.sel[r.key]; } });
+    Array.prototype.forEach.call($('pb-list').tBodies[0].rows, function (tr) {
+      if (tr.dataset.i) { tr.classList.toggle('chosen', !!state.sel[rows[Number(tr.dataset.i)].key]); }
+    });
+    updateSelBar();
+  }
+  function toggleRow(r, range) {
+    var a = range && state.anchor ? shown.indexOf(state.anchor) : -1, b = shown.indexOf(r);
+    if (a >= 0 && b >= 0) {
+      choose(shown.slice(Math.min(a, b), Math.max(a, b) + 1), true);
+    } else {
+      choose([r], !state.sel[r.key]);
+    }
+    state.anchor = r;
+  }
+  function updateSelBar() {
+    var n = selKeys().length;
+    $('pb-selbar').hidden = n === 0;
+    $('pb-selcount').textContent = n + ' 件選択中';
+    $('tab-pb').classList.toggle('selecting', n > 0);
+  }
+  /* The link to the rows chosen (in the order of the plays, newest first as the data) */
+  function selLink(keys) {
+    return location.href.split('#')[0] + '#pb/sel/' + keys.map(function (k) { return shortId(byKey[k]); }).join(',');
+  }
+  function copySelLink(keys) {
+    copyText(selLink(keys), function (ok) {
+      toast(ok ? keys.length + ' 件へのリンクをコピーしました' : 'コピーできませんでした');
+    });
   }
 
   /* The link to a row or a day: this page with #pb/<month>/<row or day> */
@@ -332,8 +394,17 @@
     renderList(filtered());
   });
 
-  /* Result screen images: the shown rows that have one, in the order shown */
+  /* Result screen images: the shown rows that have one, in the order shown. In the view of several, the viewer is docked beside the list
+     (above it on a phone) instead of covering the page */
   var lb = { list: [], pos: 0 };
+  var lbHome = $('lightbox').parentNode, lbAfter = $('lightbox').nextSibling;
+  function docked() { return $('lightbox').classList.contains('docked'); }
+  function dock(on) {
+    var el = $('lightbox');
+    if (on === docked()) { return; }
+    el.classList.toggle('docked', on);
+    if (on) { $('tab-pb').querySelector('.body').appendChild(el); } else { lbHome.insertBefore(el, lbAfter); }
+  }
   function openImage(i) {
     lb.list = shown.filter(function (r) { return r.img; });
     lb.pos = Math.max(0, lb.list.findIndex(function (r) { return r.i === i; }));
@@ -354,6 +425,10 @@
     $('lbNext').disabled = lb.pos >= lb.list.length - 1;
     /* The row behind follows the image shown (highlighted, and the address is the link to it) */
     pick(r.key);
+    if (docked()) {
+      var tr = $('pb-list').querySelector('tr.target');
+      if (tr) { tr.scrollIntoView({ block: 'nearest' }); }
+    }
   }
   /* What the play updated, in short: CLEAR → HARD CLEAR , AA → AAA (the lamp in its color); a first record: what it set */
   function summaryHtml(r) {
@@ -385,6 +460,13 @@
     var b = e.target.closest('.shot');
     if (b) { openImage(Number(b.dataset.i)); return; }
     var day = e.target.closest('tr[data-d]');
+    if (day && !state.view && (e.ctrlKey || e.metaKey || state.picking) && !e.target.closest('.link')) {
+      /* The day's heading: all its rows chosen, or none when they all were */
+      var ofDay = shown.filter(function (x) { return x.dk === day.dataset.d; });
+      choose(ofDay, !ofDay.every(function (x) { return state.sel[x.key]; }));
+      return;
+    }
+    if (day && state.view) { return; }
     if (day) {
       var dk = day.dataset.d, label = dk.slice(0, 4) + '/' + dk.slice(4, 6) + '/' + dk.slice(6);
       if (e.target.closest('.link')) {
@@ -400,6 +482,15 @@
     var tr = e.target.closest('tr[data-i]');
     if (!tr) { return; }
     var r = rows[Number(tr.dataset.i)];
+    if (!state.view && (e.ctrlKey || e.metaKey || e.shiftKey || state.picking) && !e.target.closest('.link')) {
+      toggleRow(r, e.shiftKey);
+      return;
+    }
+    if (state.view && !window.getSelection().toString()) {
+      /* The view of several: a row shows its result screen beside the list */
+      if (r.img) { openImage(r.i); } else { pick(r.key); }
+      return;
+    }
     if (e.target.closest('.link')) {
       pick(r.key);
       copyText(linkOf(r.ym, r.key), function (ok) {
@@ -413,9 +504,62 @@
   $('lbPrev').addEventListener('click', function () { move(-1); });
   $('lbNext').addEventListener('click', function () { move(1); });
   $('lbClose').addEventListener('click', closeImage);
-  $('lightbox').addEventListener('click', function (e) { if (e.target === this || e.target.classList.contains('lb-image')) { closeImage(); } });
+  $('lightbox').addEventListener('click', function (e) {
+    if (!docked() && (e.target === this || e.target.classList.contains('lb-image'))) { closeImage(); }
+  });
+  /* Shift+click chooses rows: no text selection then */
+  $('pb-list').tBodies[0].addEventListener('mousedown', function (e) { if (e.shiftKey) { e.preventDefault(); } });
+  $('pb-pickmode').addEventListener('click', function () {
+    state.picking = !state.picking;
+    this.classList.toggle('on', state.picking);
+    $('tab-pb').classList.toggle('picking', state.picking);
+  });
+  $('pb-selcopy').addEventListener('click', function () { copySelLink(selKeys()); });
+  $('pb-selshow').addEventListener('click', function () {
+    location.hash = '#' + hashOf(selKeys());
+  });
+  $('pb-selclear').addEventListener('click', function () { state.anchor = null; choose(rows, false); });
+  $('pb-viewcopy').addEventListener('click', function () {
+    copyText(location.href.split('#')[0] + '#pb/sel/' + state.viewIds, function (ok) {
+      toast(ok ? state.view.length + ' 件へのリンクをコピーしました' : 'コピーできませんでした。アドレス欄の URL がこの表示へのリンクです');
+    });
+  });
+  $('pb-viewexit').addEventListener('click', function () { location.hash = '#pb'; });
+  function hashOf(keys) { return 'pb/sel/' + keys.map(function (k) { return shortId(byKey[k]); }).join(','); }
+
+  /* The view of several (#pb/sel/<id>,...): only those rows, every filter off, the first result screen beside the list */
+  function enterView(ids) {
+    var seen = {}, list = [], missing = 0;
+    ids.split(',').filter(Boolean).forEach(function (t) {
+      var r = rowOf(t.trim());
+      if (!r) { missing++; } else if (!seen[r.key]) { seen[r.key] = true; list.push(r); }
+    });
+    state.view = list;
+    state.viewIds = list.map(shortId).join(',');
+    state.missing = missing;
+    state.target = '';
+    /* The choice made before stays for when going back (its bar is hidden meanwhile) */
+    $('tab-pb').classList.add('viewing');
+    $('pb-viewbar').hidden = false;
+    $('pb-viewtext').textContent = '選んだ ' + list.length + ' 件を表示中' + (missing ? '（見つからない ' + missing + ' 件）' : '');
+    dock(true);
+    render();
+    updateSelBar();
+    var first = shown.filter(function (x) { return x.img; })[0];
+    if (first) { openImage(first.i); } else { closeImage(); }
+  }
+  function leaveView() {
+    state.view = null;
+    state.viewIds = '';
+    $('tab-pb').classList.remove('viewing');
+    $('pb-viewbar').hidden = true;
+    closeImage();
+    dock(false);
+  }
+
   document.addEventListener('keydown', function (e) {
     if ($('lightbox').hidden) { return; }
+    if (docked() && $('tab-pb').hidden) { return; }
     if (e.key === 'Escape') { closeImage(); }
     else if (e.key === 'ArrowLeft') { move(-1); }
     else if (e.key === 'ArrowRight') { move(1); }
@@ -425,6 +569,8 @@
      #pb/2026-11/20261111 (a day: its rows highlighted, the day at the top) */
   RSM.tabs.pb = {
     show: function (args) {
+      if (args[0] === 'sel') { enterView(args[1] || ''); return; }
+      if (state.view) { leaveView(); }
       /* No period in the address (the tab button): keep the one selected before */
       var p = args[0] || '';
       if (/^\d{4}(-\d{2})?$/.test(p)) {
