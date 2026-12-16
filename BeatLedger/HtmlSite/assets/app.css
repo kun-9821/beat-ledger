@@ -314,7 +314,8 @@ tr.chosen .chk::before { content: '☑'; }
   .narrow-only { display: inline-block; }
   .viewbar { padding: 6px 10px; gap: 6px 8px; }
   /* The updates on a phone: a shorter song title, and no 表示 column (a tap on the row shows the result) */
-  #pb-list td.title { max-width: 10em; }
+  /* The song title as wide as leaves 「FULLCOMBO CL」 of the lamp in sight (the columns before the lamp: 🔗, 譜面, Lv) */
+  #pb-list td.title { max-width: max(6em, calc(100vw - 222px)); }
   #pb-list th:nth-child(2), #pb-list td:nth-child(2) { display: none; }
   .wide-only { display: none; }
   /* The filters as wide as the screen (the table is wider and scrolls) */
