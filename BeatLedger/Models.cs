@@ -279,9 +279,9 @@ namespace BeatLedger
         };
 
         /// <summary>
-        /// Song packs in the order of the game's pack folders (folder table No 50..95): item ID of the unlock data (music_pack_item_id),
+        /// Song packs in the order of the game's pack folders (folder table No 50..96 since 2026121600): item ID of the unlock data (music_pack_item_id),
         /// folder name as shown on song select, and the folder image (so_pack_*). Checked against the real game (2026101400, 2026-11-04):
-        /// music packs vol.1..30, startup selections vol.1..3, then the collaboration packs (ot1..13 are their release order,
+        /// music packs vol.1..30, startup selections vol.1..3, then the collaboration packs (ot1..14 are their release order; ot14 = jubeat vol.2 added on 2026121600,
         /// the game lists them by series). An item ID missing here gets a folder named after the ID at the end.
         /// </summary>
         public static readonly (string itemId, string name, string image)[] Packs = BuildPacks();
@@ -296,7 +296,7 @@ namespace BeatLedger
             (int item, int ot, string name)[] collab =
             {
                 (15, 1, "pop'n music セレクション 楽曲パック vol.1"), (29, 5, "pop'n music セレクション 楽曲パック vol.2"),
-                (41, 10, "GITADORA セレクション 楽曲パック vol.1"), (21, 2, "jubeat セレクション 楽曲パック vol.1"),
+                (41, 10, "GITADORA セレクション 楽曲パック vol.1"), (21, 2, "jubeat セレクション 楽曲パック vol.1"), (47, 14, "jubeat セレクション 楽曲パック vol.2"),
                 (25, 4, "SOUND VOLTEX セレクション 楽曲パック vol.1"), (39, 9, "SOUND VOLTEX セレクション 楽曲パック vol.2"),
                 (46, 13, "DanceDanceRevolution セレクション 楽曲パック vol.1"), (36, 8, "ULTIMATE MOBILE セレクション 楽曲パック vol.1"),
                 (22, 3, "BPL セレクション 楽曲パック vol.1"), (33, 6, "BPL セレクション 楽曲パック vol.2"), (44, 12, "BPL セレクション 楽曲パック vol.3"),
