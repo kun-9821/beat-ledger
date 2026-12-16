@@ -101,7 +101,9 @@
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
-    { h: '譜面', key: function (r) { return r.dfs; }, html: function (r) { return esc(r.dfs); } },
+    { h: '譜面', key: function (r) { return r.dfs; },
+      /* A phone has DOUBLE BATTLE's chart without its category (DBA; the result screen's heading has it) */
+      html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
     { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return withBestHtml(phone.matches ? r.ltR : r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
