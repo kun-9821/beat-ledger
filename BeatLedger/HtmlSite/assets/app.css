@@ -315,7 +315,9 @@ tr.chosen .chk::before { content: '☑'; }
   .narrow-only { display: inline-block; }
   .viewbar { padding: 6px 10px; gap: 6px 8px; }
   /* The updates on a phone: a shorter song title, and no 表示 column (a tap on the row shows the result) */
-  /* The song title as wide as leaves 「FULLCOMBO CL」 of the lamp in sight (the columns before the lamp: 🔗, 譜面, Lv) */
+  /* A smaller font and padding, and a shorter song title, so that the lamp and the head of DJ LEVEL show without scrolling */
+  #pb-list { font-size: 13px; }
+  #pb-list th, #pb-list td { padding-left: 3px; padding-right: 3px; }
   #pb-list td.title { max-width: max(6em, calc(100vw - 222px)); }
   #pb-list th:nth-child(2), #pb-list td:nth-child(2) { display: none; }
   .wide-only { display: none; }
