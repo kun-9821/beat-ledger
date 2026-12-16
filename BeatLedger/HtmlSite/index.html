@@ -13,7 +13,7 @@
   <span id="dj" class="dj"></span>
   <div id="meta" class="meta"></div>
   <button type="button" id="tables-about" class="linkbtn" hidden title="外部難易度表の出典と謝辞">難易度表について</button>
-  <label id="db-toggle" class="db-toggle" hidden title="DOUBLE BATTLE の部門ごとの曲スコア一覧・統計と、自己ベスト更新の DB のプレーを出します（この選択はブラウザに覚えます）"><input type="checkbox" id="db-show"> DOUBLE BATTLE を表示</label>
+  <label id="db-toggle" class="db-toggle" hidden title="DOUBLE BATTLE の部門ごとの曲スコア一覧・統計と、自己ベスト更新の DB のプレーを出します（この選択はブラウザに覚えます）"><input type="checkbox" id="db-show"> <span class="wide-only">DOUBLE BATTLE を表示</span><span class="narrow-only">DB表示</span></label>
 </header>
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="scores">曲スコア一覧</button>
@@ -63,9 +63,9 @@
   </div>
   <div id="pb-viewbar" class="viewbar" hidden>
     <span id="pb-viewtext"></span>
-    <button type="button" id="pb-viewcopy" class="more">リンクをコピー</button>
+    <button type="button" id="pb-viewcopy" class="more"><span class="wide-only">リンクをコピー</span><span class="narrow-only">リンクコピー</span></button>
     <button type="button" id="pb-layout" class="more wide-only" title="一覧とリザルト画像の並べ方を切り替えます">左右に並べる</button>
-    <button type="button" id="pb-viewexit" class="more">すべての更新に戻る</button>
+    <button type="button" id="pb-viewexit" class="more"><span class="wide-only">すべての更新に戻る</span><span class="narrow-only">全件に戻る</span></button>
   </div>
   <div class="body">
     <nav id="pb-tree" class="tree" aria-label="期間"></nav>

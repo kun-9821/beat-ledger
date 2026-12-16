@@ -606,7 +606,9 @@
     /* The choice made before stays for when going back (its bar is hidden meanwhile) */
     $('tab-pb').classList.add('viewing');
     $('pb-viewbar').hidden = false;
-    $('pb-viewtext').textContent = '選んだ ' + list.length + ' 件を表示中' + (missing ? '（見つからない ' + missing + ' 件）' : '');
+    /* A phone has the short words, so that the band is one line */
+    $('pb-viewtext').innerHTML = '<span class="wide-only">選んだ ' + list.length + ' 件を表示中' + (missing ? '（見つからない ' + missing + ' 件）' : '') + '</span>' +
+      '<span class="narrow-only">選択 ' + list.length + ' 件' + (missing ? '（不明 ' + missing + '）' : '') + '</span>';
     dock(true);
     render();
     updateSelBar();
