@@ -10,7 +10,7 @@
   function N(v) { return v == null ? '-' : v; }
   function lampName(code) { return code == null ? '' : P.lampNames[code] || code; }
   /* A phone has short lamp names, so that the change shows without scrolling */
-  var SHORT = { NP: 'NO PLAY', F: 'FAILED', AC: 'AC', DAN: '段位G', EC: 'EC', NC: 'CL', HC: 'HC', EX: 'EXH', FC: 'FC', PFC: 'PFC' };
+  var SHORT = { NP: 'NO PLAY', F: 'FAIL', AC: 'AC', DAN: '段位G', EC: 'EC', NC: 'CL', HC: 'HC', EX: 'EXH', FC: 'FC', PFC: 'PFC' };
   function lampShort(code) { return code == null ? '' : SHORT[code] || lampName(code); }
   function at(a, i) { return a[i] === undefined ? null : a[i]; }
   function rank(l) { return Math.min(Math.max(0, P.lampOrder.indexOf(l)), FC); }
@@ -21,8 +21,14 @@
   try { var saved = localStorage.getItem(BEST_KEY); if (saved === '0' || saved === '1') { showBest = saved === '1'; } } catch (e) { /* no storage */ }
   /* The text of a field, with the best beside it when shown */
   function withBest(text, best) { return showBest && best != null ? text + '（ベスト ' + best + '）' : text; }
-  function withBestHtml(text, best) {
-    return esc(text) + (showBest && best != null ? '<span class="best">（ベスト ' + esc(best) + '）</span>' : '');
+  /* A phone has a mark in place of （ベスト …）; a tap on it shows the best (the full name) */
+  function withBestHtml(text, best, what, full) {
+    if (!showBest || best == null) { return esc(text); }
+    if (phone.matches) {
+      return esc(text) + '<span class="bestmark" title="自己ベスト ' + esc(full != null ? full : best) + '" data-best="' +
+        esc('自己ベストの' + what + ': ' + (full != null ? full : best)) + '">👑</span>';
+    }
+    return esc(text) + '<span class="best">（ベスト ' + esc(best) + '）</span>';
   }
 
   /* [local date, chart, flags, lamp before, after, DJ LEVEL before, after, EX before, after, miss before, after, basis, options, image (1),
@@ -110,13 +116,13 @@
       /* A phone has DOUBLE BATTLE's chart without its category (DBA; the result screen's heading has it) */
       html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
-    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return phone.matches ? '<span title="' + esc(r.lt) + '">' + withBestHtml(r.ltR, r.lbS) + '</span>' : withBestHtml(r.lt, r.lb); },
+    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return phone.matches ? '<span title="' + esc(r.lt) + '">' + withBestHtml(r.ltR, r.lbS, 'クリアランプ', r.lb) + '</span>' : withBestHtml(r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
-    { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb); },
+    { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb, 'DJ LEVEL'); },
       td: function (r) { return 'grade' + (r.gf ? ' upd' : ''); } },
-    { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return withBestHtml(phone.matches ? r.etR : r.et, r.eb); },
+    { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return withBestHtml(phone.matches ? r.etR : r.et, r.eb, 'EXスコア'); },
       td: function (r) { return 'ex' + (r.ef ? ' upd' : ''); } },
-    { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return withBestHtml(phone.matches ? r.mtR : r.mt, r.mb); },
+    { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return withBestHtml(phone.matches ? r.mtR : r.mt, r.mb, 'ミス'); },
       td: function (r) { return 'miss' + (r.mf ? ' upd' : ''); } },
     { h: '更新内容', key: function (r) { return r.kd; }, html: function (r) { return esc(r.kd); } },
     { h: '比較元', key: function (r) { return r.bs; }, html: function (r) { return esc(r.bs); } },
@@ -492,6 +498,8 @@
   $('pb-list').tBodies[0].addEventListener('click', function (e) {
     var b = e.target.closest('.shot');
     if (b) { openImage(Number(b.dataset.i)); return; }
+    var bm = e.target.closest('.bestmark');
+    if (bm) { toast(bm.dataset.best); return; }
     var day = e.target.closest('tr[data-d]');
     if (day && !state.view && (e.ctrlKey || e.metaKey || state.picking) && !e.target.closest('.link')) {
       /* The day's heading: all its rows chosen, or none when they all were */

@@ -169,6 +169,7 @@ tr.dim td { color: var(--muted); }
 td.upd { font-weight: 700; }
 td.comment span { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 td .best { color: var(--muted); font-weight: 400; }
+td .bestmark { display: inline-block; margin-left: 3px; padding: 0 2px; font-size: 0.85em; font-weight: 400; cursor: pointer; }
 td.ex.upd { background: var(--ex); }
 td.miss.upd { background: var(--miss); }
 td.grade.upd { background: var(--grade); }
