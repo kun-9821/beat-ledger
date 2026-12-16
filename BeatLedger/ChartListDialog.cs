@@ -16,8 +16,8 @@ namespace BeatLedger
             new("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
             new("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
             new("クリアレート", 80, HorizontalAlignment.Right, r => r.ClearRate.HasValue ? r.ClearRate.Value.ToString("F2") + "%" : "", r => r.ClearRate ?? -1),
-            new("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
-            new("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
+            new("クリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.ClearMark), r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
+            new("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             new("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
             new("DJ POINT", 75, HorizontalAlignment.Right, r => r.DjPoint.HasValue ? r.DjPoint.Value.ToString("F2") + (r.IsSongBest ? "*" : "") : "", r => r.DjPoint ?? -1),
         };
@@ -33,7 +33,7 @@ namespace BeatLedger
             new("自分との差", 75, HorizontalAlignment.Right,
                 r => r.ExScore > 0 && r.MyExScore > 0 ? (r.ExScore - r.MyExScore).Value.ToString("+0;-0;0") : "",
                 r => r.ExScore > 0 && r.MyExScore > 0 ? r.ExScore - r.MyExScore : int.MinValue),
-            new("自分のクリアマーク", 120, HorizontalAlignment.Left, r => r.MyClearMark, r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
+            new("自分のクリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.MyClearMark), r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
         };
 
         readonly ListView list;

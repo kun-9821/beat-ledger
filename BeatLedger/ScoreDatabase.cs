@@ -46,6 +46,12 @@ namespace BeatLedger
         public int? BestComboBreak { get; set; }
         /// <summary>Rival comparison only: (EX score, lamp code) by rival index</summary>
         public Dictionary<int, (int ex, string lamp)> Rivals { get; set; }
+        /// <summary>The song is in a song pack the player hasn't bought (every chart of the pack's songs LOCKED, ScoreDatabase.GetUnpurchasedPacks)</summary>
+        public bool PackNotPurchased { get; set; }
+
+        /// <summary>A clear mark or DJ LEVEL to show: LOCKED of a pack not bought reads 未購入 (the value stays LOCKED for the counts)</summary>
+        public string Shown(string mark) => mark == "LOCKED" && PackNotPurchased ? NotPurchasedMark : mark;
+        public const string NotPurchasedMark = "未購入";
     }
 
     /// <summary>One chart of the v_ac_chart view: INFINITAS on the left, the arcade score CSV on the right</summary>
@@ -223,6 +229,8 @@ namespace BeatLedger
         public int? Lamp { get; set; }
         /// <summary>Folder DJ LEVEL: the lowest of its charts (0 NO PLAY, 1 F .. 8 AAA, 9 AAA past MAX-, 10 MAX), null like Lamp</summary>
         public int? DjRank { get; set; }
+        /// <summary>A song pack folder of a pack the player hasn't bought (shown grey with （未購入）)</summary>
+        public bool NotPurchased { get; set; }
     }
 
     public class FolderGroupInfo
@@ -1241,6 +1249,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     }
                 }
             }
+            var unpurchased = GetUnpurchasedPacks();
+            foreach (var f in groups.Where(g => g.GroupId == GroupPack).SelectMany(g => g.Folders))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(f.Condition ?? "", @"^pack_item_id = '([^']*)'$");
+                f.NotPurchased = m.Success && unpurchased.Contains(m.Groups[1].Value);
+            }
             if (plugins) { groups.AddRange(Plugins.PluginHost.FolderGroups(conn, playSide)); }
             if (!counted) { return groups; }
             CountFolders(groups.SelectMany(g => g.Folders).ToList(), playSide, from, filter, rival, lamps);
@@ -1327,11 +1341,12 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
-                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version
+                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version, pack_item_id
                 FROM {from} WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
             Bind(cmd, ("$side", playSide), ("$rival", rival));
+            var unpurchased = GetUnpurchasedPacks();
             using var r = cmd.ExecuteReader();
             var rows = new List<ChartRow>();
             while (r.Read())
@@ -1368,9 +1383,27 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     ClearCount = NullableInt(r, 27),
                     PlayCount = NullableInt(r, 28),
                     AddedVersion = r.IsDBNull(29) ? null : r.GetString(29),
+                    PackNotPurchased = !r.IsDBNull(30) && unpurchased.Contains(r.GetString(30)),
                 });
             }
             return rows;
+        }
+
+        /// <summary>
+        /// Song packs the player hasn't bought: the game keeps their songs in the unlock data with no chart unlocked (seen on 2026121600 with
+        /// jubeat selection vol.2 before and after buying it). A pack counts as not bought when every chart of its songs is LOCKED
+        /// </summary>
+        public HashSet<string> GetUnpurchasedPacks()
+        {
+            var result = new HashSet<string>();
+            using var cmd = Command(@"SELECT s.pack_item_id FROM song s
+                JOIN chart c ON c.song_id = s.song_id
+                JOIN score sc ON sc.song_id = c.song_id AND sc.difficulty = c.difficulty
+                WHERE s.pack_item_id IS NOT NULL AND s.listed != 0
+                GROUP BY s.pack_item_id HAVING MAX(sc.unlocked) = 0");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) { result.Add(r.GetString(0)); }
+            return result;
         }
 
         public int CountCharts() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM chart"));

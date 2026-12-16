@@ -283,7 +283,9 @@
                 foreach (var f in g.Folders)
                 {
                     var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
-                    groupNode.Nodes.Add(new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f });
+                    var node = new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f };
+                    TreeSections.MarkNotPurchased(node, f);
+                    groupNode.Nodes.Add(node);
                 }
                 return groupNode;
             });

@@ -125,7 +125,7 @@ namespace BeatLedger
             bool selected = (e.State & TreeNodeStates.Selected) != 0;
             bool focused = tree.Focused;
             var back = selected ? (focused ? SystemColors.Highlight : SystemColors.Control) : tree.BackColor;
-            var fore = selected && focused ? SystemColors.HighlightText : tree.ForeColor;
+            var fore = selected && focused ? SystemColors.HighlightText : e.Node.ForeColor.IsEmpty ? tree.ForeColor : e.Node.ForeColor;
             using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
             if (n.combo.lamp > 0 || n.combo.dj > 0)
             {

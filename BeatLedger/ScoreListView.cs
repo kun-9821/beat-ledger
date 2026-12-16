@@ -123,8 +123,8 @@
 
         static readonly Column[] SelfColumns = ChartColumns.Concat(new[]
         {
-            C("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
-            C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
+            C("クリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.ClearMark), r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
+            C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
             C(DjLevelBorder.Header, 80, HorizontalAlignment.Left, DjLevelBorder.Text, r => DjLevelBorder.Key(r)),
             C("クリア/プレー", 85, HorizontalAlignment.Right, r => r.PlayCount > 0 ? $"{r.ClearCount}/{r.PlayCount}" : "", r => r.PlayCount ?? -1),
@@ -146,15 +146,15 @@
         /* Rival scores have no judge breakdown (nor a miss count, but for the CSV rivals); show the gap to my score instead */
         static readonly Column[] RivalColumns = ChartColumns.Concat(new[]
         {
-            C("クリアマーク", 120, HorizontalAlignment.Left, r => r.ClearMark, r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
-            C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.DjLevel, r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
+            C("クリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.ClearMark), r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
+            C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
             /* Only CSV rivals have these (the game sends no miss / play counts for its rivals) */
             C("ミスカウント", 80, HorizontalAlignment.Right, r => Played(r) ? r.MissCount?.ToString() ?? "" : "", r => r.MissCount ?? int.MaxValue),
             C("プレー回数", 70, HorizontalAlignment.Right, r => r.PlayCount > 0 ? r.PlayCount.ToString() : "", r => r.PlayCount ?? -1),
             C("自分との差", 75, HorizontalAlignment.Right, r => Gap(r) is int g ? g.ToString("+0;-0;0") : "", r => Gap(r) ?? int.MinValue),
             C("自分のEX", 70, HorizontalAlignment.Right, r => r.MyExScore > 0 ? r.MyExScore.ToString() : "", r => r.MyExScore ?? -1),
-            C("自分のクリアマーク", 120, HorizontalAlignment.Left, r => r.MyClearMark, r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
+            C("自分のクリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.MyClearMark), r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
             C("DJ POINT", 75, HorizontalAlignment.Right, r => Djp(r.DjPoint, r.IsSongBest), r => r.DjPoint ?? -1),
             C("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),
         }).Concat(InfoColumns).ToArray();
@@ -183,7 +183,7 @@
         {
             var cols = ChartColumns.ToList();
             cols.Add(C("自分", 85, HorizontalAlignment.Right,
-                r => Played(r) ? $"{r.ExScore} {ShortMark.GetValueOrDefault(r.ClearMark, "")}".Trim() : ShortMark.GetValueOrDefault(r.ClearMark, ""),
+                r => Played(r) ? $"{r.ExScore} {ShortMark.GetValueOrDefault(r.ClearMark, "")}".Trim() : r.PackNotPurchased && r.ClearMark == "LOCKED" ? ChartRow.NotPurchasedMark : ShortMark.GetValueOrDefault(r.ClearMark, ""),
                 r => Played(r) ? r.ExScore ?? -1 : -1));
             foreach (var rv in rivals)
             {
@@ -632,6 +632,7 @@
                 foreach (var f in g.Folders)
                 {
                     var node = new TreeNode(Text(f)) { Name = $"f{f.FolderId}", Tag = f };
+                    TreeSections.MarkNotPurchased(node, f);
                     SetLamp(node, f);
                     groupNode.Nodes.Add(node);
                 }
@@ -646,6 +647,7 @@
         {
             if (lamps == null) { return; }
             lamps.Set(node, f.Lamp, f.DjRank, onlyLit);
+            if (f.NotPurchased) { return; }
             node.ToolTipText = f.Lamp == null
                 ? "フォルダランプ: なし（解禁済みの譜面が無い）"
                 : $"フォルダランプ: {FolderLamps.LampNames[f.Lamp.Value]}　DJ LEVEL: {FolderLamps.DjLevelTip(f.DjRank ?? 0)}（未解禁・非表示の譜面を除く）";

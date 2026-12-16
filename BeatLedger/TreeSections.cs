@@ -11,6 +11,15 @@ namespace BeatLedger
 
         public static bool IsHeading(TreeNode node) => node?.Tag == HeadingTag;
 
+        /// <summary>A song pack folder of a pack not bought: （未購入） after the name and grey (still selectable, to see its songs)</summary>
+        public static void MarkNotPurchased(TreeNode node, FolderInfo f)
+        {
+            if (f == null || !f.NotPurchased) { return; }
+            node.Text = node.Text.StartsWith(f.Name) ? f.Name + "（未購入）" + node.Text.Substring(f.Name.Length) : node.Text + "（未購入）";
+            node.ForeColor = System.Drawing.SystemColors.GrayText;
+            node.ToolTipText = "未購入の楽曲パック（パックの曲の譜面がすべて未解禁）";
+        }
+
         /// <summary>
         /// Condition of a group node: the charts of any of its folders (a difficulty table's group: every chart of the table), null
         /// when it has no folder (then every chart)
