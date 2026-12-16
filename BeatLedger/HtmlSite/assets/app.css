@@ -97,10 +97,17 @@ body {
 
 .body { flex: 1; display: flex; min-height: 0; }
 .tree {
-  flex: 0 0 220px; padding: 8px 4px; border-right: 1px solid var(--line);
+  flex: 0 0 var(--tree-w, 220px); min-width: 0; padding: 8px 4px; border-right: 1px solid var(--line);
   background: var(--panel); overflow-y: auto;
 }
 .tree[hidden] { display: none; }
+.treesplit { display: none; }
+@media (min-width: 761px) {
+  /* The bar between the tree and the list (dragged to change the tree's width) */
+  .treesplit { display: block; flex: 0 0 5px; margin-left: -1px; background: var(--line); cursor: col-resize; touch-action: none; }
+  .treesplit:hover, .treesplit.drag { background: var(--accent); }
+  .tree[hidden] + .treesplit, #tab-pb.viewing .treesplit { display: none; }
+}
 .tree ul { list-style: none; margin: 0; padding-left: 14px; }
 .tree > ul { padding-left: 0; }
 .tree li { margin: 1px 0; }
