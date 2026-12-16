@@ -313,6 +313,9 @@ tr.chosen .chk::before { content: '☑'; }
   .dj.idcopy { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
   .narrow-only { display: inline-block; }
   .viewbar { padding: 6px 10px; gap: 6px 8px; }
+  /* The updates on a phone: a shorter song title, and no 表示 column while viewing the chosen ones (a tap on the row shows the result) */
+  #pb-list td.title { max-width: 10em; }
+  #tab-pb.viewing #pb-list th:nth-child(2), #tab-pb.viewing #pb-list td:nth-child(2) { display: none; }
   .wide-only { display: none; }
   /* The filters as wide as the screen (the table is wider and scrolls) */
   #tab-pb .filters { max-width: 100vw; gap: 6px 8px; }

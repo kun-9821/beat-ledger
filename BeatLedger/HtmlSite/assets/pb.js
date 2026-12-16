@@ -55,6 +55,11 @@
     r.gt = r.gf && !r.f ? r.pg + ' → ' + r.ng : r.gb != null ? r.ng || '-' : r.ng || '';
     r.et = r.ef && !r.f ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : N(r.ex);
     r.mt = r.mf && !r.f ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms) : N(r.ms);
+    /* A phone has the new value first (新 ← 旧), so that it shows without scrolling */
+    r.ltR = r.lf && !r.f ? lampName(r.nl) + ' ← ' + lampName(r.pl) : r.lt;
+    r.gtR = r.gf && !r.f ? r.ng + ' ← ' + r.pg : r.gt;
+    r.etR = r.ef && !r.f ? N(r.ex) + ' ← ' + N(r.pex) + '（+' + (r.ex - (r.pex || 0)) + '）' : r.et;
+    r.mtR = r.mf && !r.f ? (r.pm != null ? r.ms + ' ← ' + r.pm + '（-' + (r.pm - r.ms) + '）' : r.ms + ' ← -') : r.mt;
     var kinds = [];
     if (r.lf) { kinds.push('ランプ'); }
     if (r.gf) { kinds.push('DJレベル'); }
@@ -89,6 +94,7 @@
     return /^\d{8}/.test(token) ? byKey[token.replace(/^(\d{8})\d{4}_/, '$1_')] : byShort[token.toLowerCase()];
   }
 
+  var phone = window.matchMedia('(max-width: 760px)');
   var COLS = [
     { h: '', key: function (r) { return r.ord; },
       html: function (r) { return '<span class="chk"></span><button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
@@ -97,13 +103,13 @@
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
     { h: '譜面', key: function (r) { return r.dfs; }, html: function (r) { return esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
-    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return withBestHtml(r.lt, r.lb); },
+    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return withBestHtml(phone.matches ? r.ltR : r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
-    { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(r.gt, r.gb); },
+    { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb); },
       td: function (r) { return 'grade' + (r.gf ? ' upd' : ''); } },
-    { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return withBestHtml(r.et, r.eb); },
+    { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return withBestHtml(phone.matches ? r.etR : r.et, r.eb); },
       td: function (r) { return 'ex' + (r.ef ? ' upd' : ''); } },
-    { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return withBestHtml(r.mt, r.mb); },
+    { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return withBestHtml(phone.matches ? r.mtR : r.mt, r.mb); },
       td: function (r) { return 'miss' + (r.mf ? ' upd' : ''); } },
     { h: '更新内容', key: function (r) { return r.kd; }, html: function (r) { return esc(r.kd); } },
     { h: '比較元', key: function (r) { return r.bs; }, html: function (r) { return esc(r.bs); } },
@@ -243,6 +249,10 @@
       + '　ランプ ' + count(rowsIn, 'lf') + '・DJレベル ' + count(rowsIn, 'gf') + '・スコア ' + count(rowsIn, 'ef') + '・ミス ' + count(rowsIn, 'mf')
       + '　比較元: ゲーム＝プレー直前のゲームの自己ベスト／基準＝取り込んだ基準のスコア／履歴＝それまでのプレー';
   }
+
+  /* Turning a phone (or resizing a window) across the width: the arrows turn */
+  function onPhoneChange() { if (!$('tab-pb').hidden) { render(); } }
+  if (phone.addEventListener) { phone.addEventListener('change', onPhoneChange); } else if (phone.addListener) { phone.addListener(onPhoneChange); }
 
   function render() {
     var list = filtered();
