@@ -10,7 +10,7 @@
   function N(v) { return v == null ? '-' : v; }
   function lampName(code) { return code == null ? '' : P.lampNames[code] || code; }
   /* A phone has short lamp names, so that the change shows without scrolling */
-  var SHORT = { NP: 'NO PLAY', F: 'FAIL', AC: 'AC', DAN: '段位G', EC: 'EC', NC: 'CL', HC: 'HC', EX: 'EXH', FC: 'FC', PFC: 'PFC' };
+  var SHORT = { NP: 'NP', F: 'FAIL', AC: 'AC', DAN: '段位G', EC: 'EC', NC: 'CL', HC: 'HC', EX: 'EXH', FC: 'FC', PFC: 'PFC' };
   function lampShort(code) { return code == null ? '' : SHORT[code] || lampName(code); }
   function at(a, i) { return a[i] === undefined ? null : a[i]; }
   function rank(l) { return Math.min(Math.max(0, P.lampOrder.indexOf(l)), FC); }
@@ -116,7 +116,7 @@
       /* A phone has DOUBLE BATTLE's chart without its category (DBA; the result screen's heading has it) */
       html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
-    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return phone.matches ? '<span title="' + esc(r.lt) + '">' + withBestHtml(r.ltR, r.lbS, 'クリアランプ', r.lb) + '</span>' : withBestHtml(r.lt, r.lb); },
+    { h: '<span class="wide-only">クリア</span>ランプ', key: function (r) { return r.lr; }, html: function (r) { return phone.matches ? '<span title="' + esc(r.lt) + '">' + withBestHtml(r.ltR, r.lbS, 'クリアランプ', r.lb) + '</span>' : withBestHtml(r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
     { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb, 'DJ LEVEL'); },
       td: function (r) { return 'grade' + (r.gf ? ' upd' : ''); } },
