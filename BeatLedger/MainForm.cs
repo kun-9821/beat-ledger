@@ -547,7 +547,7 @@ namespace BeatLedger
                 var songs = await client.GetSongsAsync();
                 var charts = await client.GetChartsAsync();
                 StartupTiming.Mark("同期:曲・譜面の取得");
-                if (await SaveIfNew("songs", new { songs, charts, status.GameVersion }, () => db.SaveSongsAndCharts(songs, charts, status.GameVersion))) { changed = true; changedBy.Add("songs"); }
+                if (await SaveIfNew("songs", new { songs, charts, status.GameVersion, packs = PackNames }, () => db.SaveSongsAndCharts(songs, charts, status.GameVersion))) { changed = true; changedBy.Add("songs"); }
                 StartupTiming.Mark("同期:曲・譜面の保存");
                 syncedSongsRevision = status.SongsRevision;
                 await WriteDb(() => db.SetSynced("songs", DateTime.UtcNow));
@@ -645,6 +645,9 @@ namespace BeatLedger
         /// Saves data of a sync unless it is the same as the data last saved (by a fingerprint kept in the database): after every start
         /// the core's data are fetched again, mostly unchanged. True when saved (the views are to be read again)
         /// </summary>
+        /// <summary>The song pack names of this build: in the fingerprint of the songs, so the pack folders get a name added to Names.Packs</summary>
+        static readonly string[] PackNames = Names.Packs.Select(p => $"{p.itemId}\t{p.name}\t{p.image}").ToArray();
+
         Task<bool> SaveIfNew(string name, object data, Action save)
         {
             var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(data, ApiClient.JsonOptions)));
