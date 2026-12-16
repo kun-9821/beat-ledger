@@ -269,14 +269,14 @@ tr.chosen .chk::before { content: '☑'; }
 .viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; background: var(--target); border-bottom: 1px solid var(--line); }
 #tab-pb.viewing .filters, #tab-pb.viewing #pb-tree, #tab-pb.viewing .selbar { display: none; }
 .lightbox.docked { position: static; flex: 0 0 50%; min-width: 0; z-index: auto; background: #1b1b1b; }
-/* 上下に並べる (the default): the list above the result screen. The bar between them is dragged to size them (wide screens; a phone has the
+/* 上下に並べる (the default, only while viewing the chosen updates; the full list keeps the tree on the left): the list above the result screen. The bar between them is dragged to size them (wide screens; a phone has the
    screen above the list) */
 .split { display: none; }
 @media (min-width: 761px) {
-  #tab-pb.stack .body { flex-direction: column; }
-  #tab-pb.stack .lightbox.docked { flex: 0 0 50%; min-height: 0; }
+  #tab-pb.stack.viewing .body { flex-direction: column; }
+  #tab-pb.stack.viewing .lightbox.docked { flex: 0 0 50%; min-height: 0; }
   .split.on { display: block; flex: 0 0 6px; background: var(--line); cursor: col-resize; touch-action: none; }
-  #tab-pb.stack .split.on { cursor: row-resize; }
+  #tab-pb.stack.viewing .split.on { cursor: row-resize; }
   .split.on:hover, .split.drag { background: var(--accent); }
 }
 #tab-pb.viewing #pb-list tbody tr[data-i] { cursor: pointer; }
