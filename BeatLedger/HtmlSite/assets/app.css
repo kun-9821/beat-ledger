@@ -309,6 +309,8 @@ tr.chosen .chk::before { content: '☑'; }
   .head { padding-top: 6px; }
   .head h1 { font-size: 17px; }
   .dj { font-size: 15px; }
+  .head { gap: 4px 10px; }
+  .dj.idcopy { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
   .narrow-only { display: inline-block; }
   .viewbar { padding: 6px 10px; gap: 6px 8px; }
   .wide-only { display: none; }

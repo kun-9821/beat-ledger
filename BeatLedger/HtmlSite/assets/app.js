@@ -6,9 +6,20 @@
   var TABS = ['scores', 'pb', 'stats', 'ac'];
   var DEFAULT_TAB = 'pb';
 
-  $('title').textContent = M.title || 'INFINITAS スコア';
+  /* A phone has the header on one line: 「INFINITAS DJ 名前 2026/12/15 時点」, and a tap on the DJ name copies the INFINITAS ID */
+  var title = M.title || 'INFINITAS スコア';
+  $('title').innerHTML = RSM.esc(title).replace(/ スコア$/, '<span class="wide-only"> スコア</span>');
   $('dj').textContent = M.djName ? 'DJ ' + M.djName : '';
-  $('meta').textContent = [M.player, M.lastPlay ? '最終プレー ' + M.lastPlay : ''].filter(Boolean).join('　/　');
+  var wideMeta = [M.player, M.lastPlay ? '最終プレー ' + M.lastPlay : ''].filter(Boolean).join('　/　');
+  var narrowMeta = [M.djName ? '' : M.player, M.lastPlay ? M.lastPlay + ' 時点' : ''].filter(Boolean).join('　');
+  $('meta').innerHTML = '<span class="wide-only">' + RSM.esc(wideMeta) + '</span><span class="narrow-only">' + RSM.esc(narrowMeta) + '</span>';
+  if (M.djName && M.player) {
+    $('dj').classList.add('idcopy');
+    $('dj').title = 'タップで INFINITAS ID（' + M.player + '）をコピー';
+    $('dj').addEventListener('click', function () {
+      RSM.copyText(M.player, function (ok) { RSM.toast(ok ? 'INFINITAS ID ' + M.player + ' をコピーしました' : 'INFINITAS ID: ' + M.player); });
+    });
+  }
 
   /* The bar between the folder/period tree and the list: dragged to change the tree's width, kept per tab in the viewer's browser
      (wide screens only; a double click goes back to the first width) */

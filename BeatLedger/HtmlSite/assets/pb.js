@@ -319,6 +319,9 @@
     toastTimer = setTimeout(function () { $('toast').hidden = true; }, 2500);
   }
 
+  RSM.toast = function (text) { toast(text); };
+  RSM.copyText = function (text, done) { copyText(text, done); };
+
   function copyText(text, done) {
     function fallback() {
       var ta = document.createElement('textarea');
