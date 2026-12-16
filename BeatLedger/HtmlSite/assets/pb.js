@@ -9,6 +9,9 @@
 
   function N(v) { return v == null ? '-' : v; }
   function lampName(code) { return code == null ? '' : P.lampNames[code] || code; }
+  /* A phone has short lamp names, so that the change shows without scrolling */
+  var SHORT = { NP: 'NO PLAY', F: 'FAILED', AC: 'AC', DAN: '段位G', EC: 'EC', NC: 'CL', HC: 'HC', EX: 'EXH', FC: 'FC', PFC: 'PFC' };
+  function lampShort(code) { return code == null ? '' : SHORT[code] || lampName(code); }
   function at(a, i) { return a[i] === undefined ? null : a[i]; }
   function rank(l) { return Math.min(Math.max(0, P.lampOrder.indexOf(l)), FC); }
 
@@ -48,6 +51,7 @@
        when 自己ベストを併記 is checked (the first state is the client's setting when exported; the viewer's choice is remembered) */
     var bestGrade = r.ef ? r.ng : r.pg;
     r.lb = !r.f && !r.lf && r.pl != null && rank(r.pl) !== rank(r.nl) ? lampName(r.pl) : null;
+    r.lbS = r.lb != null ? lampShort(r.pl) : null;
     r.gb = !r.f && !r.gf && bestGrade != null && bestGrade !== r.ng ? bestGrade : null;
     r.eb = !r.f && !r.ef && r.pex != null && r.pex !== r.ex ? r.pex : null;
     r.mb = !r.f && !r.mf && r.pm != null && r.pm !== r.ms ? r.pm : null;
@@ -56,7 +60,7 @@
     r.et = r.ef && !r.f ? N(r.pex) + ' → ' + N(r.ex) + '（+' + (r.ex - (r.pex || 0)) + '）' : N(r.ex);
     r.mt = r.mf && !r.f ? (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms) : N(r.ms);
     /* A phone has the new value first (新 ← 旧), so that it shows without scrolling */
-    r.ltR = r.lf && !r.f ? lampName(r.nl) + ' ← ' + lampName(r.pl) : r.lt;
+    r.ltR = r.lf && !r.f ? lampShort(r.nl) + ' ← ' + lampShort(r.pl) : lampShort(r.nl);
     r.gtR = r.gf && !r.f ? r.ng + ' ← ' + r.pg : r.gt;
     r.etR = r.ef && !r.f ? N(r.ex) + ' ← ' + N(r.pex) + '（+' + (r.ex - (r.pex || 0)) + '）' : r.et;
     r.mtR = r.mf && !r.f ? (r.pm != null ? r.ms + ' ← ' + r.pm + '（-' + (r.pm - r.ms) + '）' : r.ms + ' ← -') : r.mt;
@@ -106,7 +110,7 @@
       /* A phone has DOUBLE BATTLE's chart without its category (DBA; the result screen's heading has it) */
       html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
-    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return withBestHtml(phone.matches ? r.ltR : r.lt, r.lb); },
+    { h: 'クリアランプ', key: function (r) { return r.lr; }, html: function (r) { return phone.matches ? '<span title="' + esc(r.lt) + '">' + withBestHtml(r.ltR, r.lbS) + '</span>' : withBestHtml(r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
     { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb); },
       td: function (r) { return 'grade' + (r.gf ? ' upd' : ''); } },
