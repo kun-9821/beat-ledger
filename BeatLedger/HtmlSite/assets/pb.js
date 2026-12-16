@@ -522,6 +522,9 @@
       copyText(linkOf(r.ym, r.key), function (ok) {
         toast(ok ? 'リンクをコピーしました: ' + r.ti + ' [' + r.dfs + ']' : 'コピーできませんでした。アドレス欄の URL がこの行へのリンクです');
       });
+    } else if (phone.matches && r.img) {
+      /* A phone has no 表示 column: a tap on the row shows its result screen (and picks the row) */
+      openImage(r.i);
     } else if (!window.getSelection().toString()) {
       /* A click (not selecting text) picks the row, or unpicks it */
       pick(state.target === r.key ? '' : r.key);
