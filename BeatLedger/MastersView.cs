@@ -210,6 +210,13 @@ namespace BeatLedger
             if (rows.Count <= 300)
             {
                 foreach (ColumnHeader h in table.Columns) { h.Width = -2; }
+                /* -2 stretches the last column to the right edge: a right aligned (numeric) one then shows its header and values far
+                   right, out of sight. Fit it to its contents and header instead */
+                if (table.Columns.Count > 1 && table.Columns[^1] is { TextAlign: HorizontalAlignment.Right } last)
+                {
+                    last.Width = -1;
+                    last.Width = Math.Max(last.Width, TextRenderer.MeasureText(last.Text, table.Font).Width + 16);
+                }
             }
             table.EndUpdate();
             count.Text = $"{rows.Count} 件";
