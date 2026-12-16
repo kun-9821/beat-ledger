@@ -95,6 +95,7 @@
   }
 
   var phone = window.matchMedia('(max-width: 760px)');
+  var NO_IMAGE = 'この更新のリザルト画像はありません';
   var COLS = [
     { h: '', key: function (r) { return r.ord; },
       html: function (r) { return '<span class="chk"></span><button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
@@ -516,7 +517,7 @@
     }
     if (state.view && !window.getSelection().toString()) {
       /* The view of several: a row shows its result screen beside the list */
-      if (r.img) { openImage(r.i); } else { pick(r.key); }
+      if (r.img) { openImage(r.i); } else { pick(r.key); if (phone.matches) { toast(NO_IMAGE); } }
       return;
     }
     if (e.target.closest('.link')) {
@@ -524,9 +525,9 @@
       copyText(linkOf(r.ym, r.key), function (ok) {
         toast(ok ? 'リンクをコピーしました: ' + r.ti + ' [' + r.dfs + ']' : 'コピーできませんでした。アドレス欄の URL がこの行へのリンクです');
       });
-    } else if (phone.matches && r.img) {
-      /* A phone has no 表示 column: a tap on the row shows its result screen (and picks the row) */
-      openImage(r.i);
+    } else if (phone.matches) {
+      /* A phone has no 表示 column: a tap on the row shows its result screen (and picks the row), or says there is none */
+      if (r.img) { openImage(r.i); } else { pick(r.key); toast(NO_IMAGE); }
     } else if (!window.getSelection().toString()) {
       /* A click (not selecting text) picks the row, or unpicks it */
       pick(state.target === r.key ? '' : r.key);
