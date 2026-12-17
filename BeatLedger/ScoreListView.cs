@@ -42,7 +42,7 @@
             settings = value;
             chkDjLevel.Checked = value.FolderDjLevelLamp;
             chkAnimate.Checked = value.FolderLampAnimation;
-            breakdown?.Apply(value.ScoreBreakdownOpen, value.ScoreBreakdownIncludeLocked);
+            breakdown?.Apply(value.ScoreBreakdownOpen, value.ScoreBreakdownIncludeLocked, value.ScoreBreakdownOneRow);
         }
 
         /// <summary>Chart scopes of the buttons: key for ScoreDatabase.ChartScopeCondition, caption, tooltip</summary>
@@ -421,6 +421,7 @@
                 breakdown = new FolderBreakdown();
                 breakdown.OpenChanged += v => SaveSettings(s => s.ScoreBreakdownOpen = v);
                 breakdown.IncludeLockedChanged += v => SaveSettings(s => s.ScoreBreakdownIncludeLocked = v);
+                breakdown.OneRowChanged += v => SaveSettings(s => s.ScoreBreakdownOneRow = v);
                 right.Controls.Add(breakdown);
             }
 
@@ -738,7 +739,18 @@
             var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
             breakdown?.SetRows(rows, $"{who}{title}{scopeText}", rival != null);
             StartupTiming.Add($"  {playSide}:一覧の表示 {rows.Count}件", watch.ElapsedMilliseconds);
-            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
+            summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + DjPointText(rows) + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
+        }
+
+        /// <summary>
+        /// The DJ POINT total of the listed charts after the count, and of those that count for their songs' DJ POINT
+        /// (DJP対象: the * charts) when that differs; empty for DOUBLE BATTLE and charts without a DJ POINT
+        /// </summary>
+        static string DjPointText(List<ChartRow> rows)
+        {
+            if (!rows.Any(r => r.DjPoint.HasValue)) { return ""; }
+            double all = rows.Sum(r => r.DjPoint ?? 0), best = rows.Where(r => r.IsSongBest).Sum(r => r.DjPoint ?? 0);
+            return $"　DJ POINT 合計 {all:N2}" + (rows.All(r => r.IsSongBest || !r.DjPoint.HasValue) ? "" : $"（DJP対象譜面 {best:N2}）");
         }
 
         /// <summary>The columns with something to show for the rows (keeping the widths and the sort of the columns kept); in BeginUpdate</summary>

@@ -70,7 +70,7 @@
   /* The clear lamp / DJ LEVEL breakdown of the listed charts: two stacked bars, the best on the left. LOCKED / NOT DISPLAYED
      are left out unless 未解禁を含める (as the statistics). A segment's tooltip has its count and the share of it or better,
      a click lists its charts */
-  var BD_OPEN_KEY = 'rsm.scoreBreakdown', BD_LOCKED_KEY = 'rsm.scoreBreakdownLocked';
+  var BD_OPEN_KEY = 'rsm.scoreBreakdown', BD_LOCKED_KEY = 'rsm.scoreBreakdownLocked', BD_ONEROW_KEY = 'rsm.scoreBreakdownOneRow';
   var bdLocked = (function () { try { return localStorage.getItem(BD_LOCKED_KEY) === '1'; } catch (e) { return false; } })();
   var LOCKED_MARKS = ['LOCKED', 'NOT DISPLAYED'];
   /* name, short text, fill (null: the NO PLAY / 未解禁 classes), marks, ranked */
@@ -148,6 +148,15 @@
       try { localStorage.setItem(BD_OPEN_KEY, d.open ? '1' : '0'); } catch (e) { /* only for this visit */ }
       if (d.open) { fitBreakdown(); }
     });
+    /* 1段で表示: the two bars side by side */
+    var oneRow = (function () { try { return localStorage.getItem(BD_ONEROW_KEY) === '1'; } catch (e) { return false; } })();
+    d.classList.toggle('onerow', oneRow);
+    $('sl-bd-onerow').checked = oneRow;
+    $('sl-bd-onerow').addEventListener('change', function () {
+      d.classList.toggle('onerow', this.checked);
+      try { localStorage.setItem(BD_ONEROW_KEY, this.checked ? '1' : '0'); } catch (e) { /* only for this visit */ }
+      fitBreakdown();
+    });
     $('sl-bd-locked').checked = bdLocked;
     $('sl-bd-locked').addEventListener('change', function () {
       bdLocked = this.checked;
@@ -160,6 +169,20 @@
     });
     window.addEventListener('resize', fitBreakdown);
   })();
+
+  /* The DJ POINT total of the listed charts, and of those that count for their songs' DJ POINT (the * charts) when that
+     differs; empty for DOUBLE BATTLE and charts without a DJ POINT */
+  function djPointText(rows) {
+    var all = 0, best = 0, any = false, same = true;
+    rows.forEach(function (r) {
+      if (r.djp == null) { return; }
+      any = true;
+      all += r.djp;
+      if (r.best) { best += r.djp; } else { same = false; }
+    });
+    function f(v) { return v.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    return any ? '　DJ POINT 合計 ' + f(all) + (same ? '' : '（DJP対象譜面 ' + f(best) + '）') : '';
+  }
 
   function scopeCharts(key) {
     var list = key === 'all' ? RSM.sideCharts(state.side) : RSM.chartsOf(key, state.side);
@@ -220,7 +243,7 @@
     var label = state.sel === 'all' ? '全曲' : RSM.folderLabel(state.sel);
     renderBreakdown(rows, RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］'));
     $('sl-summary').textContent = state.sel
-      ? RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］') + ': ' + rows.length + ' 譜面'
+      ? RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］') + ': ' + rows.length + ' 譜面' + djPointText(rows)
         + (text ? '（' + all.length + ' 譜面のうち「' + text + '」を含むもの）' : '')
         + (RSM.isDb(state.side) ? '　DOUBLE BATTLE（ノーツ数は SP の2倍。ゲームは保存しないので、記録したプレーから作った自己ベスト）'
           : '　DJ POINT の * は曲の DJ POINT になっている譜面')

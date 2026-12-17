@@ -160,6 +160,9 @@ td.maxm { color: #e67800; }
 .breakdown summary { cursor: pointer; user-select: none; padding: 2px 0; }
 .breakdown .bd-opt { position: absolute; right: 10px; top: 5px; font-size: 12px; }
 .breakdown:not([open]) .bd-opt { display: none; }
+.breakdown .bd-opt label + label { margin-left: 12px; }
+.breakdown.onerow #sl-bd-bars { display: flex; gap: 16px; }
+.breakdown.onerow .bd-row { flex: 1; min-width: 0; }
 .bd-row { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
 .bd-row > span { flex: none; width: 6.5em; }
 .bd-bar { flex: 1; display: flex; height: 20px; min-width: 0; }

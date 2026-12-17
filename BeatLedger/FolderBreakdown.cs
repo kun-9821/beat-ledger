@@ -49,6 +49,9 @@ namespace BeatLedger
         };
 
         readonly CheckBox chkLocked = new() { Text = "未解禁を含める", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        readonly CheckBox chkOneRow = new() { Text = "1段で表示", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        /* The bar names and where they are drawn (one above the other, or side by side in one row) */
+        readonly List<(string text, Rectangle rect)> labels = new();
         readonly ToolTip tip = new() { AutoPopDelay = 30000 };
         readonly List<Segment> segments = new();
         List<ChartRow> rows = new();
@@ -61,6 +64,8 @@ namespace BeatLedger
         public event Action<bool> OpenChanged;
         /// <summary>未解禁を含める was changed by the user (saved to client.json)</summary>
         public event Action<bool> IncludeLockedChanged;
+        /// <summary>1段で表示 was changed by the user (saved to client.json)</summary>
+        public event Action<bool> OneRowChanged;
 
         public FolderBreakdown()
         {
@@ -68,6 +73,15 @@ namespace BeatLedger
             DoubleBuffered = true;
             SetStyle(ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
             Controls.Add(chkLocked);
+            Controls.Add(chkOneRow);
+            tip.SetToolTip(chkOneRow, "クリアランプと DJ LEVEL を左右に半分ずつ並べて、1段の高さにします");
+            chkOneRow.CheckedChanged += (_, _) =>
+            {
+                FitHeight();
+                Layout2();
+                Invalidate();
+                if (!loading) { OneRowChanged?.Invoke(chkOneRow.Checked); }
+            };
             tip.SetToolTip(chkLocked, "未解禁（LOCKED・未購入）と選曲画面に出ない曲（NOT DISPLAYED）の譜面も、グラフと割合の分母に入れます（統計タブの同じ名前のチェックと同じ考え方）");
             chkLocked.CheckedChanged += (_, _) =>
             {
@@ -82,10 +96,11 @@ namespace BeatLedger
         bool loading;
 
         /// <summary>The saved settings (no events)</summary>
-        public void Apply(bool isOpen, bool includeLocked)
+        public void Apply(bool isOpen, bool includeLocked, bool oneRow)
         {
             loading = true;
             chkLocked.Checked = includeLocked;
+            chkOneRow.Checked = oneRow;
             loading = false;
             SetOpen(isOpen, false);
         }
@@ -101,16 +116,32 @@ namespace BeatLedger
         }
 
         int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
-        int HeaderHeight => Math.Max(Px(22), chkLocked.PreferredSize.Height + Px(2));
+        int HeaderHeight => Math.Max(Px(22), Font.Height + Px(8));
         int BarHeight => Px(20);
         int Gap => Px(5);
         int LabelWidth => Px(76);
 
         void FitHeight()
         {
-            Height = open ? HeaderHeight + Gap + BarHeight * 2 + Gap + Px(8) : HeaderHeight;
+            int bars = chkOneRow.Checked ? 1 : 2;
+            Height = open ? HeaderHeight + (Gap + BarHeight) * bars + Px(8) : HeaderHeight;
             chkLocked.Visible = open;
-            chkLocked.Location = new Point(Width - chkLocked.PreferredSize.Width - Px(8), (HeaderHeight - chkLocked.PreferredSize.Height) / 2);
+            chkOneRow.Visible = open;
+            PlaceChecks();
+        }
+
+        /// <summary>The checks at the right of the header: 1段で表示, 未解禁を含める</summary>
+        void PlaceChecks()
+        {
+            /* Sized from the text (AutoSize cut the last letters on a high DPI monitor) */
+            foreach (var c in new[] { chkLocked, chkOneRow })
+            {
+                c.AutoSize = false;
+                c.Size = new Size(TextRenderer.MeasureText(c.Text, c.Font).Width + Px(24), Math.Max(c.Font.Height + Px(4), Px(18)));
+            }
+            int x = Width - chkLocked.Width - Px(8);
+            chkLocked.Location = new Point(x, (HeaderHeight - chkLocked.Height) / 2);
+            chkOneRow.Location = new Point(x - chkOneRow.Width - Px(12), (HeaderHeight - chkOneRow.Height) / 2);
         }
 
         void SetOpen(bool value, bool user)
@@ -132,7 +163,7 @@ namespace BeatLedger
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            chkLocked.Location = new Point(Width - chkLocked.PreferredSize.Width - Px(8), (HeaderHeight - chkLocked.PreferredSize.Height) / 2);
+            PlaceChecks();
             Layout2();
         }
 
@@ -143,12 +174,28 @@ namespace BeatLedger
         void Layout2()
         {
             segments.Clear();
+            labels.Clear();
             if (!open) { return; }
             var counted = Counted;
-            int left = Px(8) + LabelWidth, right = Width - Px(8);
-            int y = HeaderHeight + Gap;
-            AddBar("クリアランプ", LampParts, r => r.ClearMark, counted, left, right, y);
-            AddBar("DJ LEVEL", DjParts, r => r.DjLevel, counted, left, right, y + BarHeight + Gap);
+            int y = HeaderHeight + Gap, left = Px(8), right = Width - Px(8);
+            if (chkOneRow.Checked)
+            {
+                /* Side by side: each half has its name and its bar */
+                int middle = (left + right) / 2;
+                Bar("クリアランプ", LampParts, r => r.ClearMark, left, middle - Px(8), y);
+                Bar("DJ LEVEL", DjParts, r => r.DjLevel, middle + Px(8), right, y);
+            }
+            else
+            {
+                Bar("クリアランプ", LampParts, r => r.ClearMark, left, right, y);
+                Bar("DJ LEVEL", DjParts, r => r.DjLevel, left, right, y + BarHeight + Gap);
+            }
+
+            void Bar(string name, Part[] parts, Func<ChartRow, string> mark, int x0, int x1, int top)
+            {
+                labels.Add((name, new Rectangle(x0, top, LabelWidth - Px(4), BarHeight)));
+                AddBar(name, parts, mark, counted, x0 + LabelWidth, x1, top);
+            }
         }
 
         void AddBar(string bar, Part[] parts, Func<ChartRow, string> mark, List<ChartRow> counted, int left, int right, int y)
@@ -198,12 +245,9 @@ namespace BeatLedger
             }
             if (!open) { return; }
 
-            int y = head + Gap;
-            foreach (var label in new[] { "クリアランプ", "DJ LEVEL" })
+            foreach (var (text, rect) in labels)
             {
-                TextRenderer.DrawText(g, label, Font, new Rectangle(Px(8), y, LabelWidth - Px(4), BarHeight), ForeColor,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                y += BarHeight + Gap;
+                TextRenderer.DrawText(g, text, Font, rect, ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
             if (segments.Count == 0)
             {
@@ -224,7 +268,7 @@ namespace BeatLedger
             }
             /* Thin white lines between the segments */
             using var gap = new Pen(BackColor);
-            foreach (var s in segments) { if (s.Rect.Right < Width - Px(8)) { g.DrawLine(gap, s.Rect.Right - 1, s.Rect.Top, s.Rect.Right - 1, s.Rect.Bottom - 1); } }
+            foreach (var s in segments) { if (segments.Any(o => o.Bar == s.Bar && o.Rect.Left >= s.Rect.Right)) { g.DrawLine(gap, s.Rect.Right - 1, s.Rect.Top, s.Rect.Right - 1, s.Rect.Bottom - 1); } }
         }
 
         /// <summary>The count and what is left out, beside the header</summary>
