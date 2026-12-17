@@ -174,6 +174,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 - SP / DP、左にフォルダのツリー（件数付き）、右に譜面。曲名・アーティストで絞り込み
 - 譜面の範囲（GUI と同じ）: 全譜面・最上位譜面・DJP対象譜面・SPB…SPL（DP は DPB 無し）。件数・フォルダランプ・一覧がこの範囲。ツリーの一番上に「全曲」
 - フォルダランプ（GUI と同じ計算をページの JS で）: 色の帯は CSS のアニメーション（FAILED 点滅・EXHARD 明滅・FC 虹）。「DJ LEVEL」「光らせる」のチェックは見る人のブラウザ（localStorage の `rsm.folderDjLevel` / `rsm.folderLampAnimation`）に覚える。OS の「動きを減らす」設定では光らせない
+- クリアランプ・DJ LEVEL の内訳（GUI と同じ）: 一覧の上の開閉できる欄に、一覧に出ている譜面（曲名・アーティストの絞り込みの後）のクリアランプと DJ LEVEL の割合の横棒2本。棒の部分の title に件数・割合と「〜以上」、クリックでその譜面の一覧（統計のセルと同じダイアログ）。名前・割合は幅に収まるときだけ出す。開閉と「未解禁を含める」は見る人のブラウザ（localStorage の `rsm.scoreBreakdown` / `rsm.scoreBreakdownLocked`）に覚える。スマホの幅では画面の幅に収め、「未解禁を含める」は見出しの下
 - 列: 曲名・アーティスト・BPM・登場作品・譜面・Lv・クリアレート・クリアマーク・DJ LEVEL（MAX- の AAA はオレンジ）・EXスコア・DJ LEVEL±・クリア/プレー・PG・GR・ミスカウント・BAD・POOR・DJ POINT・曲DJP
 - 未解禁・非表示の譜面は灰色。クリアマークの欄はランプの色
 - 難易度表の列: Lv の右に、一覧の譜面がすべてその表のレベル（`levels`）で、値のある譜面があるときだけ（GUI と同じ。DOUBLE BATTLE には出さない）。並べ替えはその列の値（無い譜面は先頭、inf などの文字は数の後ろ）。フォルダを替えて列が変わっても、並べ替えていた列が残っていればその列のまま

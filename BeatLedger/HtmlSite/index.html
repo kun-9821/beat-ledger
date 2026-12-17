@@ -34,10 +34,17 @@
   </div>
   <div class="body">
     <nav id="sl-tree" class="tree" aria-label="フォルダ"></nav>
-    <section class="listwrap">
-      <table id="sl-list"><thead></thead><tbody></tbody></table>
-      <p id="sl-empty" class="empty" hidden></p>
-    </section>
+    <div class="rightcol">
+      <details id="sl-breakdown" class="breakdown" open>
+        <summary>クリアランプ・DJ LEVEL の内訳 <span id="sl-bd-note" class="note"></span></summary>
+        <label class="bd-opt" title="未解禁（LOCKED・未購入）と選曲画面に出ない曲（NOT DISPLAYED）の譜面も、グラフと割合の分母に入れます"><input type="checkbox" id="sl-bd-locked"> 未解禁を含める</label>
+        <div id="sl-bd-bars"></div>
+      </details>
+      <section class="listwrap">
+        <table id="sl-list"><thead></thead><tbody></tbody></table>
+        <p id="sl-empty" class="empty" hidden></p>
+      </section>
+    </div>
   </div>
   <footer id="sl-summary" class="summary"></footer>
 </section>

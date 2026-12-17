@@ -67,6 +67,100 @@
       + (v.dj ? '<b class="d' + v.dj + '">' + DJ_NAMES[v.dj] + '</b>' : '') + '</span>';
   }
 
+  /* The clear lamp / DJ LEVEL breakdown of the listed charts: two stacked bars, the best on the left. LOCKED / NOT DISPLAYED
+     are left out unless 未解禁を含める (as the statistics). A segment's tooltip has its count and the share of it or better,
+     a click lists its charts */
+  var BD_OPEN_KEY = 'rsm.scoreBreakdown', BD_LOCKED_KEY = 'rsm.scoreBreakdownLocked';
+  var bdLocked = (function () { try { return localStorage.getItem(BD_LOCKED_KEY) === '1'; } catch (e) { return false; } })();
+  var LOCKED_MARKS = ['LOCKED', 'NOT DISPLAYED'];
+  /* name, short text, fill (null: the NO PLAY / 未解禁 classes), marks, ranked */
+  var BD_LAMPS = [
+    ['PERFECT CLEAR', 'PFC', '#46c8e1'], ['FULLCOMBO CLEAR', 'FC', '#009ba5'], ['EXHARD CLEAR', 'EXH', '#ebb900'],
+    ['HARD CLEAR', 'HARD', '#d72d2d'], ['CLEAR', 'CLEAR', '#1e6ee6'], ['EASY CLEAR', 'EASY', '#41a532'],
+    ['ASSIST CLEAR', 'ASSIST', '#9155d7'], ['FAILED', 'FAILED', '#6e737d']];
+  var BD_DJ = [
+    ['MAX', 'MAX', '#e13278'], ['AAA', 'AAA', '#d7a000'], ['AA', 'AA', '#919baf'], ['A', 'A', '#288c50'], ['B', 'B', '#4678be'],
+    ['C', 'C', '#6e96cd'], ['D', 'D', '#91acd7'], ['E', 'E', '#afc1e1'], ['F', 'F', '#c8d2e8']];
+  function light(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return ((n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) > 160;
+  }
+  /* Whole percents from 10 %, one decimal below; never 100 % unless it is all of them */
+  function pct(n, total) {
+    if (!total) { return '-'; }
+    var p = n * 100 / total;
+    if (p >= 10) { return (n < total ? Math.min(Math.round(p), 99) : 100) + '%'; }
+    return (n ? Math.max(Math.round(p * 10) / 10, 0.1) : 0) + '%';
+  }
+  var bdSegs = [];
+  function breakdownHtml(bar, parts, key, charts, title) {
+    var total = charts.length, atLeast = 0, html = '';
+    var groups = parts.map(function () { return []; }), np = [], lk = [];
+    charts.forEach(function (r) {
+      if (LOCKED_MARKS.indexOf(r.cm) >= 0) { lk.push(r); return; }
+      var v = key(r), i = -1;
+      parts.forEach(function (p, j) { if (p[0] === v) { i = j; } });
+      (i >= 0 ? groups[i] : np).push(r);
+    });
+    function seg(name, short, rows, cls, fill, ranked, first) {
+      if (!rows.length) { return; }
+      atLeast += ranked ? rows.length : 0;
+      var tip = bar + ': ' + name + '  ' + RSM.n0(rows.length) + ' 譜面（' + pct(rows.length, total) + '）'
+        + (ranked && !first ? '\n' + name + ' 以上: ' + RSM.n0(atLeast) + ' 譜面（' + pct(atLeast, total) + '）' : '') + '\nクリックで譜面の一覧';
+      bdSegs.push({ title: title + ' / ' + bar + ': ' + name, rows: rows });
+      html += '<div class="bd-seg' + cls + '" data-i="' + (bdSegs.length - 1) + '" title="' + tip + '" style="flex:' + rows.length + ' 1 0'
+        + (fill ? ';background:' + fill : '') + '"><span>' + short + ' </span>' + pct(rows.length, total) + '</div>';
+    }
+    var first = true;
+    parts.forEach(function (p, i) {
+      if (groups[i].length) { seg(p[0], p[1], groups[i], light(p[2]) ? ' light' : '', p[2], true, first); first = false; }
+    });
+    seg('NO PLAY', 'NO PLAY', np, ' np light', null, false);
+    seg('未解禁', '未解禁', lk, ' lk light', null, false);
+    return '<div class="bd-row"><span>' + bar + '</span><div class="bd-bar">' + html + '</div></div>';
+  }
+  /* Hides a segment's name, then its percent, when they don't fit */
+  function fitBreakdown() {
+    Array.prototype.forEach.call(document.querySelectorAll('#sl-bd-bars .bd-seg'), function (s) {
+      var name = s.firstChild;
+      name.style.display = '';
+      s.style.color = '';
+      if (s.scrollWidth > s.clientWidth) { name.style.display = 'none'; }
+      if (s.scrollWidth > s.clientWidth) { s.style.color = 'transparent'; }
+    });
+  }
+  function renderBreakdown(rows, title) {
+    var counted = bdLocked ? rows : rows.filter(function (r) { return LOCKED_MARKS.indexOf(r.cm) < 0; });
+    var locked = rows.length - rows.filter(function (r) { return LOCKED_MARKS.indexOf(r.cm) < 0; }).length;
+    bdSegs = [];
+    $('sl-bd-note').textContent = !rows.length ? '' : bdLocked || !locked ? RSM.n0(rows.length) + ' 譜面'
+      : RSM.n0(rows.length - locked) + ' 譜面（未解禁 ' + RSM.n0(locked) + ' 譜面を除く）';
+    $('sl-bd-bars').innerHTML = !counted.length
+      ? '<div class="bd-empty">' + (rows.length ? '解禁済みの譜面がありません' : '譜面がありません') + '</div>'
+      : breakdownHtml('クリアランプ', BD_LAMPS, function (r) { return r.cm; }, counted, title)
+        + breakdownHtml('DJ LEVEL', BD_DJ, function (r) { return r.dl; }, counted, title);
+    fitBreakdown();
+  }
+  (function () {
+    var d = $('sl-breakdown');
+    try { if (localStorage.getItem(BD_OPEN_KEY) === '0') { d.open = false; } } catch (e) { /* open */ }
+    d.addEventListener('toggle', function () {
+      try { localStorage.setItem(BD_OPEN_KEY, d.open ? '1' : '0'); } catch (e) { /* only for this visit */ }
+      if (d.open) { fitBreakdown(); }
+    });
+    $('sl-bd-locked').checked = bdLocked;
+    $('sl-bd-locked').addEventListener('change', function () {
+      bdLocked = this.checked;
+      try { localStorage.setItem(BD_LOCKED_KEY, bdLocked ? '1' : '0'); } catch (e) { /* only for this visit */ }
+      render();
+    });
+    $('sl-bd-bars').addEventListener('click', function (e) {
+      var s = e.target.closest('.bd-seg');
+      if (s && bdSegs[+s.dataset.i]) { RSM.showCharts(bdSegs[+s.dataset.i].title, bdSegs[+s.dataset.i].rows); }
+    });
+    window.addEventListener('resize', fitBreakdown);
+  })();
+
   function scopeCharts(key) {
     var list = key === 'all' ? RSM.sideCharts(state.side) : RSM.chartsOf(key, state.side);
     return state.scope === 'all' ? list : list.filter(inScope);
@@ -124,6 +218,7 @@
     $('sl-empty').hidden = rows.length > 0;
     $('sl-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
     var label = state.sel === 'all' ? '全曲' : RSM.folderLabel(state.sel);
+    renderBreakdown(rows, RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］'));
     $('sl-summary').textContent = state.sel
       ? RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］') + ': ' + rows.length + ' 譜面'
         + (text ? '（' + all.length + ' 譜面のうち「' + text + '」を含むもの）' : '')
