@@ -30,6 +30,8 @@
         string scope = "all";
         readonly FolderLamps lamps;
         readonly ListLamps listLamps;
+        /* Normal mode: the clear lamp / DJ LEVEL bars of the shown charts above the list */
+        readonly FolderBreakdown breakdown;
         readonly CheckBox chkDjLevel = new() { Text = "DJ LEVEL", AutoSize = true, Checked = true, Padding = new Padding(8, 4, 0, 0) };
         readonly CheckBox chkAnimate = new() { Text = "光らせる", AutoSize = true, Checked = true, Padding = new Padding(0, 4, 0, 0) };
         ClientSettings settings;
@@ -40,6 +42,7 @@
             settings = value;
             chkDjLevel.Checked = value.FolderDjLevelLamp;
             chkAnimate.Checked = value.FolderLampAnimation;
+            breakdown?.Apply(value.ScoreBreakdownOpen, value.ScoreBreakdownIncludeLocked);
         }
 
         /// <summary>Chart scopes of the buttons: key for ScoreDatabase.ChartScopeCondition, caption, tooltip</summary>
@@ -413,6 +416,13 @@
             var right = new Panel { Dock = DockStyle.Fill };
             right.Controls.Add(list);
             right.Controls.Add(summary);
+            if (!compare)
+            {
+                breakdown = new FolderBreakdown();
+                breakdown.OpenChanged += v => SaveSettings(s => s.ScoreBreakdownOpen = v);
+                breakdown.IncludeLockedChanged += v => SaveSettings(s => s.ScoreBreakdownIncludeLocked = v);
+                right.Controls.Add(breakdown);
+            }
 
             var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
             split.Panel1.Controls.Add(tree);
@@ -606,6 +616,7 @@
             {
                 listGeneration++;
                 list.Items.Clear();
+                breakdown?.SetRows(null, null, false);
                 summary.Text = "左のフォルダを選択してください";
                 if (compare) { FillStandings(null); }
             }
@@ -665,13 +676,14 @@
             string folderCondition;
             if (node?.Tag is FolderInfo f)
             {
-                if (f.Count < 0) { list.Items.Clear(); summary.Text = $"条件式エラー: {f.Condition}"; return; }
+                if (f.Count < 0) { list.Items.Clear(); breakdown?.SetRows(null, null, false); summary.Text = $"条件式エラー: {f.Condition}"; return; }
                 folderCondition = f.Condition;
                 title = node.Parent == null ? f.Name : $"{node.Parent.Text} / {f.Name}";
             }
             else if (TreeSections.IsHeading(node))
             {
                 list.Items.Clear();
+                breakdown?.SetRows(null, null, false);
                 summary.Text = "左のフォルダを選択してください";
                 if (compare) { FillStandings(null); }
                 return;
@@ -724,6 +736,7 @@
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.Name}］" : "";
             var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
+            breakdown?.SetRows(rows, $"{who}{title}{scopeText}", rival != null);
             StartupTiming.Add($"  {playSide}:一覧の表示 {rows.Count}件", watch.ElapsedMilliseconds);
             summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
         }

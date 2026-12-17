@@ -43,6 +43,8 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `PbDanAboveAssist` | true | 段位Gクリアを ASSIST CLEAR の上に置く |
 | `FolderDjLevelLamp` | true | 曲スコア一覧のフォルダランプに DJ LEVEL も出す |
 | `FolderLampAnimation` | true | 曲スコア一覧のフォルダランプを光らせる（FAILED・EXHARD・FC） |
+| `ScoreBreakdownOpen` | true | 曲スコア一覧の「クリアランプ・DJ LEVEL の内訳」を開いておく |
+| `ScoreBreakdownIncludeLocked` | false | 曲スコア一覧の内訳に未解禁（LOCKED・NOT DISPLAYED）の譜面も数える |
 | `PbShowBest` | true | 自己ベスト更新で、更新しなかった欄に自己ベストを併記（HTML の初期状態も） |
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |

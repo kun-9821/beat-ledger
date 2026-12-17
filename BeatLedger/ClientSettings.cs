@@ -33,6 +33,10 @@ namespace BeatLedger
         public bool FolderDjLevelLamp { get; set; } = true;
         /// <summary>曲スコア一覧: the folder lamps of FAILED / EXHARD / FULL COMBO flash like in the game</summary>
         public bool FolderLampAnimation { get; set; } = true;
+        /// <summary>曲スコア一覧: the breakdown bars (clear lamp / DJ LEVEL) above the list are open</summary>
+        public bool ScoreBreakdownOpen { get; set; } = true;
+        /// <summary>曲スコア一覧: the breakdown bars count LOCKED / NOT DISPLAYED charts too</summary>
+        public bool ScoreBreakdownIncludeLocked { get; set; }
         /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
         public bool MaskRivalNames { get; set; } = true;
         /// <summary>自己ベスト更新 HTML export: the last folder (the default of the command line --export-pb too)</summary>
