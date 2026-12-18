@@ -20,7 +20,7 @@
   RSM.sideName = function (side) { return RSM.dbNames[side] || side; };
   /* The side buttons (data-v = side) */
   RSM.sideButtons = function (el) {
-    el.innerHTML = RSM.sides().map(function (s) { return '<button type="button" data-v="' + s + '">' + RSM.esc(RSM.sideName(s)) + '</button>'; }).join('');
+    el.innerHTML = RSM.sides().map(function (s) { return '<button type="button" data-v="' + s + '">' + RSM.wn(RSM.sideName(s), RSM.sideName(s).replace(/系$/, '')) + '</button>'; }).join('');
   };
 
   RSM.$ = function (id) { return document.getElementById(id); };
@@ -29,6 +29,14 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   };
+  /* A text for wide screens and a shorter one for phones (the same when they don't differ); both escaped */
+  RSM.wn = function (wide, narrow) {
+    return wide === narrow ? RSM.esc(wide) : '<span class="wide-only">' + RSM.esc(wide) + '</span><span class="narrow-only">' + RSM.esc(narrow) + '</span>';
+  };
+  /* Short clear marks for phones (FC, EXH ...) */
+  var SHORT_MARKS = { 'NO PLAY': 'NP', 'FAILED': 'FAIL', 'ASSIST CLEAR': 'AC', 'EASY CLEAR': 'EC', 'CLEAR': 'CL', 'HARD CLEAR': 'HC',
+    'EXHARD CLEAR': 'EXH', 'FULLCOMBO CLEAR': 'FC', 'PERFECT CLEAR': 'PFC', 'LOCKED': '未解禁', 'NOT DISPLAYED': '非表示' };
+  RSM.shortMark = function (mark) { return SHORT_MARKS[mark] || mark; };
   RSM.n0 = function (n) { return n.toLocaleString('ja-JP'); };
   RSM.f2 = function (v) { return v.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   RSM.chartTypes = C.chartTypes;
@@ -226,7 +234,7 @@
         g.folders.forEach(function (f) {
           var fk = 'f' + f.id;
           h += '<li><div class="node"><span class="tw leaf"></span><button type="button" class="pick' + (state.sel === fk ? ' sel' : '')
-            + '" data-k="' + fk + '">' + (opts && opts.lamp ? opts.lamp(f) : '') + RSM.esc(f.name) + '（' + (count ? count(f) : RSM.folderCharts(f, side).length) + '）</button></div></li>';
+            + '" data-k="' + fk + '">' + (opts && opts.lamp ? opts.lamp(f) : '') + RSM.wn(f.name, RSM.shortMark(f.name)) + '（' + (count ? count(f) : RSM.folderCharts(f, side).length) + '）</button></div></li>';
         });
         h += '</ul>';
       }
@@ -317,17 +325,17 @@
     artist: { h: 'アーティスト', cls: 'artist', key: function (r) { return r.artist.toLowerCase(); }, html: function (r) { return RSM.esc(r.artist); } },
     bpm: { h: 'BPM', cls: 'r', key: function (r) { return r.bpmMax; }, html: function (r) { return RSM.esc(r.bpm); } },
     series: { h: '登場作品', key: function (r) { return r.seriesNo; }, html: function (r) { return RSM.esc(r.seriesName); } },
-    type: { h: '譜面', key: function (r) { return r.typeIdx; }, html: function (r) { return r.type; } },
+    type: { h: RSM.wn('譜面', '譜'), key: function (r) { return r.typeIdx; }, html: function (r) { return RSM.wn(r.type, r.type.charAt(0)); } },
     level: { h: 'Lv', cls: 'r', key: function (r) { return r.level; }, html: function (r) { return r.level; } },
     rate: { h: 'クリアレート', cls: 'r', key: function (r) { return r.rate == null ? -1 : r.rate; }, html: function (r) { return r.rate == null ? '' : r.rate.toFixed(2) + '%'; } },
-    mark: { h: 'クリアマーク', key: function (r) { return RSM.clearMarks.indexOf(r.cm); }, html: function (r) { return r.cm; }, td: function (r) { return RSM.markClass(r.cm); } },
-    djLevel: { h: 'DJ LEVEL', key: function (r) { return RSM.djLevels.indexOf(r.dl); }, html: function (r) { return r.dl; }, td: function (r) { return RSM.maxMinus(r) ? 'maxm' : ''; } },
-    djpm: { h: 'DJ LEVEL±', key: nextGap, html: RSM.djPlusMinus },
-    ex: { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return RSM.played(r) && r.ex != null ? r.ex : ''; } },
+    mark: { h: RSM.wn('クリアマーク', 'クリア'), key: function (r) { return RSM.clearMarks.indexOf(r.cm); }, html: function (r) { return RSM.wn(r.cm, RSM.shortMark(r.cm)); }, td: function (r) { return RSM.markClass(r.cm); } },
+    djLevel: { h: RSM.wn('DJ LEVEL', 'DJ'), key: function (r) { return RSM.djLevels.indexOf(r.dl); }, html: function (r) { return RSM.wn(r.dl, RSM.shortMark(r.dl)); }, td: function (r) { return RSM.maxMinus(r) ? 'maxm' : ''; } },
+    djpm: { h: RSM.wn('DJ LEVEL±', 'DJ±'), key: nextGap, html: RSM.djPlusMinus },
+    ex: { h: RSM.wn('EXスコア', 'EX'), cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return RSM.played(r) && r.ex != null ? r.ex : ''; } },
     count: { h: 'クリア/プレー', cls: 'r', key: function (r) { return r.pc == null ? -1 : r.pc; }, html: function (r) { return r.pc > 0 ? r.cc + '/' + r.pc : ''; } },
     pg: { h: 'PG', cls: 'r', key: function (r) { return r.pg == null ? -1 : r.pg; }, html: function (r) { return dash(r, r.pg); } },
     gr: { h: 'GR', cls: 'r', key: function (r) { return r.gr == null ? -1 : r.gr; }, html: function (r) { return dash(r, r.gr); } },
-    miss: { h: 'ミスカウント', cls: 'r', key: function (r) { return r.miss == null ? 1e9 : r.miss; }, html: function (r) { return dash(r, r.miss); } },
+    miss: { h: RSM.wn('ミスカウント', 'ミス'), cls: 'r', key: function (r) { return r.miss == null ? 1e9 : r.miss; }, html: function (r) { return dash(r, r.miss); } },
     bad: { h: 'BAD', cls: 'r', key: function (r) { return r.bad == null ? -1 : r.bad; }, html: function (r) { return dash(r, r.bad); } },
     poor: { h: 'POOR', cls: 'r', key: function (r) { return r.poor == null ? -1 : r.poor; }, html: function (r) { return dash(r, r.poor); } },
     djp: { h: 'DJ POINT', cls: 'r', key: function (r) { return r.djp == null ? -1 : r.djp; }, html: function (r) { return djp(r.djp, r.best); } },

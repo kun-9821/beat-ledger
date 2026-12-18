@@ -6,6 +6,10 @@
   var RSM = window.RSM, $ = RSM.$;
   var COLS = ['title', 'artist', 'bpm', 'series', 'type', 'level', 'rate', 'mark', 'djLevel', 'ex', 'djpm', 'count', 'pg', 'gr', 'miss', 'bad', 'poor', 'djp', 'sdjp']
     .map(function (k) { return RSM.col[k]; });
+  /* A phone: the song, the chart, the clear mark, DJ LEVEL and EX on the left; the artist, BPM and series at the right end */
+  var phone = window.matchMedia('(max-width: 760px)');
+  var PHONE_COLS = ['title', 'type', 'level', 'mark', 'djLevel', 'ex', 'djpm', 'miss', 'count', 'rate', 'djp', 'sdjp', 'pg', 'gr', 'bad', 'poor', 'artist', 'bpm', 'series']
+    .map(function (k) { return RSM.col[k]; });
   /* DOUBLE BATTLE: no clear rate or DJ POINT */
   var DB_COLS = COLS.filter(function (c) { return [RSM.col.rate, RSM.col.djp, RSM.col.sdjp].indexOf(c) < 0; });
   /* The prefix of the difficulty scopes: SP / DP, DB for the DOUBLE BATTLE categories */
@@ -18,14 +22,14 @@
   function save(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* only for this visit */ } }
   var showDj = load(DJ_KEY), animate = load(ANIM_KEY);
 
-  /* Chart scopes of a side: key, caption, tooltip */
+  /* Chart scopes of a side: key, caption, tooltip, caption on a phone */
   function scopes(side) {
-    var list = [['all', '全譜面', 'すべての譜面'],
-      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）']];
-    if (!RSM.isDb(side)) { list.push(['djp', 'DJP対象譜面', '曲ごとに、今いちばん DJ POINT が高い譜面だけ（DJ POINT の列の * の譜面）。プレーしていない曲は出ません']); }
+    var list = [['all', '全譜面', 'すべての譜面', '全部'],
+      ['top', '最上位譜面', '曲ごとにいちばん上の譜面だけ（LEGGENDARIA があれば LEGGENDARIA、無ければ ANOTHER …）', '最上位']];
+    if (!RSM.isDb(side)) { list.push(['djp', 'DJP対象譜面', '曲ごとに、今いちばん DJ POINT が高い譜面だけ（DJ POINT の列の * の譜面）。プレーしていない曲は出ません', 'DJP']); }
     'BNHAL'.split('').forEach(function (t, i) {
       if (side === 'DP' && t === 'B') { return; } /* DP has no BEGINNER */
-      list.push([prefix(side) + t, prefix(side) + t, RSM.chartTypes[i] + ' だけ']);
+      list.push([prefix(side) + t, prefix(side) + t, RSM.chartTypes[i] + ' だけ', t]);
     });
     return list;
   }
@@ -217,11 +221,11 @@
       render();
     });
     $('sl-scope').innerHTML = scopes(state.side).map(function (s) {
-      return '<button type="button" data-v="' + s[0] + '" title="' + s[2] + '">' + s[1] + '</button>';
+      return '<button type="button" data-v="' + s[0] + '" title="' + s[2] + '">' + RSM.wn(s[1], s[3]) + '</button>';
     }).join('');
     RSM.seg($('sl-scope'), state.scope, function (v) { state.scope = v; render(); });
     $('sl-tree').classList.toggle('still', !animate);
-    RSM.folderTree($('sl-tree'), state.side, state, function (k) { state.sel = k; render(); },
+    RSM.folderTree($('sl-tree'), state.side, state, function (k) { state.sel = k; if (phone.matches) { setFolders(false); } render(); },
       function (f) { return scopeCharts('f' + f.id).length; },
       {
         top: { key: 'all', label: '全曲（' + scopeCharts('all').length + '）' },
@@ -232,9 +236,11 @@
     var rows = text ? all.filter(function (r) { return r.title.toLowerCase().indexOf(text) >= 0 || r.artist.toLowerCase().indexOf(text) >= 0; }) : all;
     if (state.sort < 0) { rows = rows.slice().sort(RSM.byTitle); }
     /* The difficulty tables' columns right of Lv, for the charts listed (not DOUBLE BATTLE); the sort stays on its column */
-    var cols = RSM.isDb(state.side) ? DB_COLS : COLS;
+    var base = RSM.isDb(state.side) ? DB_COLS : COLS;
+    var cols = (phone.matches ? PHONE_COLS : COLS).filter(function (c) { return base.indexOf(c) >= 0; });
     if (!RSM.isDb(state.side)) {
-      var at = cols.indexOf(RSM.col.level) + 1;
+      /* A phone has them after EX */
+      var at = cols.indexOf(phone.matches ? RSM.col.ex : RSM.col.level) + 1;
       cols = cols.slice(0, at).concat(RSM.tableCols(all), cols.slice(at));
     }
     if (state.sort >= 0) {
@@ -245,6 +251,10 @@
     $('sl-empty').hidden = rows.length > 0;
     $('sl-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
     var label = state.sel === 'all' ? '全曲' : RSM.folderLabel(state.sel);
+    var f = state.sel && state.sel !== 'all' && RSM.findFolder(state.sel);
+    $('sl-folders').innerHTML = '📁 ' + (!state.sel ? 'フォルダを選ぶ' : f && f.folder ? RSM.esc(f.group.name) + ' / ' + RSM.wn(f.folder.name, RSM.shortMark(f.folder.name))
+      : RSM.esc(label)) + (state.sel ? '（' + all.length + '）' : '') + ' <span class="tw">' + (foldersOpen ? '▲' : '▼') + '</span>';
+    $('sl-find').classList.toggle('changed', !!text);
     renderBreakdown(rows, RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］'));
     $('sl-summary').textContent = state.sel
       ? RSM.sideName(state.side) + ' ' + label + (state.scope === 'all' ? '' : '［' + scopeLabel() + '］') + ': ' + rows.length + ' 譜面' + djPointText(rows)
@@ -256,6 +266,27 @@
   }
 
   $('sl-search').addEventListener('input', render);
+
+  /* A phone: the folder tree (and the folder lamp options) folded under a button showing the folder, closed when a folder is picked;
+     the search box under 🔍 */
+  var FOLDERS_KEY = 'rsm.scoreFolders';
+  var foldersOpen = (function () { try { return localStorage.getItem(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
+  function setFolders(open) {
+    foldersOpen = open;
+    $('tab-scores').classList.toggle('folders-open', open);
+    $('sl-folders').setAttribute('aria-expanded', open ? 'true' : 'false');
+    try { localStorage.setItem(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
+  }
+  setFolders(foldersOpen);
+  $('sl-folders').addEventListener('click', function () { setFolders(!foldersOpen); render(); });
+  $('sl-find').addEventListener('click', function () {
+    var on = !$('tab-scores').classList.contains('finding');
+    $('tab-scores').classList.toggle('finding', on);
+    if (on) { $('sl-search').focus(); }
+  });
+  if ($('sl-search').value) { $('tab-scores').classList.add('finding'); }
+  function onPhoneChange() { if (!$('tab-scores').hidden) { render(); } }
+  if (phone.addEventListener) { phone.addEventListener('change', onPhoneChange); } else if (phone.addListener) { phone.addListener(onPhoneChange); }
   $('sl-dj').checked = showDj;
   $('sl-anim').checked = animate;
   $('sl-dj').addEventListener('change', function () { showDj = this.checked; save(DJ_KEY, showDj); render(); });
