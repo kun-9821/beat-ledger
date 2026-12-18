@@ -331,6 +331,9 @@ tr.chosen .chk::before { content: '☑'; }
 #tab-pb.selecting .listwrap { padding-bottom: 56px; }
 .viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; background: var(--target); border-bottom: 1px solid var(--line); }
 #tab-pb.viewing .filters, #tab-pb.viewing #pb-tree, #tab-pb.viewing .selbar { display: none; }
+/* プレー履歴: one chart's plays (the score list's double click) without the filters and the tree */
+#tab-plays.viewing .filters, #tab-plays.viewing #pl-tree, #tab-plays.viewing .treesplit { display: none; }
+#pl-list tbody tr[data-i] td.c .pbl { font-size: 12px; }
 .lightbox.docked { position: static; flex: 0 0 50%; min-width: 0; z-index: auto; background: #1b1b1b; }
 /* 上下に並べる (the default, only while viewing the chosen updates; the full list keeps the tree on the left): the list above the result screen. The bar between them is dragged to size them (wide screens; a phone has the
    screen above the list) */
@@ -384,6 +387,21 @@ tr.chosen .chk::before { content: '☑'; }
   #pb-list th, #pb-list td { padding-left: 3px; padding-right: 3px; }
   #pb-list td.title { max-width: max(6em, calc(100vw - 222px)); }
   #pb-list th:nth-child(2), #pb-list td:nth-child(2) { display: none; }
+  /* Five tabs on one line: shorter names and padding */
+  .tabs { padding: 6px 6px 0; }
+  .tabs button { padding: 6px 9px; }
+  /* プレー履歴 on a phone: as the updates (no 表示 column: a tap on the row shows the result; the period as a pull-down) */
+  #pl-list { font-size: 13px; }
+  #pl-list th, #pl-list td { padding-left: 3px; padding-right: 3px; }
+  #pl-list td.title { max-width: max(6em, calc(100vw - 230px)); }
+  #pl-list th:nth-child(1), #pl-list td:nth-child(1) { display: none; }
+  #pl-list tbody tr.day td { display: table-cell; }
+  #pl-list tbody tr[data-i] { cursor: pointer; }
+  #tab-plays .filters { max-width: 100vw; gap: 6px 8px; }
+  #pl-period { flex: 1 1 0; min-width: 0; }
+  #tab-plays .tree { display: none; }
+  #tab-plays .extra { display: none; flex-wrap: wrap; gap: 6px 14px; align-items: center; width: 100%; }
+  #tab-plays .filters.open .extra { display: flex; }
   .wide-only { display: none; }
   /* The filters as wide as the screen (the table is wider and scrolls) */
   #tab-pb .filters { max-width: 100vw; gap: 6px 8px; }

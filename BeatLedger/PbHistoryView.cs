@@ -378,19 +378,16 @@ namespace BeatLedger
                 MessageBox.Show(FindForm(), "書き出すプレイヤーを「自己ベスト更新」タブの「プレイヤー」で選んでください。", "HTMLエクスポート", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;
             }
-            using var dialog = new FolderBrowserDialog
-            {
-                Description = $"{Names.FormatInfinitasId(id)} の HTML を書き出すフォルダ（index.html と assets・data・images フォルダを置きます）",
-                UseDescriptionForTitle = true,
-                SelectedPath = settings.PbHtmlExportDir ?? "",
-            };
+            using var dialog = new HtmlExportDialog(db, id, settings);
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return null; }
-            settings.PbHtmlExportDir = dialog.SelectedPath;
+            settings.PbHtmlExportDir = dialog.Folder;
+            settings.HtmlExportPlays = dialog.Plays;
+            settings.HtmlExportPlayImages = dialog.PlayImages;
             try { settings.Save(); } catch { /* only the default of the next export */ }
             try
             {
                 progress("同期の書き込みが終わるのを待っています...");
-                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.SelectedPath, false, progress));
+                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, false, progress));
                 FillList();
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
                 if (MessageBox.Show(FindForm(), msg, "HTMLエクスポート", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)

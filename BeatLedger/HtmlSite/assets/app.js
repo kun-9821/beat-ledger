@@ -3,7 +3,8 @@
   'use strict';
   var RSM = window.RSM, $ = RSM.$;
   var M = window.RSM_META || {};
-  var TABS = ['scores', 'pb', 'stats', 'ac'];
+  /* The tabs the export has (プレー履歴 is left out when not exported) */
+  var TABS = ['scores', 'pb', 'plays', 'stats', 'ac'].filter(function (t) { return RSM.tabs[t]; });
   var DEFAULT_TAB = 'pb';
 
   /* A phone has the header on one line: 「INFINITAS DJ 名前 2026/12/15 時点」, and a tap on the DJ name copies the INFINITAS ID */
@@ -23,7 +24,8 @@
 
   /* The bar between the folder/period tree and the list: dragged to change the tree's width, kept per tab in the viewer's browser
      (wide screens only; a double click goes back to the first width) */
-  ['sl-tree', 'pb-tree', 'ac-tree'].forEach(function (id) {
+  ['sl-tree', 'pb-tree', 'pl-tree', 'ac-tree'].forEach(function (id) {
+    if (!$(id)) { return; }
     var tree = $(id), key = 'rsm.tree.' + id, bar = document.createElement('div');
     bar.className = 'treesplit';
     bar.title = 'ドラッグで幅を変えます（ダブルクリックで元に戻す）';
@@ -58,6 +60,8 @@
     /* The first version's address: #2026-11 */
     if (/^\d{4}(-\d{2})?$/.test(tab)) { parts = ['pb', tab]; tab = 'pb'; }
     if (TABS.indexOf(tab) < 0) { tab = DEFAULT_TAB; parts = [tab]; }
+    /* A tab left (the 自己ベスト更新 view of several puts the image viewer back) */
+    if (current && current !== tab && RSM.tabs[current].hide) { RSM.tabs[current].hide(); }
     TABS.forEach(function (t) { $('tab-' + t).hidden = t !== tab; });
     Array.prototype.forEach.call($('tabs').querySelectorAll('button'), function (b) { b.classList.toggle('sel', b.dataset.tab === tab); });
     current = tab;

@@ -385,7 +385,7 @@
     }).join('') + '</tr>';
     table.tBodies[0].innerHTML = rows.map(function (r) {
       var rc = rowClass ? rowClass(r) : '';
-      return '<tr' + (rc ? ' class="' + rc + '"' : '') + '>' + cols.map(function (c) {
+      return '<tr' + (rc ? ' class="' + rc + '"' : '') + (typeof r.i === 'number' ? ' data-ci="' + r.i + '"' : '') + '>' + cols.map(function (c) {
         var cls = [c.cls || '', c.td ? c.td(r) : ''].join(' ').trim();
         return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + c.html(r) + '</td>';
       }).join('') + '</tr>';

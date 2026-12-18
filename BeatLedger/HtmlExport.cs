@@ -8,13 +8,16 @@ using System.Text.RegularExpressions;
 namespace BeatLedger
 {
     /// <summary>
-    /// Writes a static site of one player: the 曲スコア一覧, 自己ベスト更新, 統計 and AC比較 tabs in one page (no rivals).
-    /// The AC比較 data (data\ac.js, data\ac-NN.js) is in HtmlExportAc.cs.
+    /// Writes a static site of one player: the 曲スコア一覧, 自己ベスト更新, プレー履歴 (client.json HtmlExportPlays), 統計 and AC比較 tabs
+    /// in one page (no rivals). The AC比較 data (data\ac.js, data\ac-NN.js) is in HtmlExportAc.cs, the プレー履歴 data (data\plays.js),
+    /// its images and the size estimate in HtmlExportPlays.cs.
     ///   index.html, assets\ (the page's css / js: embedded resources, HtmlSite\)
     ///   data\charts.js  songs, charts and the folders that don't depend on the scores (Lv, series, pack, initial): changes with the game
     ///   data\scores.js  my best of every chart and the clear mark / DJ LEVEL folders: changes after playing
     ///   data\pb.js      the personal best updates
-    ///   images\         the result screenshots of those updates only (JPEG)
+    ///   data\plays.js   every play (null when the tab isn't exported)
+    ///   images\         the result screenshots of those updates (JPEG), and of the other plays when the プレー履歴 tab has them
+    ///                   (client.json HtmlExportPlayImages)
     /// The data files are scripts, not JSON, so the page also works from file://. index.html loads every file with its content hash
     /// (?v=...), so a browser keeps the unchanged ones cached. Nothing has the export time, so the files stay the same when nothing
     /// changed (a commit of the folder is then empty); the data files have one chart / update per line for small diffs.
@@ -24,7 +27,8 @@ namespace BeatLedger
     /// </summary>
     public static partial class HtmlExport
     {
-        public sealed record Result(int Updates, int Charts, int Images, int ImagesWritten, int ImagesDeleted, int ImagesMissing, string IndexPath);
+        public sealed record Result(int Updates, int Charts, int Images, int ImagesWritten, int ImagesDeleted, int ImagesMissing, string IndexPath,
+            int? Plays = null);
 
         const int JpegQuality = 90;
         const string ImageDir = "images";
@@ -35,7 +39,7 @@ namespace BeatLedger
         /// <summary>Folder groups whose charts don't depend on the scores (into charts.js); the others go to scores.js</summary>
         static readonly int[] StaticGroups = { ScoreDatabase.GroupLevel, ScoreDatabase.GroupSeries, ScoreDatabase.GroupPack, ScoreDatabase.GroupInitial };
         /// <summary>Only files of this form are deleted from images\ (anything else put there is left alone)</summary>
-        static readonly Regex ImageName = new(@"^(\d{8}T\d{6}Z|\d{8})_\d+_[A-Z]{3}(_\d+)?\.jpg$", RegexOptions.IgnoreCase);
+        static readonly Regex ImageName = new(@"^(\d{8}T\d{6}Z|\d{8})_\d+_[A-Z]{3}(_p?\d+)?\.jpg$", RegexOptions.IgnoreCase);
         static readonly JsonSerializerOptions Json = new()
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -60,6 +64,8 @@ namespace BeatLedger
             var lastPlay = plays.FirstOrDefault()?.Time;
             var updates = PbUpdates.Compute(plays, baselines).OrderByDescending(u => u.Play.Time).ToList();
             var keys = PageKeys(updates);
+            bool exportPlays = settings.HtmlExportPlays;
+            var playImages = PlayImageNames(plays, updates, keys, exportPlays && settings.HtmlExportPlayImages);
             var charts = db.GetCharts("SP", null).Concat(db.GetCharts("DP", null))
                 .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
             var groups = db.GetFolderTree("SP", plugins: false);
@@ -90,7 +96,7 @@ namespace BeatLedger
             catch (JsonException) { refreshImages = true; }
 
             ResultMask.RivalSides = Sides.Where(s => db.GetRivals(s).Any(r => !r.Csv)).ToHashSet();
-            var (images, written, missing) = await WriteImages(updates, keys, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, log);
+            var (images, written, missing) = await WriteImages(playImages, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, log);
             int deleted = 0;
             foreach (var file in Directory.GetFiles(imageDir))
             {
@@ -107,6 +113,7 @@ namespace BeatLedger
             {
                 ["data/pb.js"] = PbData(updates, keys, images, baselines.takenAt.TryGetValue(playerId, out var at) ? at : null, ChartIndex(charts),
                     settings.PbHtmlComments),
+                ["data/plays.js"] = exportPlays ? PlaysData(plays, updates, keys, images, ChartIndex(charts), settings.PbHtmlComments) : "window.RSM_PLAYS = null;\n",
                 ["data/charts.js"] = ChartsData(charts, groups, folderCharts),
                 ["data/scores.js"] = ScoresData(charts, groups, folderCharts),
                 ["data/db.js"] = dbData,
@@ -150,7 +157,8 @@ namespace BeatLedger
             DeleteOldAcFiles(Path.Combine(outDir, "data"), acNames);
             await Plugins.PluginHost.HtmlExported(new Plugins.HtmlExportContext { Directory = outDir, InfinitasId = playerId, Connection = db.Connection, Log = log });
 
-            return new Result(updates.Count, charts.Count, images.Count, written, deleted, missing, Path.Combine(outDir, "index.html"));
+            return new Result(updates.Count, charts.Count, images.Count, written, deleted, missing, Path.Combine(outDir, "index.html"),
+                exportPlays ? plays.Count : null);
         }
 
         #region Data files
@@ -195,7 +203,7 @@ namespace BeatLedger
         }
 
         /// <summary>window.RSM_PB: the updates (codes; the texts are made by the page as on the tab), newest first, without the time of day</summary>
-        static string PbData(List<PbUpdate> updates, Dictionary<PbUpdate, (string key, int n)> keys, Dictionary<PbUpdate, string> images, DateTime? baseline,
+        static string PbData(List<PbUpdate> updates, Dictionary<PbUpdate, (string key, int n)> keys, Dictionary<PlayRow, string> images, DateTime? baseline,
             Dictionary<(string, string), int> chartIndex, bool comments)
         {
             var options = updates.Select(u => u.Play.Options ?? "").Distinct().OrderBy(o => o, StringComparer.Ordinal).ToList();
@@ -222,7 +230,7 @@ namespace BeatLedger
                 int? dbCat = p.Battle ? Array.FindIndex(DoubleBattle.Categories, c => c.code == p.DbCategory) + 1 : null;
                 return Row(u.Local.ToString("yyyy-MM-dd"), chart, flags, u.PrevLamp, u.NewLamp, u.PrevGrade, u.NewGrade ?? p.Grade,
                     u.PrevEx, p.ExScore, u.PrevMiss, p.MissCount, Math.Max(0, Array.IndexOf(bases, u.Basis)), options.IndexOf(p.Options ?? ""),
-                    images.ContainsKey(u) ? 1 : null, n > 1 ? n : (dbCat != null ? 0 : null), dbCat,
+                    images.ContainsKey(u.Play) ? 1 : null, n > 1 ? n : (dbCat != null ? 0 : null), dbCat,
                     comments ? p.Comment : null);
             }).ToList(), last: true);
             return sb.Append("};\n").ToString();
@@ -457,23 +465,24 @@ namespace BeatLedger
 
         #region Images
         /// <summary>
-        /// Images of the updates: kept when already there, else made from the screenshot (local cache or the core). Left out when
-        /// the screenshot was deleted (the core's list is known and neither it nor the cache has it)
+        /// Images of the plays given (the updates', and the other plays' for the プレー履歴 tab; PlayImageNames): kept when already
+        /// there, else made from the screenshot (local cache or the core). Left out when the screenshot was deleted (the core's list is
+        /// known and neither it nor the cache has it)
         /// </summary>
-        static async Task<(Dictionary<PbUpdate, string> images, int written, int missing)> WriteImages(List<PbUpdate> updates,
-            Dictionary<PbUpdate, (string key, int n)> keys, string imageDir, bool refresh, bool mask, Action<string> log)
+        static async Task<(Dictionary<PlayRow, string> images, int written, int missing)> WriteImages(List<(PlayRow play, string name)> wanted,
+            string imageDir, bool refresh, bool mask, Action<string> log)
         {
-            var images = new Dictionary<PbUpdate, string>();
+            var images = new Dictionary<PlayRow, string>();
             int written = 0, missing = 0;
             bool coreFailed = false;
             var unsupported = new List<string>();
-            foreach (var u in updates)
+            foreach (var (play, key) in wanted)
             {
-                var name = keys[u].key + ".jpg";
+                var name = key + ".jpg";
                 var dest = Path.Combine(imageDir, name);
                 bool exists = File.Exists(dest);
                 /* An image of the first versions, named by the UTC play time: renamed (the site shows no play times) */
-                var old = Path.Combine(imageDir, ScreenshotStore.KeyOf(u.Play) + ".jpg");
+                var old = Path.Combine(imageDir, ScreenshotStore.KeyOf(play) + ".jpg");
                 if (!exists && File.Exists(old))
                 {
                     File.Move(old, dest);
@@ -481,17 +490,17 @@ namespace BeatLedger
                 }
                 /* Deleted from Beat Ledger: neither the core (its list was received) nor the local cache has it any more.
                    Left out, so the unused file is removed below */
-                if (ScreenshotStore.AvailableKnown && !ScreenshotStore.Has(u.Play)) { continue; }
+                if (ScreenshotStore.AvailableKnown && !ScreenshotStore.Has(play)) { continue; }
                 if (exists && !refresh)
                 {
-                    images[u] = name;
+                    images[play] = name;
                     continue;
                 }
-                if (!ScreenshotStore.Has(u.Play) && !exists) { continue; }
+                if (!ScreenshotStore.Has(play) && !exists) { continue; }
                 string src = null;
                 try
                 {
-                    src = coreFailed ? ScreenshotStore.LocalPathOf(u.Play) : await ScreenshotStore.GetFileAsync(u.Play);
+                    src = coreFailed ? ScreenshotStore.LocalPathOf(play) : await ScreenshotStore.GetFileAsync(play);
                 }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
                 {
@@ -501,10 +510,10 @@ namespace BeatLedger
                 if (src == null)
                 {
                     /* Kept as it was when it can't be made again */
-                    if (exists) { images[u] = name; } else { missing++; }
+                    if (exists) { images[play] = name; } else { missing++; }
                     continue;
                 }
-                var status = await Task.Run(() => WriteImage(src, dest, mask, u.Play));
+                var status = await Task.Run(() => WriteImage(src, dest, mask, play));
                 if (status == null)
                 {
                     /* The rivals' names could not be hidden: not published (tried again by the next export) */
@@ -512,7 +521,7 @@ namespace BeatLedger
                     missing++;
                     continue;
                 }
-                images[u] = name;
+                images[play] = name;
                 written++;
             }
             if (unsupported.Count > 0)

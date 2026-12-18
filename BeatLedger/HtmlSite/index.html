@@ -17,8 +17,9 @@
   <button type="button" id="about" class="infobtn" title="このページについて" aria-label="このページについて">i</button>
 </header>
 <nav class="tabs" id="tabs">
-  <button type="button" data-tab="scores">曲スコア一覧</button>
-  <button type="button" data-tab="pb">自己ベスト更新</button>
+  <button type="button" data-tab="scores"><span class="wide-only">曲スコア一覧</span><span class="narrow-only">スコア</span></button>
+  <button type="button" data-tab="pb"><span class="wide-only">自己ベスト更新</span><span class="narrow-only">自己ベスト</span></button>
+  <button type="button" data-tab="plays"><span class="wide-only">プレー履歴</span><span class="narrow-only">履歴</span></button>
   <button type="button" data-tab="stats">統計</button>
   <button type="button" data-tab="ac">AC比較</button>
 </nav>
@@ -92,6 +93,32 @@
     <button type="button" id="pb-selshow">選んだ分だけ表示</button>
     <button type="button" id="pb-selclear">解除</button>
   </div>
+</section>
+
+<section id="tab-plays" class="tab" hidden>
+  <div class="filters">
+    <select id="pl-period" class="narrow-only" aria-label="期間"></select>
+    <label><span class="wide-only">種別 </span><select id="pl-side" aria-label="種別"><option value="">すべて</option><option>SP</option><option>DP</option><option value="DB" class="db-only">DB</option></select></label>
+    <button type="button" id="pl-more" class="narrow-only more" aria-expanded="false">絞り込み ▼</button>
+    <div class="extra">
+    <input id="pl-search" type="search" placeholder="曲名・コメントで絞り込み">
+    <label><input type="checkbox" id="pl-img"> 画像のあるプレーだけ</label>
+    <label><input type="checkbox" id="pl-pb"> 自己ベスト更新のプレーだけ</label>
+    <label><input type="checkbox" id="pl-noend"> 途中終了を除く</label>
+    </div>
+  </div>
+  <div id="pl-viewbar" class="viewbar" hidden>
+    <span id="pl-viewtext"></span>
+    <button type="button" id="pl-viewexit" class="more"><span class="wide-only">すべてのプレーに戻る</span><span class="narrow-only">全件に戻る</span></button>
+  </div>
+  <div class="body">
+    <nav id="pl-tree" class="tree" aria-label="期間"></nav>
+    <section class="listwrap">
+      <table id="pl-list"><thead></thead><tbody></tbody></table>
+      <p id="pl-empty" class="empty" hidden>該当するプレーはありません。</p>
+    </section>
+  </div>
+  <footer id="pl-summary" class="summary"></footer>
 </section>
 
 <section id="tab-stats" class="tab" hidden>
@@ -199,11 +226,13 @@
 <script src="{{data/charts.js}}"></script>
 <script src="{{data/scores.js}}"></script>
 <script src="{{data/pb.js}}"></script>
+<script src="{{data/plays.js}}"></script>
 <script src="{{data/ac.js}}"></script>
 <script src="{{data/db.js}}"></script>
 <script src="{{data/tables.js}}"></script>
 <script src="{{assets/common.js}}"></script>
 <script src="{{assets/pb.js}}"></script>
+<script src="{{assets/plays.js}}"></script>
 <script src="{{assets/scores.js}}"></script>
 <script src="{{assets/stats.js}}"></script>
 <script src="{{assets/accompare.js}}"></script>

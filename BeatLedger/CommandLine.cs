@@ -5,6 +5,7 @@ namespace BeatLedger
     /// <summary>
     /// Runs without the window (for the task scheduler):
     ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
+    ///                                [--plays | --no-plays] [--play-images | --no-play-images]
     ///   (--export-pb: the first name, the same)
     ///   BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
     /// Fetches what the core has newer than the database (songs and charts, scores, clear rates, plays, the list of screenshots;
@@ -19,13 +20,18 @@ namespace BeatLedger
 
         const string Usage =
             "使い方: BeatLedger.exe --export-html [出力先フォルダ] [オプション]\n" +
-            "  曲スコア一覧・自己ベスト更新・統計・AC比較（1人分。ライバルは含めない）を静的な HTML として書き出します。\n" +
+            "  曲スコア一覧・自己ベスト更新・プレー履歴・統計・AC比較（1人分。ライバルは含めない）を静的な HTML として書き出します。\n" +
             "  --export-pb は以前の名前で、同じ動きです。\n" +
             "  出力先を省略すると、前回画面から書き出したフォルダ（client.json の PbHtmlExportDir）。\n" +
             "オプション:\n" +
             "  --player <INFINITAS ID>  書き出すプレイヤー（省略時は Reflux API Server の今のプレイヤー、無ければ最後にプレーしたプレイヤー）\n" +
             "  --no-sync                Reflux API Server に接続せず、手元の DB と画像だけで書き出す\n" +
             "  --refresh-images         書き出し済みの画像もすべて作り直す\n" +
+            "  --plays / --no-plays     プレー履歴タブを書き出す／書き出さない（省略時は client.json の HtmlExportPlays。\n" +
+            "                           画面の「HTMLエクスポート...」で最後に選んだもの、初期値は書き出さない）\n" +
+            "  --play-images / --no-play-images\n" +
+            "                           プレー履歴タブに、自己ベスト更新でないプレーのリザルト画像も載せる／載せない\n" +
+            "                           （省略時は client.json の HtmlExportPlayImages、初期値は載せる。自己ベスト更新の画像は常に載せる）\n" +
             "\n" +
             "使い方: BeatLedger.exe --export-csv [出力先フォルダ] [オプション]\n" +
             "  自分（と、ゲームのライバル）のスコアを KONAMI の公式サイトの INFINITAS のスコア CSV に似せた形式（公式風CSV）で書き出します\n" +
@@ -57,6 +63,7 @@ namespace BeatLedger
             }
             string dir = null, player = null;
             bool export = false, csv = false, noSync = false, refresh = false, noRivals = false;
+            bool? plays = null, playImages = null;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i].ToLowerInvariant())
@@ -66,6 +73,10 @@ namespace BeatLedger
                     case "--no-rivals": noRivals = true; break;
                     case "--no-sync": noSync = true; break;
                     case "--refresh-images": refresh = true; break;
+                    case "--plays": plays = true; break;
+                    case "--no-plays": plays = false; break;
+                    case "--play-images": playImages = true; break;
+                    case "--no-play-images": playImages = false; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
                     case "--help" or "-h" or "/?": Console.WriteLine(Usage + Plugins.PluginHost.CommandUsage()); return 0;
                     default:
@@ -86,7 +97,7 @@ namespace BeatLedger
             try
             {
                 return csv ? ExportCsv(dir, noSync, noRivals).GetAwaiter().GetResult()
-                    : Export(dir, player, noSync, refresh).GetAwaiter().GetResult();
+                    : Export(dir, player, noSync, refresh, plays, playImages).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
@@ -95,7 +106,7 @@ namespace BeatLedger
             }
         }
 
-        static async Task<int> Export(string dir, string player, bool noSync, bool refresh)
+        static async Task<int> Export(string dir, string player, bool noSync, bool refresh, bool? plays, bool? playImages)
         {
             var settings = ClientSettings.Load();
             dir ??= settings.PbHtmlExportDir;
@@ -136,6 +147,9 @@ namespace BeatLedger
                 Log($"プレイヤー {Names.FormatInfinitasId(id)} のプレー履歴がありません（あるのは {string.Join(", ", db.GetPlayers().Select(Names.FormatInfinitasId))}）");
                 return 1;
             }
+            /* For this run only (settings isn't saved after this) */
+            settings.HtmlExportPlays = plays ?? settings.HtmlExportPlays;
+            settings.HtmlExportPlayImages = playImages ?? settings.HtmlExportPlayImages;
             var r = await HtmlExport.RunAsync(db, id, settings, dir, refresh, Log);
             Log(Describe(r, id));
             return 0;
@@ -232,7 +246,8 @@ namespace BeatLedger
         public static string NormalizeId(string id) => id.Replace("-", "").Trim().ToUpperInvariant();
 
         public static string Describe(HtmlExport.Result r, string id) =>
-            $"{Names.FormatInfinitasId(id)} の HTML を書き出しました（譜面 {r.Charts}・自己ベスト更新 {r.Updates} 件）: {r.IndexPath}\n" +
+            $"{Names.FormatInfinitasId(id)} の HTML を書き出しました（譜面 {r.Charts}・自己ベスト更新 {r.Updates} 件" +
+            (r.Plays is int n ? $"・プレー履歴 {n} 件" : "") + $"）: {r.IndexPath}\n" +
             $"  画像 {r.Images} 枚（新しく書いた {r.ImagesWritten}・消した {r.ImagesDeleted}" +
             (r.ImagesMissing > 0 ? $"・取得できなかった {r.ImagesMissing}" : "") + "）";
 

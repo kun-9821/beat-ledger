@@ -202,6 +202,12 @@
   }
 
   $('sl-search').addEventListener('input', render);
+  /* A double click on a chart: its plays in the プレー履歴 tab (when the export has it) */
+  $('sl-list').tBodies[0].addEventListener('dblclick', function (e) {
+    var tr = e.target.closest('tr[data-ci]');
+    if (tr && RSM.openPlays) { RSM.openPlays(Number(tr.dataset.ci)); }
+  });
+  if (RSM.openPlays) { $('sl-list').title = '譜面のダブルクリックで、その譜面のプレー履歴'; }
 
   /* A phone: the folder tree (and the folder lamp options) folded under a button showing the folder, closed when a folder is picked;
      the search box under 🔍 */

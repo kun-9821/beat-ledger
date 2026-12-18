@@ -1,0 +1,154 @@
+using System.Text;
+
+namespace BeatLedger
+{
+    /// <summary>
+    /// The プレー履歴 tab of the HTML export (client.json HtmlExportPlays): data\plays.js with every play of the player, the result
+    /// screenshots of the plays that are no personal best update (client.json HtmlExportPlayImages), and the size estimate the export
+    /// window shows before writing.
+    /// </summary>
+    public static partial class HtmlExport
+    {
+        /// <summary>
+        /// The images to write: the updates' (named by their page key, as before), then, when playImages, every other play that has a
+        /// screenshot: yyyyMMdd (local)_song id_chart_p<m>, m counting the plays of that chart on that day (no time of day on the site)
+        /// </summary>
+        static List<(PlayRow play, string name)> PlayImageNames(List<PlayRow> plays, List<PbUpdate> updates,
+            Dictionary<PbUpdate, (string key, int n)> keys, bool playImages)
+        {
+            var list = updates.Select(u => (u.Play, keys[u].key)).ToList();
+            if (!playImages) { return list; }
+            var pbPlays = updates.Select(u => u.Play).ToHashSet();
+            var count = new Dictionary<string, int>();
+            foreach (var p in plays.OrderBy(p => p.Time))
+            {
+                var key = $"{p.Time.ToLocalTime():yyyyMMdd}_{p.SongId}_{p.DifficultyLabel}";
+                int m = count[key] = count.GetValueOrDefault(key) + 1;
+                if (!pbPlays.Contains(p) && ScreenshotStore.Has(p)) { list.Add((p, $"{key}_p{m}")); }
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// window.RSM_PLAYS: every play of the player, newest first, without the time of day (the rows are in the order of the plays).
+        /// [local date, chart (index in charts.js, else [title, difficulty, level, song id]), lamp code (lampNames), DJ LEVEL, EX, miss,
+        ///  PG, GR, GD, BAD, POOR, CB, FAST, SLOW, gauge %, options (index), end (ends index: 落ち / 閉じた ...), where it ended (DEAD),
+        ///  image name (images/<name>.jpg), n of its 自己ベスト更新 row's key (1, 2 ...) when the play is an update,
+        ///  DOUBLE BATTLE category (index in db.js + 1; the chart is then the SP chart), the player's comment (PbHtmlComments)]
+        /// </summary>
+        static string PlaysData(List<PlayRow> plays, List<PbUpdate> updates, Dictionary<PbUpdate, (string key, int n)> keys,
+            Dictionary<PlayRow, string> images, Dictionary<(string, string), int> chartIndex, bool comments)
+        {
+            var pbN = updates.ToDictionary(u => u.Play, u => keys[u].n);
+            var ordered = plays.OrderByDescending(p => p.Time).ToList();
+            var options = ordered.Select(p => p.Options ?? "").Distinct().OrderBy(o => o, StringComparer.Ordinal).ToList();
+            var ends = new List<string> { "" };
+            var lamps = ordered.Select(p => p.Lamp).Where(l => l != null).Distinct().ToList();
+            var sb = new StringBuilder("window.RSM_PLAYS = {\n");
+            sb.Append("\"lampNames\": ").Append(Line(lamps.ToDictionary(l => l, l => Names.LampToClearMark.TryGetValue(l, out var n) ? n : l))).Append(",\n");
+            sb.Append("\"options\": ").Append(Line(options)).Append(",\n");
+            var rows = ordered.Select(p =>
+            {
+                var end = PlayEnd.Label(p);
+                if (!ends.Contains(end)) { ends.Add(end); }
+                object chart = chartIndex.TryGetValue((p.SongId, p.Difficulty), out var ci) ? ci : new object[] { p.Title, p.Difficulty, p.Level, p.SongId };
+                int? dbCat = p.Battle ? Array.FindIndex(DoubleBattle.Categories, c => c.code == p.DbCategory) + 1 : null;
+                return Row(p.Time.ToLocalTime().ToString("yyyy-MM-dd"), chart, p.Lamp, p.Grade, p.ExScore, p.MissCount,
+                    p.PGreat, p.Great, p.Good, p.Bad, p.Poor, p.ComboBreak, p.Fast, p.Slow, p.GaugePercent,
+                    options.IndexOf(p.Options ?? ""), end == "" ? null : ends.IndexOf(end), p.EndText == "" ? null : p.EndText,
+                    images.TryGetValue(p, out var img) ? img[..^4] : null, pbN.TryGetValue(p, out var n) ? n : null,
+                    dbCat, comments ? p.Comment : null);
+            }).ToList();
+            sb.Append("\"ends\": ").Append(Line(ends)).Append(",\n");
+            AppendRows(sb, "plays", rows, last: true);
+            return sb.Append("};\n").ToString();
+        }
+
+        /// <summary>
+        /// What an export would write, roughly (the export window shows it before writing). PlayImages / NewPlayImages are the images of
+        /// the plays that are no update, counted whether or not they are written (WithPlayImages)
+        /// </summary>
+        public sealed record Estimate(int Plays, int PbImages, int PlayImages, bool WithPlayImages, long ImageBytes, bool ImageSizeMeasured,
+            long DataBytes, long PlaysDataBytes, long FolderBytes, int NewPbImages, int NewPlayImages)
+        {
+            public int Images => PbImages + (WithPlayImages ? PlayImages : 0);
+            public int NewImages => NewPbImages + (WithPlayImages ? NewPlayImages : 0);
+            public long Total => DataBytes + PlaysDataBytes + Images * ImageBytes;
+        }
+
+        /// <summary>Bytes of a line of data\plays.js, about (measured: 963 KB for 9,296 plays)</summary>
+        const int PlayLineBytes = 105;
+        /// <summary>A result screen of 1920×1080 as JPEG 90, about (measured on about 850 images)</summary>
+        const long DefaultImageBytes = 420_000;
+
+        /// <summary>
+        /// Rough size of the export of the player into outDir with the プレー履歴 tab (plays) and its images (playImages). The size of an
+        /// image is the average of those already in outDir\images, else of the screenshots kept locally × 0.3 (PNG → JPEG), else 420 KB.
+        /// The data other than plays.js is the size of outDir\data when it is there, else worked out from the number of updates.
+        /// Reads the database: call it on the thread that owns it
+        /// </summary>
+        public static Estimate EstimateSize(ScoreDatabase db, string playerId, string outDir, bool plays, bool playImages)
+        {
+            var all = db.GetPlays(playerId, null, null, null, null, null);
+            var updates = PbUpdates.Compute(all, db.GetBaselines());
+            var keys = PageKeys(updates);
+            var wanted = PlayImageNames(all, updates, keys, true);
+            string imageDir = null, dataDir = null;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(outDir))
+                {
+                    imageDir = Path.Combine(outDir, ImageDir);
+                    dataDir = Path.Combine(outDir, "data");
+                }
+            }
+            catch (ArgumentException) { /* not a path */ }
+            var existing = imageDir != null && Directory.Exists(imageDir)
+                ? Directory.GetFiles(imageDir, "*.jpg").Where(f => ImageName.IsMatch(Path.GetFileName(f))).Select(f => new FileInfo(f)).ToList()
+                : new List<FileInfo>();
+            /* The images there now (deleted by the export when no longer used) and the ones to write */
+            var names = existing.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var has = wanted.Where(w => names.Contains(w.name + ".jpg") || ScreenshotStore.Has(w.play)).ToList();
+            bool IsPb((PlayRow play, string name) w) => !w.name.Contains("_p");
+            int pbImages = has.Count(IsPb), playImageCount = has.Count - pbImages;
+            int newPb = has.Count(w => IsPb(w) && !names.Contains(w.name + ".jpg"));
+            int newPlay = has.Count(w => !IsPb(w) && !names.Contains(w.name + ".jpg"));
+
+            long imageBytes = DefaultImageBytes;
+            bool measured = false;
+            if (existing.Count >= 5)
+            {
+                imageBytes = (long)existing.Average(f => f.Length);
+                measured = true;
+            }
+            else
+            {
+                var local = has.Select(w => ScreenshotStore.LocalPathOf(w.play)).Where(p => p != null).Take(50).Select(p => new FileInfo(p).Length).ToList();
+                if (local.Count >= 5)
+                {
+                    imageBytes = (long)(local.Average() * 0.3);
+                    measured = true;
+                }
+            }
+
+            long dataBytes;
+            var dataFiles = dataDir != null && Directory.Exists(dataDir) ? Directory.GetFiles(dataDir, "*.js").Select(f => new FileInfo(f)).ToList() : new();
+            if (dataFiles.Count > 0)
+            {
+                dataBytes = dataFiles.Where(f => !f.Name.Equals("plays.js", StringComparison.OrdinalIgnoreCase)).Sum(f => f.Length) + 400_000 /* assets */;
+            }
+            else
+            {
+                /* charts.js + scores.js + assets about 1 MB, an update about 70 bytes, an imported AC version about 250 KB */
+                dataBytes = 1_000_000 + updates.Count * 70L + db.GetAcImports().Select(a => a.VersionNo).Distinct().Count() * 250_000L;
+            }
+            long folderBytes = existing.Sum(f => f.Length) + dataFiles.Sum(f => f.Length);
+            return new Estimate(all.Count, pbImages, playImageCount, plays && playImages, imageBytes, measured, dataBytes,
+                plays ? all.Count * (long)PlayLineBytes : 0, folderBytes, newPb, newPlay);
+        }
+
+        /// <summary>1,234 KB / 12.3 MB</summary>
+        public static string FormatBytes(long bytes) => bytes < 1_000_000 ? $"{Math.Max(1, (bytes + 500) / 1000):N0} KB"
+            : bytes < 100_000_000 ? $"{bytes / 1e6:N1} MB" : $"{bytes / 1e6:N0} MB";
+    }
+}

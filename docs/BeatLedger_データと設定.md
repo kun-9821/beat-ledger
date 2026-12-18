@@ -56,7 +56,9 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |
 | `PbHtmlMaskRivalNames` | true | HTML の画像でライバルの DJ NAME を隠す（画面のチェックとは別） |
-| `PbHtmlComments` | true | HTML の自己ベスト更新に、プレーのコメントを出す |
+| `PbHtmlComments` | true | HTML の自己ベスト更新（とプレー履歴）に、プレーのコメントを出す |
+| `HtmlExportPlays` | false | HTML にプレー履歴タブを書き出す（「HTMLエクスポート...」のウィンドウで最後に選んだもの。コマンドラインの `--plays` / `--no-plays` を省いたときも） |
+| `HtmlExportPlayImages` | true | HTML のプレー履歴タブに、自己ベスト更新でないプレーのリザルト画像も載せる（コマンドラインの `--play-images` / `--no-play-images` を省いたときも） |
 | `HtmlExcludedTables` | [] | HTML 書き出しに入れない難易度表（`DifficultyTable.Key`。「難易度表...」の一覧のチェックを外したもの） |
 | `CsvExportDir` | null | 公式風CSV の書き出し先（前回のフォルダ。コマンドラインの省略時も。null は `ドキュメント\BeatLedger\csv`） |
 | `CsvExportRivals` | true | 公式風CSV に、ゲームのライバルの分も書く |

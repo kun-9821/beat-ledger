@@ -442,7 +442,11 @@
     showSplit();
   }
   function showSplit() { $('pb-split').classList.toggle('on', docked() && !$('lightbox').hidden); }
+  /* The image viewer is shared with the プレー履歴 tab: its buttons and keys go to the tab that opened it (RSM.viewer) */
+  var pbViewer = { move: move, close: closeImage };
+  RSM.viewer = pbViewer;
   function openImage(i) {
+    RSM.viewer = pbViewer;
     lb.list = shown.filter(function (r) { return r.img; });
     lb.pos = Math.max(0, lb.list.findIndex(function (r) { return r.i === i; }));
     $('lightbox').hidden = false;
@@ -545,11 +549,11 @@
       pick(state.target === r.key ? '' : r.key);
     }
   });
-  $('lbPrev').addEventListener('click', function () { move(-1); });
-  $('lbNext').addEventListener('click', function () { move(1); });
-  $('lbClose').addEventListener('click', closeImage);
+  $('lbPrev').addEventListener('click', function () { RSM.viewer.move(-1); });
+  $('lbNext').addEventListener('click', function () { RSM.viewer.move(1); });
+  $('lbClose').addEventListener('click', function () { RSM.viewer.close(); });
   $('lightbox').addEventListener('click', function (e) {
-    if (!docked() && (e.target === this || e.target.classList.contains('lb-image'))) { closeImage(); }
+    if (!docked() && (e.target === this || e.target.classList.contains('lb-image'))) { RSM.viewer.close(); }
   });
   /* Shift+click chooses rows: no text selection then */
   $('pb-list').tBodies[0].addEventListener('mousedown', function (e) { if (e.shiftKey) { e.preventDefault(); } });
@@ -658,14 +662,18 @@
   document.addEventListener('keydown', function (e) {
     if ($('lightbox').hidden) { return; }
     if (docked() && $('tab-pb').hidden) { return; }
-    if (e.key === 'Escape') { closeImage(); }
-    else if (e.key === 'ArrowLeft') { move(-1); }
-    else if (e.key === 'ArrowRight') { move(1); }
+    if (e.key === 'Escape') { RSM.viewer.close(); }
+    else if (e.key === 'ArrowLeft') { RSM.viewer.move(-1); }
+    else if (e.key === 'ArrowRight') { RSM.viewer.move(1); }
   });
 
   /* #pb/2026-11, #pb/2026-11/20261111_10041_SPH (a row: shown highlighted in the middle of the list),
      #pb/2026-11/20261111 (a day: its rows highlighted, the day at the top) */
   RSM.tabs.pb = {
+    /* Another tab: the view of several gives the image viewer back (shown over the page again), and an image open is closed */
+    hide: function () {
+      if (state.view) { leaveView(); } else if (!$('lightbox').hidden && RSM.viewer === pbViewer) { closeImage(); }
+    },
     show: function (args) {
       if (args[0] === 'sel') { enterView(args[1] || ''); return; }
       if (state.view) { leaveView(); }
