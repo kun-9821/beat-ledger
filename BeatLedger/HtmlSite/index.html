@@ -99,8 +99,12 @@
     <span class="seg" id="st-view">
       <button type="button" data-v="overall">全体（譜面種別）</button><button type="button" data-v="level">Lv別</button><button type="button" data-v="series">シリーズ別</button><button type="button" data-v="folder">フォルダ×譜面種別</button>
     </span>
+    <button type="button" id="st-more" class="more narrow-only" title="割合の分母・縦横の入れ替え">⚙ ▼</button>
+    <span class="extra">
     <label><input type="checkbox" id="st-locked"> 割合の分母に未解禁の譜面を含める</label>
     <label><input type="checkbox" id="st-transpose"> 縦横を入れ替える</label>
+    </span>
+    <button type="button" id="st-folders" class="more narrow-only folderbtn" aria-expanded="false"></button>
   </div>
   <div class="body">
     <nav id="st-tree" class="tree" aria-label="フォルダ" hidden></nav>
