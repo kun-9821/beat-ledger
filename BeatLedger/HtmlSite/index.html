@@ -115,7 +115,7 @@
         <span class="seg" id="st-bcolor"><button type="button" data-v="lamp"><span class="wide-only">クリアランプ</span><span class="narrow-only">クリア</span></button><button type="button" data-v="dj">DJ LEVEL</button></span>
         <span class="seg" id="st-blen" title="棒の長さ: 割合（どの行も同じ長さ）か譜面数（合計の行は出しません）"><button type="button" data-v="rate">割合</button><button type="button" data-v="count">譜面数</button></span>
         <label title="行を下から並べます（難易度表の段を難しい順に、など。合計の行は最後のまま）"><input type="checkbox" id="st-breverse"> 逆順</label>
-        <label title="棒の右に「この区分以上」の割合を出す区分"><span class="wide-only">右の割合</span> <select id="st-bshare1"></select> <select id="st-bshare2"></select> 以上</label>
+        <details id="st-bcols" class="sb-cols"><summary title="棒の右に出す「〜以上」の割合を選びます（幅が足りないときは減らす）">右の割合 ▼</summary><div id="st-bcols-list"></div></details>
       </div>
       <div id="st-bars" class="sbars" hidden></div>
       <table id="st-table" class="stats"></table>

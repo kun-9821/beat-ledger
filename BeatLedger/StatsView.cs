@@ -388,6 +388,12 @@
                     if (f.Count < 0) { bars.SetItems(title, null, false, locked, $"条件式エラー: {f.Condition}"); return; }
                     var rows = await db.ReadAsync(() => db.GetCharts(playSide, f.Condition, rival, asOf));
                     items = StatsCalculator.ChartTypesOf(rows).Select(t => new StatsBars.Item(t, rows.Where(r => r.ChartType == t).ToList())).ToList();
+                    /* As the score list's chart scope: each song's highest chart of the side (of all its charts, as ChartScopeCondition
+                       "top"), and the charts its DJ POINT comes from (no DJ POINT in DOUBLE BATTLE) */
+                    var top = allRows.GroupBy(r => r.SongId).Select(g => g.OrderByDescending(r => "BNHAL".IndexOf(r.Difficulty.Length > 2 ? r.Difficulty[2] : ' ')).First())
+                        .Select(r => (r.SongId, r.Difficulty)).ToHashSet();
+                    items.Add(new StatsBars.Item("最上位譜面", rows.Where(r => top.Contains((r.SongId, r.Difficulty))).ToList()));
+                    if (!DoubleBattle.IsDb(playSide)) { items.Add(new StatsBars.Item("DJP対象", rows.Where(r => r.IsSongBest).ToList())); }
                     items.Add(new StatsBars.Item("合計", rows, true));
                 }
                 else

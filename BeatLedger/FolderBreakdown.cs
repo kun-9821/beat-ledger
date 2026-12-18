@@ -230,7 +230,7 @@ namespace BeatLedger
             if (e.Y < HeaderHeight) { SetOpen(!open, true); return; }
             if (At(e.Location) is not Segment s) { return; }
             tip.Hide(this);
-            using var dialog = new ChartListDialog($"{title} / {s.Bar}: {NameOf(s)}", s.Rows, rival);
+            using var dialog = new ChartListDialog($"{title} / {TitleOf(s)}", s.Rows, rival);
             dialog.ShowDialog(FindForm());
         }
     }

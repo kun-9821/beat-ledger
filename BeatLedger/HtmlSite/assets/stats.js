@@ -162,47 +162,57 @@
     el.innerHTML = h + '</tbody>';
   }
 
-  /* 帯グラフ (as the client's StatsBars): a group's folders as rows, or a folder's chart types, each a stacked bar by clear lamp or
-     DJ LEVEL (the breakdown's colors), the shares of two parts "or better" at the right. Its own folder selection (bars.sel / open);
-     the options are remembered by the viewer's browser */
+  /* 帯グラフ (as the client's StatsBars): a group's folders as rows, or a folder's chart types (with each song's highest chart and the
+     DJ POINT charts), each a stacked bar by clear lamp or DJ LEVEL (the breakdown's colors), the shares "or better" at the right
+     (those checked in 右の割合: all by default, EASY・HARD / AA・AAA on a phone). Its own folder selection (bars.sel / open). The
+     options and the columns' widths (dragged on the header; a double click fits again) are remembered by the viewer's browser */
   var BARS_KEY = 'rsm.statsBars';
   var bars = (function () {
-    var b = { sel: '', open: {}, dj: false, count: false, reverse: false, share: { lamp: ['EASY CLEAR', 'HARD CLEAR'], dj: ['AA', 'AAA'] } };
+    var b = { sel: '', open: {}, dj: false, count: false, reverse: false, cols: { lamp: null, dj: null }, w: {} };
     try {
       var saved = JSON.parse(localStorage.getItem(BARS_KEY) || '{}') || {};
       b.dj = !!saved.dj; b.count = !!saved.count; b.reverse = !!saved.reverse;
-      if (saved.share && saved.share.lamp) { b.share.lamp = saved.share.lamp; }
-      if (saved.share && saved.share.dj) { b.share.dj = saved.share.dj; }
+      if (saved.cols) { b.cols.lamp = saved.cols.lamp || null; b.cols.dj = saved.cols.dj || null; }
+      if (saved.w) { b.w = saved.w; }
     } catch (e) { /* the defaults */ }
     return b;
   })();
   function saveBars() {
-    try { localStorage.setItem(BARS_KEY, JSON.stringify({ dj: bars.dj, count: bars.count, reverse: bars.reverse, share: bars.share })); } catch (e) { /* only for this visit */ }
+    try { localStorage.setItem(BARS_KEY, JSON.stringify({ dj: bars.dj, count: bars.count, reverse: bars.reverse, cols: bars.cols, w: bars.w })); } catch (e) { /* only for this visit */ }
   }
-  var barSegs = [];
+  var barSegs = [], shareCells = [];
   function barName() { return bars.dj ? 'DJ LEVEL' : 'クリアランプ'; }
-  /* The share choices: the parts but the first (its share is just its own) */
-  function shareParts() { return (bars.dj ? RSM.BD_DJ : RSM.BD_LAMPS).slice(1); }
+  function allShares() { return bars.dj ? RSM.BD_DJ_SHARES : RSM.BD_LAMP_SHARES; }
+  /* The shares shown, in the fixed order */
   function shares() {
-    var parts = shareParts(), picked = bars.dj ? bars.share.dj : bars.share.lamp;
-    return [0, 1].map(function (i) {
-      return parts.filter(function (p) { return p[0] === picked[i]; })[0] || parts[i === 0 ? Math.min(3, parts.length - 1) : 1];
-    });
+    var picked = bars.dj ? bars.cols.dj : bars.cols.lamp;
+    if (!picked) { picked = phone.matches ? (bars.dj ? ['AA', 'AAA'] : ['EASY', 'HARD']) : allShares().map(function (x) { return x[0]; }); }
+    return allShares().filter(function (x) { return picked.indexOf(x[0]) >= 0; });
   }
   /* The first folder selection: the level group */
   function defaultBarSel() {
     var g = RSM.groups.filter(function (x) { return x.name === 'Lv別'; })[0] || RSM.groups[0];
     return g ? 'g' + g.id : '';
   }
-  /* The rows: [{ label, rows, total, key }]. A group: its folders with charts of the side and their total; a folder: its chart types */
+  /* Each song's highest chart type of the side (DOUBLE BATTLE: of its SP charts), as the score list's 最上位譜面 */
+  var topType = {};
+  RSM.charts.forEach(function (r) {
+    var k = r.songId + r.side;
+    if (topType[k] == null || r.typeIdx > topType[k]) { topType[k] = r.typeIdx; }
+  });
+  function isTop(r) { return r.typeIdx === topType[r.songId + (RSM.isDb(state.side) ? 'SP' : r.side)]; }
+  /* The rows: [{ label, rows, total, key }]. A group: its folders with charts of the side and their total; a folder: its chart types,
+     最上位譜面, DJP対象 (not in DOUBLE BATTLE) and the total */
   function barItems() {
     var f = RSM.findFolder(bars.sel), items = [];
     if (!f || (f.group.side && f.group.side !== state.side)) { return items; }
     if (f.folder) {
       var rows = RSM.folderCharts(f.folder, state.side);
       typesOf(rows).forEach(function (t) { items.push({ label: t, rows: rows.filter(function (r) { return r.type === t; }) }); });
+      items.push({ label: '最上位譜面', rows: rows.filter(isTop) });
+      if (!RSM.isDb(state.side)) { items.push({ label: 'DJP対象', rows: rows.filter(function (r) { return r.best; }) }); }
       items.push({ label: '合計', rows: rows, total: true });
-      return items;
+      return items.filter(function (it) { return it.rows.length; });
     }
     var all = [], seen = new Set();
     f.group.folders.forEach(function (x) {
@@ -218,13 +228,33 @@
     var f = RSM.findFolder(bars.sel);
     return !f ? '' : f.folder ? f.group.name + ' / ' + f.folder.name : f.group.name;
   }
+  /* The columns' widths: dragged ones (px), else what fits the texts (measured after drawing); a phone keeps its own narrow ones */
+  var COLS = ['name', 'n', 's'];
+  function applyWidths(fit) {
+    var el = $('st-bars');
+    COLS.forEach(function (c) {
+      var w = bars.w[c] || (fit ? fit[c] : null);
+      if (w) { el.style.setProperty('--sb-' + c + '-w', w + 'px'); } else { el.style.removeProperty('--sb-' + c + '-w'); }
+    });
+  }
+  function fitWidths() {
+    var el = $('st-bars');
+    COLS.forEach(function (c) { if (!bars.w[c]) { el.style.removeProperty('--sb-' + c + '-w'); } });
+    var fit = {};
+    [['name', '.sb-name'], ['n', '.sb-n'], ['s', '.sb-s']].forEach(function (x) {
+      var m = 0;
+      Array.prototype.forEach.call(el.querySelectorAll(x[1]), function (e) { m = Math.max(m, Math.ceil(e.scrollWidth)); });
+      fit[x[0]] = m ? m + 4 : null;
+    });
+    applyWidths(fit);
+  }
   function renderBars() {
     var bar = barName(), sh = shares(), title = RSM.sideName(state.side) + ' ' + barsTitle();
     RSM.seg($('st-bcolor'), bars.dj ? 'dj' : 'lamp', function (v) { bars.dj = v === 'dj'; saveBars(); render(); });
     RSM.seg($('st-blen'), bars.count ? 'count' : 'rate', function (v) { bars.count = v === 'count'; saveBars(); render(); });
-    ['st-bshare1', 'st-bshare2'].forEach(function (id, i) {
-      $(id).innerHTML = shareParts().map(function (p) { return '<option value="' + esc(p[0]) + '"' + (p === sh[i] ? ' selected' : '') + '>' + esc(p[1]) + '</option>'; }).join('');
-    });
+    $('st-bcols-list').innerHTML = allShares().map(function (x) {
+      return '<label><input type="checkbox" value="' + esc(x[0]) + '"' + (sh.indexOf(x) >= 0 ? ' checked' : '') + '> ' + esc(x[0]) + ' 以上</label>';
+    }).join('');
     $('st-breverse').checked = bars.reverse;
     var items = barItems();
     /* 逆順: the folders from the last (the total stays last) */
@@ -234,11 +264,13 @@
     var max = 1;
     items.forEach(function (it, i) { if (!it.total && counted[i].length > max) { max = counted[i].length; } });
     barSegs = [];
+    shareCells = [];
     var total = items.filter(function (it) { return it.total; })[0];
     $('st-caption').textContent = !bars.sel ? 'フォルダを選択してください' : title + (total ? ': ' + RSM.n0(total.rows.length) + ' 譜面' : '');
     if (!items.length) { $('st-bars').innerHTML = '<div class="bd-empty">譜面がありません</div>'; return; }
-    var h = '<div class="sb-row sb-head"><span class="sb-name"></span><span class="sb-n">譜面数</span><span class="sb-cell"></span>'
-      + sh.map(function (p) { return '<span class="sb-s">' + RSM.wn(p[1] + ' 以上', p[1]) + '</span>'; }).join('') + '</div>';
+    var grip = function (c) { return '<span class="sb-grip" data-c="' + c + '" title="ドラッグで列の幅を変えます（ダブルクリックで元の幅）"></span>'; };
+    var h = '<div class="sb-row sb-head"><span class="sb-name">' + grip('name') + '</span><span class="sb-n">譜面数' + grip('n') + '</span><span class="sb-cell"></span>'
+      + sh.map(function (x, k) { return '<span class="sb-s">' + (k === 0 ? grip('s') : '') + RSM.wn(x[0] + '以上', x[0]) + '</span>'; }).join('') + '</div>';
     items.forEach(function (it, i) {
       var c = counted[i];
       var name = it.key ? '<button type="button" class="sb-link" data-k="' + it.key + '" title="' + esc(it.label) + '（タップで譜面の種類ごとに表示）">'
@@ -248,15 +280,24 @@
           ? '<span class="bd-bar" style="width:' + (bars.count ? (c.length / max * 100).toFixed(2) : 100) + '%">'
             + RSM.bdSegments(bar, c, title + ' / ' + it.label, barSegs) + '</span>'
           : '<span class="bd-empty">解禁済みの譜面がありません</span>') + '</span>'
-        + sh.map(function (p) { return '<span class="sb-s">' + (c.length ? RSM.bdPct(RSM.bdAtLeast(bar, c, p[0]), c.length) : '-') + '</span>'; }).join('')
+        + sh.map(function (x) {
+          if (!c.length) { return '<span class="sb-s">-</span>'; }
+          var rows = c.filter(x[1]), detail = RSM.bdDetail(rows, bar);
+          shareCells.push({ title: title + ' / ' + it.label + ' / ' + bar + ': ' + x[0] + ' 以上' + (detail ? '（' + detail + '）' : ''), rows: rows });
+          return '<span class="sb-s sb-sc" data-i="' + (shareCells.length - 1) + '" title="' + esc(it.label + '\n' + x[0] + ' 以上: ' + RSM.n0(rows.length) + ' / '
+            + RSM.n0(c.length) + ' 譜面' + (detail ? '\nうち ' + detail : '') + '\nクリックで譜面の一覧') + '">' + RSM.bdPct(rows.length, c.length) + '</span>';
+        }).join('')
         + '</div>';
     });
     $('st-bars').innerHTML = h;
+    fitWidths();
     RSM.bdFit($('st-bars').querySelectorAll('.bd-seg'));
   }
   $('st-bars').addEventListener('click', function (e) {
     var s = e.target.closest('.bd-seg');
     if (s && barSegs[+s.dataset.i]) { RSM.showCharts(barSegs[+s.dataset.i].title, barSegs[+s.dataset.i].rows); return; }
+    var cell = e.target.closest('.sb-sc');
+    if (cell && shareCells[+cell.dataset.i]) { RSM.showCharts(shareCells[+cell.dataset.i].title, shareCells[+cell.dataset.i].rows); return; }
     var link = e.target.closest('.sb-link');
     if (link) {
       var f = RSM.findFolder(link.dataset.k);
@@ -265,16 +306,45 @@
       render();
     }
   });
-  $('st-breverse').addEventListener('change', function () { bars.reverse = this.checked; saveBars(); render(); });
-  ['st-bshare1', 'st-bshare2'].forEach(function (id, i) {
-    $(id).addEventListener('change', function () {
-      var picked = shares().map(function (p) { return p[0]; });
-      picked[i] = this.value;
-      if (bars.dj) { bars.share.dj = picked; } else { bars.share.lamp = picked; }
+  /* Dragging a header's grip: the name / count column's right edge, or the shares' left edge (each share as wide) */
+  $('st-bars').addEventListener('pointerdown', function (e) {
+    var g = e.target.closest('.sb-grip');
+    if (!g) { return; }
+    e.preventDefault();
+    var c = g.dataset.c, cellEl = g.parentNode, row = cellEl.parentNode, n = row.querySelectorAll('.sb-s').length;
+    g.setPointerCapture(e.pointerId);
+    g.classList.add('drag');
+    function move(ev) {
+      var r = cellEl.getBoundingClientRect(), rr = row.getBoundingClientRect();
+      var w = c === 's' ? (rr.right - ev.clientX) / Math.max(n, 1) : ev.clientX - r.left;
+      bars.w[c] = Math.max(Math.round(w), 24);
+      applyWidths();
+      RSM.bdFit($('st-bars').querySelectorAll('.bd-seg'));
+    }
+    function up() {
+      g.removeEventListener('pointermove', move);
+      g.removeEventListener('pointerup', up);
+      g.classList.remove('drag');
       saveBars();
-      render();
-    });
+    }
+    g.addEventListener('pointermove', move);
+    g.addEventListener('pointerup', up);
   });
+  $('st-bars').addEventListener('dblclick', function (e) {
+    var g = e.target.closest('.sb-grip');
+    if (!g) { return; }
+    delete bars.w[g.dataset.c];
+    saveBars();
+    fitWidths();
+    RSM.bdFit($('st-bars').querySelectorAll('.bd-seg'));
+  });
+  $('st-bcols-list').addEventListener('change', function () {
+    var picked = Array.prototype.map.call(this.querySelectorAll('input:checked'), function (x) { return x.value; });
+    if (bars.dj) { bars.cols.dj = picked; } else { bars.cols.lamp = picked; }
+    saveBars();
+    render();
+  });
+  $('st-breverse').addEventListener('change', function () { bars.reverse = this.checked; saveBars(); render(); });
   window.addEventListener('resize', function () { if (state.view === 'bars' && !$('tab-stats').hidden) { RSM.bdFit($('st-bars').querySelectorAll('.bd-seg')); } });
 
   function render() {

@@ -57,11 +57,36 @@
     ['HARD CLEAR', 'HARD', '#d72d2d'], ['CLEAR', 'CLEAR', '#1e6ee6'], ['EASY CLEAR', 'EASY', '#41a532'],
     ['ASSIST CLEAR', 'ASSIST', '#9155d7'], ['FAILED', 'FAILED', '#6e737d']];
   RSM.BD_DJ = [
-    ['MAX', 'MAX', '#e13278'], ['AAA', 'AAA', '#d7a000'], ['AA', 'AA', '#919baf'], ['A', 'A', '#288c50'], ['B', 'B', '#4678be'],
+    /* MAX counts in AAA (as PERFECT in FC): its tooltip splits it into MAX, MAX- and AAA+ */
+    ['AAA以上', 'AAA以上', '#d7a000', 'AAA'], ['AA', 'AA', '#919baf'], ['A', 'A', '#288c50'], ['B', 'B', '#4678be'],
     ['C', 'C', '#6e96cd'], ['D', 'D', '#91acd7'], ['E', 'E', '#afc1e1'], ['F', 'F', '#c8d2e8']];
   /* A chart's key in a bar: the clear mark (PERFECT as FC) or the DJ LEVEL */
   RSM.bdLampKey = function (r) { return r.cm === 'PERFECT CLEAR' ? 'FULLCOMBO CLEAR' : r.cm; };
-  RSM.bdDjKey = function (r) { return r.dl; };
+  RSM.bdDjKey = function (r) { return r.dl === 'MAX' || r.dl === 'AAA' ? 'AAA以上' : r.dl; };
+  /* The shares right of 統計's bars: [name, test] (ASSIST .. EXHARD or better, A .. MAX- or better), as LampBars.LampShares / DjShares */
+  function marksIn(list) { return function (r) { return list.indexOf(r.cm) >= 0; }; }
+  function levelsIn(list) { return function (r) { return list.indexOf(r.dl) >= 0; }; }
+  RSM.BD_LAMP_SHARES = [
+    ['ASSIST', marksIn(['ASSIST CLEAR', 'EASY CLEAR', 'CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
+    ['EASY', marksIn(['EASY CLEAR', 'CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
+    ['CLEAR', marksIn(['CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
+    ['HARD', marksIn(['HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
+    ['EXH', marksIn(['EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])]];
+  RSM.BD_DJ_SHARES = [
+    ['A', levelsIn(['A', 'AA', 'AAA', 'MAX'])], ['AA', levelsIn(['AA', 'AAA', 'MAX'])], ['AAA', levelsIn(['AAA', 'MAX'])],
+    ['MAX-', function (r) { return r.dl === 'MAX' || RSM.maxMinus(r); }]];
+  /* What some charts hold that their part's name doesn't tell: PERFECT 3 of FC charts, MAX 1・MAX- 12・AAA+ 40 of AAA charts (MAX- not
+     MAX, AAA+ below MAX-); null when nothing (as LampBars.Detail) */
+  RSM.bdDetail = function (rows, bar) {
+    if (bar === 'DJ LEVEL') {
+      var aaa = rows.filter(function (r) { return r.dl === 'AAA' || r.dl === 'MAX'; });
+      if (!aaa.length) { return null; }
+      var max = aaa.filter(function (r) { return r.dl === 'MAX'; }).length, minus = aaa.filter(RSM.maxMinus).length;
+      return (max ? 'MAX ' + RSM.n0(max) + '・' : '') + 'MAX- ' + RSM.n0(minus) + '・AAA+ ' + RSM.n0(aaa.length - max - minus);
+    }
+    var perfect = rows.filter(function (r) { return r.cm === 'PERFECT CLEAR'; }).length;
+    return perfect ? 'PERFECT ' + RSM.n0(perfect) : null;
+  };
   /* Dark text on a light fill */
   RSM.bdLight = function (hex) {
     var n = parseInt(hex.slice(1), 16);
@@ -87,41 +112,38 @@
       parts.forEach(function (p, j) { if (p[0] === v) { i = j; } });
       (i >= 0 ? groups[i] : np).push(r);
     });
-    function seg(name, short, rows, cls, fill, ranked, first) {
+    function seg(name, short, rows, cls, fill, ranked, first, shorter) {
       if (!rows.length) { return; }
       atLeast += ranked ? rows.length : 0;
       /* The FC segment is "FC/PFC" when it has a PERFECT, for those who care */
       var perfect = name === 'FULLCOMBO CLEAR' ? rows.filter(function (r) { return r.cm === 'PERFECT CLEAR'; }).length : 0;
-      if (perfect) { name = 'FULLCOMBO / PERFECT CLEAR'; short = 'FC/PFC'; }
+      if (perfect) { name = 'FULLCOMBO / PERFECT CLEAR'; short = 'FC/PFC'; shorter = 'FC'; }
+      var detail = RSM.bdDetail(rows, bar);
       var tip = bar + ': ' + name + '  ' + RSM.n0(rows.length) + ' 譜面（' + RSM.bdPct(rows.length, total) + '）'
         + (perfect ? '\nうち PERFECT CLEAR: ' + RSM.n0(perfect) + ' 譜面' : '')
+        + (bar === 'DJ LEVEL' && detail ? '\nうち ' + detail : '')
         + (ranked && !first ? '\n' + name + ' 以上: ' + RSM.n0(atLeast) + ' 譜面（' + RSM.bdPct(atLeast, total) + '）' : '') + '\nクリックで譜面の一覧';
-      registry.push({ title: title + ' / ' + bar + ': ' + name, rows: rows });
+      registry.push({ title: title + ' / ' + bar + ': ' + name + (detail ? '（' + detail + '）' : ''), rows: rows });
       html += '<div class="bd-seg' + cls + '" data-i="' + (registry.length - 1) + '" title="' + RSM.esc(tip) + '" style="flex:' + rows.length + ' 1 0'
-        + (fill ? ';background:' + fill : '') + '"><span>' + short + ' </span>' + RSM.bdPct(rows.length, total) + '</div>';
+        + (fill ? ';background:' + fill : '') + '"><span' + (shorter ? ' data-s="' + shorter + ' "' : '') + '>' + short + ' </span>' + RSM.bdPct(rows.length, total) + '</div>';
     }
     var first = true;
     parts.forEach(function (p, i) {
-      if (groups[i].length) { seg(p[0], p[1], groups[i], RSM.bdLight(p[2]) ? ' light' : '', p[2], true, first); first = false; }
+      if (groups[i].length) { seg(p[0], p[1], groups[i], RSM.bdLight(p[2]) ? ' light' : '', p[2], true, first, p[3]); first = false; }
     });
     seg('NO PLAY', 'NO PLAY', np, ' np light', null, false);
     seg('未解禁', '未解禁', lk, ' lk light', null, false);
     return html;
   };
-  /* The share of the charts of a part or better: n / total of the counted charts (keys up to the part) */
-  RSM.bdAtLeast = function (bar, charts, partName) {
-    var parts = bar === 'DJ LEVEL' ? RSM.BD_DJ : RSM.BD_LAMPS, key = bar === 'DJ LEVEL' ? RSM.bdDjKey : RSM.bdLampKey, names = [];
-    for (var i = 0; i < parts.length; i++) { names.push(parts[i][0]); if (parts[i][0] === partName) { break; } }
-    var n = 0;
-    charts.forEach(function (r) { if (RSM.unlocked(r) && names.indexOf(key(r)) >= 0) { n++; } });
-    return n;
-  };
   /* Hides a segment's name, then its percent, when they don't fit (segments: .bd-seg with the name in a first <span>) */
   RSM.bdFit = function (segs) {
     Array.prototype.forEach.call(segs, function (s) {
       var name = s.firstChild;
+      if (name.dataset.l == null) { name.dataset.l = name.textContent; }
+      name.textContent = name.dataset.l;
       name.style.display = '';
       s.style.color = '';
+      if (s.scrollWidth > s.clientWidth && name.dataset.s) { name.textContent = name.dataset.s; }
       if (s.scrollWidth > s.clientWidth) { name.style.display = 'none'; }
       if (s.scrollWidth > s.clientWidth) { s.style.color = 'transparent'; }
     });

@@ -8,7 +8,11 @@ namespace BeatLedger
     static class LampBars
     {
         /// <summary>One segment kind: the name, the short text in the bar, the fill and the marks it counts</summary>
-        public record Part(string Name, string Short, Color Fill, string[] Marks, bool Ranked = true);
+        /// <remarks>Long: the text in the bar when it fits (else Short)</remarks>
+        public record Part(string Name, string Short, Color Fill, string[] Marks, bool Ranked = true, string Long = null);
+
+        /// <summary>A share shown right of a bar: the charts of it or better ("EASY 以上")</summary>
+        public record Share(string Name, string Short, Func<ChartRow, bool> Test);
 
         /// <summary>A segment as laid out: the part, its charts, the charts of it and better, the counted charts of the bar, the rectangle</summary>
         public record Segment(Part Part, List<ChartRow> Rows, int AtLeast, int Total, Rectangle Rect, string Bar);
@@ -37,8 +41,8 @@ namespace BeatLedger
 
         public static readonly Part[] DjLevels =
         {
-            new("MAX", "MAX", Color.FromArgb(225, 50, 120), new[] { "MAX" }),
-            new("AAA", "AAA", Color.FromArgb(215, 160, 0), new[] { "AAA" }),
+            /* MAX counts in AAA (as PERFECT in FC): the segment is every AAA and MAX, split in its tooltip into MAX, MAX- and AAA+ */
+            new("AAA以上", "AAA", Color.FromArgb(215, 160, 0), new[] { "MAX", "AAA" }, Long: "AAA以上"),
             new("AA", "AA", Color.FromArgb(145, 155, 175), new[] { "AA" }),
             new("A", "A", Color.FromArgb(40, 140, 80), new[] { "A" }),
             new("B", "B", Color.FromArgb(70, 120, 190), new[] { "B" }),
@@ -56,18 +60,52 @@ namespace BeatLedger
 
         public static bool IsLocked(ChartRow r) => LockedMarks.Contains(r.ClearMark);
 
+        /// <summary>MAX-: AAA past the half way to MAX (EX ≥ 17/18 of the maximum, as the folder lamps), or MAX</summary>
+        public static bool IsMaxMinus(ChartRow r) =>
+            r.DjLevel == "MAX" || (r.DjLevel == "AAA" && r.Notes > 0 && (long)(r.ExScore ?? 0) * 18 >= (long)r.Notes * 2 * 17);
+
+        static Func<ChartRow, bool> Marks(params string[] marks) => r => marks.Contains(r.ClearMark);
+        static Func<ChartRow, bool> Levels(params string[] levels) => r => levels.Contains(r.DjLevel);
+
+        /// <summary>The shares right of the bars: ASSIST .. EXHARD or better (PERFECT as FC), A .. MAX- or better</summary>
+        public static readonly Share[] LampShares =
+        {
+            new("ASSIST CLEAR", "ASSIST", Marks("ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
+            new("EASY CLEAR", "EASY", Marks("EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
+            new("CLEAR", "CLEAR", Marks("CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
+            new("HARD CLEAR", "HARD", Marks("HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
+            new("EXHARD CLEAR", "EXH", Marks("EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
+        };
+        public static readonly Share[] DjShares =
+        {
+            new("A", "A", Levels("A", "AA", "AAA", "MAX")),
+            new("AA", "AA", Levels("AA", "AAA", "MAX")),
+            new("AAA", "AAA", Levels("AAA", "MAX")),
+            new("MAX-", "MAX-", IsMaxMinus),
+        };
+        public static Share[] SharesOf(string bar) => bar == DjBar ? DjShares : LampShares;
+
+        /// <summary>
+        /// What some charts hold that their part's name doesn't tell: "PERFECT 3" of FC charts, "MAX 1・MAX- 12・AAA+ 40" of AAA charts
+        /// (MAX- not MAX, AAA+ below MAX-); null when there is nothing to tell
+        /// </summary>
+        public static string Detail(IEnumerable<ChartRow> rows, string bar)
+        {
+            var list = rows.ToList();
+            if (bar == DjBar)
+            {
+                var aaa = list.Where(r => r.DjLevel == "AAA" || r.DjLevel == "MAX").ToList();
+                if (aaa.Count == 0) { return null; }
+                int max = aaa.Count(r => r.DjLevel == "MAX"), minus = aaa.Count(IsMaxMinus) - max;
+                return (max > 0 ? $"MAX {max:N0}・" : "") + $"MAX- {minus:N0}・AAA+ {aaa.Count - max - minus:N0}";
+            }
+            int perfect = list.Count(r => r.ClearMark == "PERFECT CLEAR");
+            return perfect > 0 ? $"PERFECT {perfect:N0}" : null;
+        }
+
         /// <summary>The charts in the bars: without LOCKED / NOT DISPLAYED unless includeLocked (the statistics' denominators)</summary>
         public static List<ChartRow> Counted(List<ChartRow> rows, bool includeLocked) =>
             includeLocked ? rows : rows.Where(r => !IsLocked(r)).ToList();
-
-        /// <summary>The charts of the part and better (the ranked parts down to it)</summary>
-        public static int AtLeast(List<ChartRow> counted, string bar, Part part)
-        {
-            var parts = PartsOf(bar);
-            var marks = parts.TakeWhile(p => p != part).Append(part).Where(p => p.Ranked).SelectMany(p => p.Marks).ToHashSet();
-            var mark = MarkOf(bar);
-            return counted.Count(r => marks.Contains(mark(r)));
-        }
 
         /// <summary>The segments of one bar from left to right; the counted charts fill [left, right)</summary>
         public static List<Segment> LayOutBar(string bar, List<ChartRow> counted, int left, int right, int y, int height)
@@ -128,9 +166,12 @@ namespace BeatLedger
         public static int Perfects(Segment s) => s.Bar == DjBar ? 0 : s.Rows.Count(r => r.ClearMark == "PERFECT CLEAR");
 
         /// <summary>The FC segment is "FC/PFC" when it has a PERFECT, for those who care</summary>
-        static string ShortOf(Segment s) => Perfects(s) > 0 ? "FC/PFC" : s.Part.Short;
+        static string ShortOf(Segment s) => Perfects(s) > 0 ? "FC/PFC" : s.Part.Long ?? s.Part.Short;
 
         public static string NameOf(Segment s) => Perfects(s) > 0 ? "FULLCOMBO / PERFECT CLEAR" : s.Part.Name;
+
+        /// <summary>The title of a segment's chart list: "DJ LEVEL: AAA以上（MAX- 12・AAA+ 40）"</summary>
+        public static string TitleOf(Segment s) => $"{s.Bar}: {NameOf(s)}" + (Detail(s.Rows, s.Bar) is string d ? $"（{d}）" : "");
 
         /// <summary>"HARD 52%" when it fits, else "52%", else nothing</summary>
         static void DrawText(Graphics g, Segment s, Font font, int pad)
@@ -153,6 +194,7 @@ namespace BeatLedger
             var lines = new List<string> { $"{s.Bar}: {NameOf(s)}  {s.Rows.Count:N0} 譜面（{Percent(s.Rows.Count, s.Total)}）" };
             int perfect = Perfects(s);
             if (perfect > 0) { lines.Add($"うち PERFECT CLEAR: {perfect:N0} 譜面"); }
+            if (s.Bar == DjBar && s.Part.Marks.Contains("AAA")) { lines.Add($"うち {Detail(s.Rows, s.Bar)}"); }
             if (s.Part.Ranked && s.Part != PartsOf(s.Bar)[0])
             {
                 lines.Add($"{s.Part.Name} 以上: {s.AtLeast:N0} 譜面（{Percent(s.AtLeast, s.Total)}）");

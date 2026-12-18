@@ -47,10 +47,14 @@ namespace BeatLedger
         public bool StatsBarsByCount { get; set; }
         /// <summary>統計's bars: the rows from the last to the first (the total stays last)</summary>
         public bool StatsBarsReverse { get; set; }
-        /// <summary>統計's bars: the two clear lamps whose "or better" shares are shown right of the bars</summary>
-        public string[] StatsBarsLampShares { get; set; } = { "EASY CLEAR", "HARD CLEAR" };
-        /// <summary>統計's bars: the two DJ LEVELs whose "or better" shares are shown right of the bars</summary>
-        public string[] StatsBarsDjShares { get; set; } = { "AA", "AAA" };
+        /// <summary>統計's bars: the clear lamp shares ("or better") shown right of the bars, by LampBars.Share.Name</summary>
+        public string[] StatsBarsLampColumns { get; set; } = { "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR" };
+        /// <summary>統計's bars: the DJ LEVEL shares ("or better") shown right of the bars</summary>
+        public string[] StatsBarsDjColumns { get; set; } = { "A", "AA", "AAA", "MAX-" };
+        /// <summary>統計's bars: the widths of the name, count and share columns set by dragging (px at 96 dpi), 0 to fit the texts</summary>
+        public int StatsBarsNameWidth { get; set; }
+        public int StatsBarsCountWidth { get; set; }
+        public int StatsBarsShareWidth { get; set; }
         /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
         public bool MaskRivalNames { get; set; } = true;
         /// <summary>自己ベスト更新 HTML export: the last folder (the default of the command line --export-pb too)</summary>
