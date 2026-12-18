@@ -366,16 +366,17 @@ namespace BeatLedger
 
         /// <summary>
         /// The selected player's updates as a static HTML site with the score list, the statistics and the AC comparison (HtmlExport).
-        /// Started by the main window's button; progress goes to the status. withDb runs the export while no sync writes the database.
-        /// The index.html written, null when not exported
+        /// Started by the main window's menu; progress goes to the status. withDb runs the export while no sync writes the database.
+        /// Works whether or not this tab was built yet (the player is the one chosen here, else the current player, else the one who
+        /// played last). The index.html written, null when not exported
         /// </summary>
-        public async Task<string> ExportHtml(Action<string> progress, Func<Func<Task<HtmlExport.Result>>, Task<HtmlExport.Result>> withDb)
+        public async Task<string> ExportHtml(ScoreDatabase db, Action<string> progress, Func<Func<Task<HtmlExport.Result>>, Task<HtmlExport.Result>> withDb)
         {
-            if (db == null) { return null; }
-            var id = BaselinePlayer();
+            var id = (player.SelectedItem as PlayerItem)?.Id ?? CurrentPlayer.InfinitasId
+                ?? db.GetPlays(null, null, null, null, null, null).FirstOrDefault()?.InfinitasId;
             if (id == null)
             {
-                MessageBox.Show(FindForm(), "書き出すプレイヤーを「自己ベスト更新」タブの「プレイヤー」で選んでください。", "HTMLエクスポート", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(FindForm(), "プレー履歴が無いため、書き出すプレイヤーが分かりません。", "HTMLエクスポート", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;
             }
             using var dialog = new HtmlExportDialog(db, id, settings);
@@ -390,7 +391,7 @@ namespace BeatLedger
             {
                 progress("同期の書き込みが終わるのを待っています...");
                 var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, dialog.Refresh, progress));
-                FillList();
+                if (this.db != null) { FillList(); }
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
                 if (MessageBox.Show(FindForm(), msg, "HTMLエクスポート", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                 {

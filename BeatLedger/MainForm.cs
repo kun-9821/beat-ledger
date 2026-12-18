@@ -270,17 +270,15 @@ namespace BeatLedger
         void BuildMenu()
         {
             miExportHtml.ToolTipText =
-                "「自己ベスト更新」タブで選んでいるプレイヤー1人分の、曲スコア一覧・自己ベスト更新（全期間）・統計・AC比較を、\n" +
-                "ブラウザで見られる HTML にフォルダへ書き出します（ライバルの情報は含めません）。\n" +
-                "リザルト画像は更新のあったプレーの分だけ、まだ無いものだけ書きます。\n" +
-                "コマンドラインからも実行できます: BeatLedger.exe --export-html <フォルダ>";
+                "1人分の曲スコア一覧・自己ベスト更新・統計・AC比較（と、選べばプレー履歴）を、ブラウザで見られる HTML に書き出します。\n" +
+                "書き出す前に、フォルダ・プレー履歴タブ・画像の大きさを選びます（容量の目安と、同じ内容のコマンドラインも出ます）。";
             miExportHtml.Click += async (_, _) =>
             {
                 miExportHtml.Enabled = false;
                 try
                 {
-                    await RefreshViewsAsync(all: true); /* the player list of 自己ベスト更新 */
-                    var path = await pbHistory.ExportHtml(m => SetStatus($"HTMLエクスポート中: {m}"), run => WithDb(run));
+                    /* No view is built for it: the export reads the database itself */
+                    var path = await pbHistory.ExportHtml(db, m => SetStatus($"HTMLエクスポート中: {m}"), run => WithDb(run));
                     SetStatus(path != null ? $"HTMLエクスポートしました: {path}" : "");
                 }
                 finally { miExportHtml.Enabled = true; }

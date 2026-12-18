@@ -2,18 +2,23 @@ namespace BeatLedger
 {
     /// <summary>
     /// Folder and options of the HTML export (the プレー履歴 tab and its images, the size and quality of the images), with a rough size of
-    /// what it writes (HtmlExport.EstimateSize), worked out again when an option or the folder changes, and the same export as a command line
+    /// what it writes (HtmlExport.EstimateSize), worked out again when an option or the folder changes, and the same export as a command
+    /// line. Short labels; the explanations are in the "!" marks (HelpMark: on the mouse, or a click)
     /// </summary>
     sealed class HtmlExportDialog : Form
     {
         readonly TextBox folder = new() { Width = 460 };
-        readonly CheckBox plays = new() { AutoSize = true };
-        readonly CheckBox playImages = new() { AutoSize = true, Margin = new Padding(22, 0, 3, 3) };
+        readonly CheckBox plays = new() { Text = "プレー履歴タブ", AutoSize = true };
+        readonly CheckBox playImages = new() { Text = "自己ベスト更新以外のプレーの画像も", AutoSize = true };
         /// <summary>The size and JPEG quality of the images: the presets, and the client.json values when they are none of them</summary>
         readonly ComboBox imageFormat = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
         readonly List<ImageSettings> formats = new();
-        readonly CheckBox refresh = new() { AutoSize = true, Margin = new Padding(22, 0, 3, 3) };
-        readonly Label estimate = new() { AutoSize = true, MaximumSize = new Size(600, 0), Margin = new Padding(3, 4, 3, 3) };
+        readonly CheckBox refresh = new() { Text = "書き出し済みの画像も作り直す", AutoSize = true };
+        /// <summary>The estimate: one row per item (name, value); a row is hidden when it doesn't apply</summary>
+        readonly TableLayoutPanel estimate = new() { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill };
+        readonly Label eData = new(), ePlays = new(), eImages = new(), eMore = new(), eTotal = new(), eFolder = new();
+        /// <summary>The name label of each value label of the estimate</summary>
+        readonly Dictionary<Label, Label> eNames = new();
         readonly System.Windows.Forms.Timer delay = new() { Interval = 400 };
         /// <summary>The same export from the command line (for the task scheduler), with every option written out</summary>
         readonly TextBox command = new() { ReadOnly = true, Multiline = true, WordWrap = true, Width = 520, BackColor = SystemColors.Window };
@@ -43,8 +48,6 @@ namespace BeatLedger
             plays.Checked = settings.HtmlExportPlays;
             playImages.Checked = settings.HtmlExportPlayImages;
             playImages.Enabled = plays.Checked;
-            plays.Text = "プレー履歴タブも書き出す（このプレイヤーの全プレー。時刻は出さず日付と並び順だけ）";
-            playImages.Text = "自己ベスト更新でないプレーのリザルト画像も載せる（自己ベスト更新の画像は常に載せます）";
             var current = ImageSettings.Of(settings);
             foreach (var (name, value) in ImageSettings.Presets)
             {
@@ -57,7 +60,6 @@ namespace BeatLedger
                 imageFormat.Items.Add($"client.json の値（{current}）");
             }
             imageFormat.SelectedIndex = formats.IndexOf(current);
-            refresh.Text = "書き出し済みの画像も、この大きさ・画質で作り直す（この回だけ。時間がかかります）";
 
             var browse = new Button { Text = "参照...", AutoSize = true };
             browse.Click += (_, _) =>
@@ -65,7 +67,7 @@ namespace BeatLedger
                 using var d = new FolderBrowserDialog
                 {
                     SelectedPath = Folder, UseDescriptionForTitle = true,
-                    Description = $"{Names.FormatInfinitasId(playerId)} の HTML を書き出すフォルダ（index.html と assets・data・images フォルダを置きます）",
+                    Description = "HTML を書き出すフォルダ（index.html と assets・data・images フォルダを置きます）",
                 };
                 if (d.ShowDialog(this) == DialogResult.OK) { folder.Text = d.SelectedPath; }
             };
@@ -81,61 +83,72 @@ namespace BeatLedger
                     DialogResult = DialogResult.None;
                 }
             };
-
-            var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
-            layout.Controls.Add(new Label
-            {
-                AutoSize = true, MaximumSize = new Size(600, 0),
-                Text = $"{Names.FormatInfinitasId(playerId)} の曲スコア一覧・自己ベスト更新・統計・AC比較（と、選べばプレー履歴）を、1つのページの静的な HTML として書き出します。" +
-                       "フォルダに index.html と assets・data・images フォルダを置きます。",
-            });
-            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 8, 0, 4) };
-            row.Controls.AddRange(new Control[] { new Label { Text = "フォルダ:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, folder, browse });
-            layout.Controls.Add(row);
-            layout.Controls.Add(plays);
-            layout.Controls.Add(playImages);
-            var imageRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
-            imageRow.Controls.AddRange(new Control[] { new Label { Text = "リザルト画像の大きさ・画質:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, imageFormat });
-            layout.Controls.Add(imageRow);
-            layout.Controls.Add(refresh);
-            layout.Controls.Add(new Label
-            {
-                AutoSize = true, MaximumSize = new Size(600, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(22, 0, 3, 3),
-                Text = "大きさ・画質を変えても、書き出し済みの画像はそのままで、これから書く画像から変わります。" +
-                       "git で管理しているフォルダで全部作り直すと、新しい画像がまるごと履歴に足されます（容量を減らすには履歴の削除も要ります）。",
-            });
-            var box = new GroupBox { Text = "書き出す量の目安（ざっくりの概算）", AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6), Margin = new Padding(0, 8, 0, 0) };
-            box.Controls.Add(estimate);
-            estimate.Dock = DockStyle.Fill;
-            layout.Controls.Add(box);
-            layout.Controls.Add(new Label
-            {
-                AutoSize = true, MaximumSize = new Size(600, 0), Margin = new Padding(3, 10, 3, 0),
-                Text = "タスク スケジューラーなどで同じ内容を書き出すコマンドライン（画面を出さずに Reflux API Server から取得してから書き出します）:",
-            });
             var copy = new Button { Text = "コピー", AutoSize = true };
             copy.Click += (_, _) =>
             {
                 try { Clipboard.SetText(command.Text); copy.Text = "コピーしました"; }
                 catch (System.Runtime.InteropServices.ExternalException) { command.SelectAll(); command.Focus(); }
             };
-            var cmdRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 0) };
-            cmdRow.Controls.AddRange(new Control[] { command, copy });
-            layout.Controls.Add(cmdRow);
-            layout.Controls.Add(new Label
+
+            /* A line of controls, each followed by its "!" when it has one; indent for the ones under another */
+            static FlowLayoutPanel Line(int indent, params Control[] controls)
             {
-                AutoSize = true, MaximumSize = new Size(600, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 4, 3, 0),
-                Text = "タスク スケジューラーでは「プログラム/スクリプト」に exe のパス、「引数の追加」に --export-html 以降を入れます。" +
-                       "ここでの選択は client.json に残り、コマンドラインで --plays などを省いたときの初期値にもなります。",
-            });
+                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(indent, 2, 0, 2) };
+                foreach (var c in controls)
+                {
+                    c.Margin = c is HelpMark ? new Padding(2, 6, 3, 0) : c is Label ? new Padding(3, 6, 3, 0) : new Padding(3, 3, 3, 3);
+                    row.Controls.Add(c);
+                }
+                return row;
+            }
+            static Label Caption(string text) => new() { Text = text, AutoSize = true };
+
+            var djName = settings.DjNames.GetValueOrDefault(playerId);
+            var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
+            layout.Controls.Add(Line(0, Caption("プレイヤー:"), Caption(Names.FormatInfinitasId(playerId) + (djName != null ? $"（DJ {djName}）" : "")),
+                new HelpMark("このプレイヤー1人分の曲スコア一覧・自己ベスト更新・統計・AC比較（と、選べばプレー履歴）を、1つのページの HTML にします。\n" +
+                             "ライバルの情報は入れません。\n" +
+                             "プレイヤーは「自己ベスト更新」タブで選んでいる人（選んでいなければ今のプレイヤー）です。")));
+            layout.Controls.Add(Line(0, Caption("フォルダ:"), folder, browse,
+                new HelpMark("index.html と assets・data・images フォルダを置きます。")));
+            layout.Controls.Add(Line(0, plays,
+                new HelpMark("このプレイヤーの全プレーを日ごとに並べるタブ。\n時刻は出さず、日付と1日の中の順番だけです。")));
+            layout.Controls.Add(Line(20, playImages,
+                new HelpMark("自己ベスト更新のプレーの画像は、いつも載せます。\nオンにすると、それ以外のプレーのリザルト画像も載せます。")));
+            layout.Controls.Add(Line(0, Caption("画像:"), imageFormat,
+                new HelpMark("リザルト画像の大きさと画質（JPEG）。\n" +
+                             "オリジナルのまま = 撮ったままの大きさ・形式（PNG は PNG のまま。容量は大きい）。\n" +
+                             "変えても書き出し済みの画像はそのままで、これから書く画像から変わります。")));
+            layout.Controls.Add(Line(20, refresh,
+                new HelpMark("この回だけ、書き出し済みの画像も今の大きさ・画質で全部作り直します（時間がかかります）。")));
+
+            var box = new GroupBox { Text = "容量の目安（概算）", AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6), Margin = new Padding(0, 8, 0, 0) };
+            foreach (var (name, value) in new[] { ("データ", eData), ("プレー履歴", ePlays), ("画像", eImages), ("", eMore), ("合計", eTotal), ("今のフォルダ", eFolder) })
+            {
+                value.AutoSize = true;
+                value.Margin = new Padding(3, 2, 3, 2);
+                var caption = new Label { Text = name, AutoSize = true, Margin = new Padding(3, 2, 12, 2) };
+                eNames[value] = caption;
+                estimate.Controls.Add(caption);
+                estimate.Controls.Add(value);
+            }
+            box.Controls.Add(estimate);
+            layout.Controls.Add(box);
+
+            layout.Controls.Add(Line(0, Caption("同じ内容のコマンドライン:"),
+                new HelpMark("タスク スケジューラーなどで、画面を出さずに同じ内容を書き出すコマンドです（先に Reflux API Server から取得します）。\n" +
+                             "タスク スケジューラーでは「プログラム/スクリプト」に exe のパス、「引数の追加」に --export-html 以降を入れます。\n" +
+                             "ここでの選択は client.json に残り、コマンドラインでオプションを省いたときの初期値にもなります。")));
+            layout.Controls.Add(Line(0, command, copy));
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0) };
             buttons.Controls.AddRange(new Control[] { cancel, ok });
             layout.Controls.Add(buttons);
             Controls.Add(layout);
 
-            plays.CheckedChanged += (_, _) => { playImages.Enabled = plays.Checked; ShowEstimate(); ShowCommand(); copy.Text = "コピー"; };
-            playImages.CheckedChanged += (_, _) => { ShowEstimate(); ShowCommand(); copy.Text = "コピー"; };
-            imageFormat.SelectedIndexChanged += (_, _) => { ShowEstimate(); ShowCommand(); copy.Text = "コピー"; };
+            void Changed() { ShowEstimate(); ShowCommand(); copy.Text = "コピー"; }
+            plays.CheckedChanged += (_, _) => { playImages.Enabled = plays.Checked; Changed(); };
+            playImages.CheckedChanged += (_, _) => Changed();
+            imageFormat.SelectedIndexChanged += (_, _) => Changed();
             refresh.CheckedChanged += (_, _) => ShowEstimate();
             folder.TextChanged += (_, _) => { delay.Stop(); delay.Start(); ShowCommand(); copy.Text = "コピー"; };
             ShowCommand();
@@ -166,34 +179,24 @@ namespace BeatLedger
             }
             catch (Exception ex)
             {
-                estimate.Text = $"見積もれませんでした: {ex.Message}";
+                eData.Text = $"見積もれませんでした: {ex.Message}";
                 return;
             }
             finally { UseWaitCursor = false; }
-            string B(long bytes) => HtmlExport.FormatBytes(bytes);
-            var lines = new List<string>
+            string B(long bytes) => "約 " + HtmlExport.FormatBytes(bytes);
+            void Row(Label value, string text)
             {
-                $"データ（曲・スコア・自己ベスト更新・AC比較など）: 約 {B(e.DataBytes)}",
-            };
-            if (Plays) { lines.Add($"プレー履歴のデータ: {e.Plays:N0} プレー 約 {B(e.PlaysDataBytes)}"); }
-            lines.Add($"リザルト画像: 自己ベスト更新 {e.PbImages:N0} 枚" + (e.WithPlayImages ? $" + プレー履歴 {e.PlayImages:N0} 枚 = {e.Images:N0} 枚" : "") +
-                $" 約 {B(e.ImageBytes)}（新しく書く画像は1枚 約 {B(e.NewImageBytes)}）");
-            if (!e.WithPlayImages && e.PlayImages > 0)
-            {
-                /* What the images of the other plays would add */
-                lines.Add($"　（プレー履歴の画像も載せると +{e.PlayImages:N0} 枚 約 {B(e.PlayImageBytes)}）");
+                value.Text = text ?? "";
+                bool shown = text != null;
+                value.Visible = shown;
+                eNames[value].Visible = shown;
             }
-            lines.Add($"合計 約 {B(e.Total)}");
-            if (e.FolderBytes > 0)
-            {
-                lines.Add($"このフォルダには今 約 {B(e.FolderBytes)} あります。" + (Refresh ? $"画像は {e.NewImages:N0} 枚すべて作り直します。"
-                    : $"画像は書き出し済みのものをそのまま使い、新しく書くのは約 {e.NewImages:N0} 枚の見込みです。"));
-            }
-            else if (e.Images > 0)
-            {
-                lines.Add("初めての書き出しでは、画像を Reflux API Server から取って変換するので時間がかかります。");
-            }
-            estimate.Text = string.Join("\n", lines);
+            Row(eData, B(e.DataBytes));
+            Row(ePlays, Plays ? $"{e.Plays:N0} プレー・{B(e.PlaysDataBytes)}" : null);
+            Row(eImages, $"{e.Images:N0} 枚・{B(e.ImageBytes)}（新しい画像は1枚 {B(e.NewImageBytes)}）");
+            Row(eMore, !e.WithPlayImages && e.PlayImages > 0 ? $"プレー履歴の画像も載せると +{e.PlayImages:N0} 枚・{B(e.PlayImageBytes)}" : null);
+            Row(eTotal, B(e.Total));
+            Row(eFolder, e.FolderBytes > 0 ? $"{B(e.FolderBytes)}・{(Refresh ? "画像はすべて作り直し" : $"新しく書く画像 {e.NewImages:N0} 枚")}" : null);
         }
     }
 }
