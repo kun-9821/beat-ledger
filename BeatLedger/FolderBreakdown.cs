@@ -21,8 +21,8 @@ namespace BeatLedger
 
         static readonly Part[] LampParts =
         {
-            new("PERFECT CLEAR", "PFC", Color.FromArgb(70, 200, 225), new[] { "PERFECT CLEAR" }),
-            new("FULLCOMBO CLEAR", "FC", Color.FromArgb(0, 155, 165), new[] { "FULLCOMBO CLEAR" }),
+            /* PERFECT counts as FC: the game keeps no PERFECT and lights the folder FC (as the folder lamps and DJ POINT) */
+            new("FULLCOMBO CLEAR", "FC", Color.FromArgb(0, 155, 165), new[] { "FULLCOMBO CLEAR", "PERFECT CLEAR" }),
             new("EXHARD CLEAR", "EXH", Color.FromArgb(235, 185, 0), new[] { "EXHARD CLEAR" }),
             new("HARD CLEAR", "HARD", Color.FromArgb(215, 45, 45), new[] { "HARD CLEAR" }),
             new("CLEAR", "CLEAR", Color.FromArgb(30, 110, 230), new[] { "CLEAR" }),

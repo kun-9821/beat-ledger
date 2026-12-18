@@ -73,9 +73,9 @@
   var BD_OPEN_KEY = 'rsm.scoreBreakdown', BD_LOCKED_KEY = 'rsm.scoreBreakdownLocked', BD_ONEROW_KEY = 'rsm.scoreBreakdownOneRow';
   var bdLocked = (function () { try { return localStorage.getItem(BD_LOCKED_KEY) === '1'; } catch (e) { return false; } })();
   var LOCKED_MARKS = ['LOCKED', 'NOT DISPLAYED'];
-  /* name, short text, fill (null: the NO PLAY / 未解禁 classes), marks, ranked */
+  /* name, short text, fill. PERFECT counts as FC (the game keeps no PERFECT and lights the folder FC) */
   var BD_LAMPS = [
-    ['PERFECT CLEAR', 'PFC', '#46c8e1'], ['FULLCOMBO CLEAR', 'FC', '#009ba5'], ['EXHARD CLEAR', 'EXH', '#ebb900'],
+    ['FULLCOMBO CLEAR', 'FC', '#009ba5'], ['EXHARD CLEAR', 'EXH', '#ebb900'],
     ['HARD CLEAR', 'HARD', '#d72d2d'], ['CLEAR', 'CLEAR', '#1e6ee6'], ['EASY CLEAR', 'EASY', '#41a532'],
     ['ASSIST CLEAR', 'ASSIST', '#9155d7'], ['FAILED', 'FAILED', '#6e737d']];
   var BD_DJ = [
@@ -137,7 +137,7 @@
       : RSM.n0(rows.length - locked) + ' 譜面（未解禁 ' + RSM.n0(locked) + ' 譜面を除く）';
     $('sl-bd-bars').innerHTML = !counted.length
       ? '<div class="bd-empty">' + (rows.length ? '解禁済みの譜面がありません' : '譜面がありません') + '</div>'
-      : breakdownHtml('クリアランプ', BD_LAMPS, function (r) { return r.cm; }, counted, title)
+      : breakdownHtml('クリアランプ', BD_LAMPS, function (r) { return r.cm === 'PERFECT CLEAR' ? 'FULLCOMBO CLEAR' : r.cm; }, counted, title)
         + breakdownHtml('DJ LEVEL', BD_DJ, function (r) { return r.dl; }, counted, title);
     fitBreakdown();
   }
