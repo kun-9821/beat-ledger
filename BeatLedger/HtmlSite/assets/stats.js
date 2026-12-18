@@ -34,9 +34,12 @@
     var sectionKey = '';
     /* key: the section's key for folding; short: the name on a phone */
     function Section(key, label, short) { section = label; sectionKey = key; t.rows.push({ key: key, label: label, short: short || label, section: true }); }
-    function Row(label, value, filter, short) {
-      t.rows.push({ label: label, short: short || label, values: cols.map(value), filter: filter, sectionName: section, sectionKey: sectionKey });
+    /* shortValue: the value on a phone (the DJ POINT totals without the decimals; the chart list's title has the full value) */
+    function Row(label, value, filter, short, shortValue) {
+      t.rows.push({ label: label, short: short || label, values: cols.map(value), shortValues: shortValue ? cols.map(shortValue) : null,
+        filter: filter, sectionName: section, sectionKey: sectionKey });
     }
+    function whole(v) { return RSM.n0(Math.floor(v)); }
 
     Section('count', db ? '譜面数' : '譜面数・DJ POINT', db ? '譜面数' : '譜面数・DJP');
     Row('譜面数', function (rs) { return RSM.n0(rs.length); }, function () { return true; });
@@ -47,8 +50,10 @@
         rs.forEach(function (r) { if (r.djp != null && (m == null || r.djp > m)) { m = r.djp; } });
         return fmt(m);
       }, function (r) { return r.djp != null; }, '最大DJP');
-      Row('DJ POINT 合計（全譜面）', function (rs) { return fmt(sum(rs, function (r) { return r.djp; })); }, function (r) { return r.djp != null; }, 'DJP計（全）');
-      Row('DJ POINT 合計（曲ごとの最高譜面のみ）', function (rs) { return fmt(sum(rs, function (r) { return r.best ? r.djp : 0; })); }, function (r) { return r.best; }, 'DJP計（曲）');
+      Row('DJ POINT 合計（全譜面）', function (rs) { return fmt(sum(rs, function (r) { return r.djp; })); }, function (r) { return r.djp != null; }, 'DJP計（全）',
+        function (rs) { return whole(sum(rs, function (r) { return r.djp; })); });
+      Row('DJ POINT 合計（曲ごとの最高譜面のみ）', function (rs) { return fmt(sum(rs, function (r) { return r.best ? r.djp : 0; })); }, function (r) { return r.best; }, 'DJP計（曲）',
+        function (rs) { return whole(sum(rs, function (r) { return r.best ? r.djp : 0; })); });
     }
     Row('プレー回数の合計', function (rs) {
       return rs.some(function (r) { return r.pc != null; }) ? RSM.n0(sum(rs, function (r) { return r.pc; })) : '-';
@@ -120,7 +125,7 @@
 
   function cell(ri, ci, v, total) {
     var r = table.rows[ri];
-    return '<td class="num' + (total ? ' total' : '') + '" data-r="' + ri + '" data-c="' + ci + '">' + esc(v) + '</td>';
+    return '<td class="num' + (total ? ' total' : '') + '" data-r="' + ri + '" data-c="' + ci + '">' + (r.shortValues ? RSM.wn(v, r.shortValues[ci]) : esc(v)) + '</td>';
   }
 
   /* Rows = metrics, columns = categories; or swapped (for many categories such as series) */
@@ -220,7 +225,8 @@
     if (!td || !table) { return; }
     var row = table.rows[Number(td.dataset.r)], ci = Number(td.dataset.c);
     if (!row || !row.filter) { return; }
-    RSM.showCharts(RSM.sideName(state.side) + ' ' + table.columns[ci] + ' / ' + (row.sectionName ? row.sectionName + ': ' : '') + row.label,
+    RSM.showCharts(RSM.sideName(state.side) + ' ' + table.columns[ci] + ' / ' + (row.sectionName ? row.sectionName + ': ' : '') + row.label
+      + (row.shortValues ? ' ' + row.values[ci] : ''),
       table.colRows[ci].filter(row.filter));
   });
 

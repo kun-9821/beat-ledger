@@ -32,7 +32,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-html { overflow-x: hidden; }
+html { overflow-x: hidden; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--bg);
   color: var(--fg);
@@ -377,10 +377,10 @@ tr.chosen .chk::before { content: '☑'; }
   #tab-stats .tree { display: none; }
   #tab-stats.folder-view.folders-open .tree:not([hidden]) { display: block; max-height: 50vh; }
   #st-caption { margin: 4px 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
-  table.stats { font-size: 13px; }
+  table.stats { font-size: 12px; }
   table.stats th, table.stats td { padding-left: 3px; padding-right: 3px; }
   table.stats th { min-width: 0; }
-  table.stats tr.sec td { font-size: 13px; }
+  table.stats tr.sec td { font-size: 12px; }
   /* The view of several on a phone: the result screen above the list, staying while the list scrolls */
   .lightbox.docked { position: sticky; top: 0; order: -1; flex: none; max-height: 60vh; z-index: 3; }
   .lightbox.docked .lb-image { flex: none; }
