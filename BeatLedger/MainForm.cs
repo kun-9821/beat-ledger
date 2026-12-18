@@ -151,7 +151,17 @@ namespace BeatLedger
                 StartupTiming.Mark("手元のDBで表示");
                 Connect();
             };
-            FormClosed += (_, _) => { pollTimer.Stop(); Plugins.PluginHost.Closing(); api?.Dispose(); db.Dispose(); };
+            FormClosed += (_, _) =>
+            {
+                pollTimer.Stop();
+                Plugins.PluginHost.Closing();
+                api?.Dispose();
+                db.Dispose();
+                /* Everything is saved (the layout at FormClosing, the database just now): end here, without disposing the controls.
+                   With a UI Automation client attached, .NET 9 releases a provider per ListView item when the handles are
+                   destroyed, which kept the process running for tens of seconds after the window was gone (thousands of rows) */
+                Environment.Exit(0);
+            };
         }
 
         static Label ValueLabel() => new() { AutoSize = true, Margin = new Padding(3, 8, 18, 4) };
