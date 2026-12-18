@@ -383,11 +383,13 @@ namespace BeatLedger
             settings.PbHtmlExportDir = dialog.Folder;
             settings.HtmlExportPlays = dialog.Plays;
             settings.HtmlExportPlayImages = dialog.PlayImages;
+            settings.HtmlImageWidth = dialog.ImageFormat.Width;
+            settings.HtmlImageQuality = dialog.ImageFormat.Quality;
             try { settings.Save(); } catch { /* only the default of the next export */ }
             try
             {
                 progress("同期の書き込みが終わるのを待っています...");
-                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, false, progress));
+                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, dialog.Refresh, progress));
                 FillList();
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
                 if (MessageBox.Show(FindForm(), msg, "HTMLエクスポート", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)

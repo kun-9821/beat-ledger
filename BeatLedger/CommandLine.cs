@@ -5,7 +5,7 @@ namespace BeatLedger
     /// <summary>
     /// Runs without the window (for the task scheduler):
     ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
-    ///                                [--plays | --no-plays] [--play-images | --no-play-images]
+    ///                                [--plays | --no-plays] [--play-images | --no-play-images] [--image-width px] [--image-quality 1-100]
     ///   (--export-pb: the first name, the same)
     ///   BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
     /// Fetches what the core has newer than the database (songs and charts, scores, clear rates, plays, the list of screenshots;
@@ -32,6 +32,9 @@ namespace BeatLedger
             "  --play-images / --no-play-images\n" +
             "                           プレー履歴タブに、自己ベスト更新でないプレーのリザルト画像も載せる／載せない\n" +
             "                           （省略時は client.json の HtmlExportPlayImages、初期値は載せる。自己ベスト更新の画像は常に載せる）\n" +
+            "  --image-width <px>       リザルト画像の幅（縮めるだけ。0 は撮ったまま。省略時は client.json の HtmlImageWidth、初期値 1920）\n" +
+            "  --image-quality <1-100>  リザルト画像の JPEG の品質（省略時は client.json の HtmlImageQuality、初期値 90）\n" +
+            "                           大きさ・品質を変えても書き出し済みの画像はそのまま（--refresh-images で全部作り直す）\n" +
             "\n" +
             "使い方: BeatLedger.exe --export-csv [出力先フォルダ] [オプション]\n" +
             "  自分（と、ゲームのライバル）のスコアを KONAMI の公式サイトの INFINITAS のスコア CSV に似せた形式（公式風CSV）で書き出します\n" +
@@ -64,6 +67,7 @@ namespace BeatLedger
             string dir = null, player = null;
             bool export = false, csv = false, noSync = false, refresh = false, noRivals = false;
             bool? plays = null, playImages = null;
+            int? imageWidth = null, imageQuality = null;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i].ToLowerInvariant())
@@ -77,6 +81,8 @@ namespace BeatLedger
                     case "--no-plays": plays = false; break;
                     case "--play-images": playImages = true; break;
                     case "--no-play-images": playImages = false; break;
+                    case "--image-width" when i + 1 < args.Length && int.TryParse(args[i + 1], out var w) && w >= 0: imageWidth = w; i++; break;
+                    case "--image-quality" when i + 1 < args.Length && int.TryParse(args[i + 1], out var q) && q is >= 1 and <= 100: imageQuality = q; i++; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
                     case "--help" or "-h" or "/?": Console.WriteLine(Usage + Plugins.PluginHost.CommandUsage()); return 0;
                     default:
@@ -97,7 +103,7 @@ namespace BeatLedger
             try
             {
                 return csv ? ExportCsv(dir, noSync, noRivals).GetAwaiter().GetResult()
-                    : Export(dir, player, noSync, refresh, plays, playImages).GetAwaiter().GetResult();
+                    : Export(dir, player, noSync, refresh, plays, playImages, imageWidth, imageQuality).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
@@ -106,7 +112,7 @@ namespace BeatLedger
             }
         }
 
-        static async Task<int> Export(string dir, string player, bool noSync, bool refresh, bool? plays, bool? playImages)
+        static async Task<int> Export(string dir, string player, bool noSync, bool refresh, bool? plays, bool? playImages, int? imageWidth, int? imageQuality)
         {
             var settings = ClientSettings.Load();
             dir ??= settings.PbHtmlExportDir;
@@ -150,6 +156,8 @@ namespace BeatLedger
             /* For this run only (settings isn't saved after this) */
             settings.HtmlExportPlays = plays ?? settings.HtmlExportPlays;
             settings.HtmlExportPlayImages = playImages ?? settings.HtmlExportPlayImages;
+            settings.HtmlImageWidth = imageWidth ?? settings.HtmlImageWidth;
+            settings.HtmlImageQuality = imageQuality ?? settings.HtmlImageQuality;
             var r = await HtmlExport.RunAsync(db, id, settings, dir, refresh, Log);
             Log(Describe(r, id));
             return 0;

@@ -1,14 +1,18 @@
 namespace BeatLedger
 {
     /// <summary>
-    /// Folder and options of the HTML export (the プレー履歴 tab and its images), with a rough size of what it writes (HtmlExport.EstimateSize),
-    /// worked out again when an option or the folder changes
+    /// Folder and options of the HTML export (the プレー履歴 tab and its images, the size and quality of the images), with a rough size of
+    /// what it writes (HtmlExport.EstimateSize), worked out again when an option or the folder changes, and the same export as a command line
     /// </summary>
     sealed class HtmlExportDialog : Form
     {
         readonly TextBox folder = new() { Width = 460 };
         readonly CheckBox plays = new() { AutoSize = true };
         readonly CheckBox playImages = new() { AutoSize = true, Margin = new Padding(22, 0, 3, 3) };
+        /// <summary>The size and JPEG quality of the images: the presets, and the client.json values when they are none of them</summary>
+        readonly ComboBox imageFormat = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+        readonly List<ImageSettings> formats = new();
+        readonly CheckBox refresh = new() { AutoSize = true, Margin = new Padding(22, 0, 3, 3) };
         readonly Label estimate = new() { AutoSize = true, MaximumSize = new Size(600, 0), Margin = new Padding(3, 4, 3, 3) };
         readonly System.Windows.Forms.Timer delay = new() { Interval = 400 };
         /// <summary>The same export from the command line (for the task scheduler), with every option written out</summary>
@@ -19,6 +23,9 @@ namespace BeatLedger
         public string Folder => folder.Text.Trim();
         public bool Plays => plays.Checked;
         public bool PlayImages => playImages.Checked;
+        public ImageSettings ImageFormat => formats[Math.Max(0, imageFormat.SelectedIndex)];
+        /// <summary>Write the images already exported again with the settings (this export only, as --refresh-images)</summary>
+        public bool Refresh => refresh.Checked;
 
         public HtmlExportDialog(ScoreDatabase db, string playerId, ClientSettings settings)
         {
@@ -38,6 +45,19 @@ namespace BeatLedger
             playImages.Enabled = plays.Checked;
             plays.Text = "プレー履歴タブも書き出す（このプレイヤーの全プレー。時刻は出さず日付と並び順だけ）";
             playImages.Text = "自己ベスト更新でないプレーのリザルト画像も載せる（自己ベスト更新の画像は常に載せます）";
+            var current = ImageSettings.Of(settings);
+            foreach (var (name, value) in ImageSettings.Presets)
+            {
+                formats.Add(value);
+                imageFormat.Items.Add($"{name}（{value}）");
+            }
+            if (!formats.Contains(current))
+            {
+                formats.Add(current);
+                imageFormat.Items.Add($"client.json の値（{current}）");
+            }
+            imageFormat.SelectedIndex = formats.IndexOf(current);
+            refresh.Text = "書き出し済みの画像も、この大きさ・画質で作り直す（この回だけ。時間がかかります）";
 
             var browse = new Button { Text = "参照...", AutoSize = true };
             browse.Click += (_, _) =>
@@ -74,6 +94,16 @@ namespace BeatLedger
             layout.Controls.Add(row);
             layout.Controls.Add(plays);
             layout.Controls.Add(playImages);
+            var imageRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
+            imageRow.Controls.AddRange(new Control[] { new Label { Text = "リザルト画像の大きさ・画質（JPEG）:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, imageFormat });
+            layout.Controls.Add(imageRow);
+            layout.Controls.Add(refresh);
+            layout.Controls.Add(new Label
+            {
+                AutoSize = true, MaximumSize = new Size(600, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(22, 0, 3, 3),
+                Text = "大きさ・画質を変えても、書き出し済みの画像はそのままで、これから書く画像から変わります。" +
+                       "git で管理しているフォルダで全部作り直すと、新しい画像がまるごと履歴に足されます（容量を減らすには履歴の削除も要ります）。",
+            });
             var box = new GroupBox { Text = "書き出す量の目安（ざっくりの概算）", AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6), Margin = new Padding(0, 8, 0, 0) };
             box.Controls.Add(estimate);
             estimate.Dock = DockStyle.Fill;
@@ -105,6 +135,8 @@ namespace BeatLedger
 
             plays.CheckedChanged += (_, _) => { playImages.Enabled = plays.Checked; ShowEstimate(); ShowCommand(); copy.Text = "コピー"; };
             playImages.CheckedChanged += (_, _) => { ShowEstimate(); ShowCommand(); copy.Text = "コピー"; };
+            imageFormat.SelectedIndexChanged += (_, _) => { ShowEstimate(); ShowCommand(); copy.Text = "コピー"; };
+            refresh.CheckedChanged += (_, _) => ShowEstimate();
             folder.TextChanged += (_, _) => { delay.Stop(); delay.Start(); ShowCommand(); copy.Text = "コピー"; };
             ShowCommand();
             delay.Tick += (_, _) => { delay.Stop(); ShowEstimate(); };
@@ -120,7 +152,8 @@ namespace BeatLedger
         {
             var exe = Environment.ProcessPath ?? Application.ExecutablePath;
             command.Text = $"{Quote(exe)} --export-html {Quote(Folder)} --player {Names.FormatInfinitasId(playerId)} " +
-                (Plays ? "--plays " + (PlayImages ? "--play-images" : "--no-play-images") : "--no-plays");
+                (Plays ? "--plays " + (PlayImages ? "--play-images" : "--no-play-images") : "--no-plays") +
+                $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}";
         }
 
         void ShowEstimate()
@@ -129,7 +162,7 @@ namespace BeatLedger
             try
             {
                 UseWaitCursor = true;
-                e = HtmlExport.EstimateSize(db, playerId, Folder, Plays, PlayImages);
+                e = HtmlExport.EstimateSize(db, playerId, Folder, Plays, PlayImages, ImageFormat, Refresh);
             }
             catch (Exception ex)
             {
@@ -144,16 +177,17 @@ namespace BeatLedger
             };
             if (Plays) { lines.Add($"プレー履歴のデータ: {e.Plays:N0} プレー 約 {B(e.PlaysDataBytes)}"); }
             lines.Add($"リザルト画像: 自己ベスト更新 {e.PbImages:N0} 枚" + (e.WithPlayImages ? $" + プレー履歴 {e.PlayImages:N0} 枚 = {e.Images:N0} 枚" : "") +
-                $" 約 {B(e.Images * e.ImageBytes)}（1枚 約 {B(e.ImageBytes)}{(e.ImageSizeMeasured ? "" : "、仮の値")}）");
+                $" 約 {B(e.ImageBytes)}（新しく書く画像は1枚 約 {B(e.NewImageBytes)}）");
             if (!e.WithPlayImages && e.PlayImages > 0)
             {
                 /* What the images of the other plays would add */
-                lines.Add($"　（プレー履歴の画像も載せると +{e.PlayImages:N0} 枚 約 {B(e.PlayImages * e.ImageBytes)}）");
+                lines.Add($"　（プレー履歴の画像も載せると +{e.PlayImages:N0} 枚 約 {B(e.PlayImageBytes)}）");
             }
             lines.Add($"合計 約 {B(e.Total)}");
             if (e.FolderBytes > 0)
             {
-                lines.Add($"このフォルダには今 約 {B(e.FolderBytes)} あります。画像は書き出し済みのものをそのまま使い、新しく書くのは約 {e.NewImages:N0} 枚の見込みです。");
+                lines.Add($"このフォルダには今 約 {B(e.FolderBytes)} あります。" + (Refresh ? $"画像は {e.NewImages:N0} 枚すべて作り直します。"
+                    : $"画像は書き出し済みのものをそのまま使い、新しく書くのは約 {e.NewImages:N0} 枚の見込みです。"));
             }
             else if (e.Images > 0)
             {

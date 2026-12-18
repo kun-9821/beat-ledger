@@ -70,6 +70,10 @@ namespace BeatLedger
         public bool HtmlExportPlays { get; set; }
         /// <summary>HTML export with the プレー履歴 tab: the result screenshots of the plays that are no personal best update too</summary>
         public bool HtmlExportPlayImages { get; set; } = true;
+        /// <summary>HTML export: the width of the result screenshots in px (made narrower only; 0 = as taken). Applies to the images written from then on</summary>
+        public int HtmlImageWidth { get; set; } = 1920;
+        /// <summary>HTML export: the JPEG quality of the result screenshots (1..100). Applies to the images written from then on</summary>
+        public int HtmlImageQuality { get; set; } = 90;
         /// <summary>Difficulty tables (DifficultyTable.Key) left out of the HTML export (the 難易度表... window's checks); the others go in</summary>
         public List<string> HtmlExcludedTables { get; set; } = new();
         /// <summary>狙い目 tab: how close a chart must be to a DJ LEVEL / clear lamp to be listed</summary>

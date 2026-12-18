@@ -22,7 +22,9 @@ namespace BeatLedger
     /// (?v=...), so a browser keeps the unchanged ones cached. Nothing has the export time, so the files stay the same when nothing
     /// changed (a commit of the folder is then empty); the data files have one chart / update per line for small diffs.
     /// Images are written only when missing (an existing one is kept), and the ones no longer referenced are deleted. They are all
-    /// written again when the image settings (rival name masking, quality) changed, as recorded in site-export.json.
+    /// written again when the rival name masking changed, as recorded in site-export.json; a change of their size or JPEG quality
+    /// (client.json HtmlImageWidth / HtmlImageQuality) only applies to the images written from then on (in a git repository, writing
+    /// them all again would add them all to its history), unless refreshImages (--refresh-images).
     /// Used from the 自己ベスト更新 tab's button and from the command line (BeatLedger.exe --export-html, see CommandLine).
     /// </summary>
     public static partial class HtmlExport
@@ -30,7 +32,6 @@ namespace BeatLedger
         public sealed record Result(int Updates, int Charts, int Images, int ImagesWritten, int ImagesDeleted, int ImagesMissing, string IndexPath,
             int? Plays = null);
 
-        const int JpegQuality = 90;
         const string ImageDir = "images";
         const string ManifestFile = "site-export.json";
         const string ResourcePrefix = "HtmlSite/";
@@ -46,7 +47,8 @@ namespace BeatLedger
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         };
 
-        record Manifest(int Version, bool MaskRivalNames, int JpegQuality);
+        /// <summary>The image settings of the last export. Only a change of MaskRivalNames writes every image again</summary>
+        record Manifest(int Version, bool MaskRivalNames, int JpegQuality, int ImageWidth);
 
         /// <summary>
         /// Exports the site of a player. The database is read before the first await (call it on the thread that owns the database);
@@ -82,21 +84,23 @@ namespace BeatLedger
             var imageDir = Path.Combine(outDir, ImageDir);
             Directory.CreateDirectory(imageDir);
 
-            /* Image settings changed since the last export: write every image again */
-            var manifest = new Manifest(1, settings.PbHtmlMaskRivalNames, JpegQuality);
+            /* The rival name masking changed since the last export: write every image again (not for the size or quality) */
+            var imageSettings = ImageSettings.Of(settings);
+            var manifest = new Manifest(1, settings.PbHtmlMaskRivalNames, imageSettings.Quality, imageSettings.Width);
             var manifestPath = Path.Combine(outDir, ManifestFile);
             try
             {
-                if (File.Exists(manifestPath) && JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath)) != manifest)
+                if (File.Exists(manifestPath) && JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath)) is { } last
+                    && last.MaskRivalNames != manifest.MaskRivalNames)
                 {
-                    log("画像の設定が前回と違うため、画像をすべて書き直します");
+                    log("ライバルの名前を隠す設定が前回と違うため、画像をすべて書き直します");
                     refreshImages = true;
                 }
             }
             catch (JsonException) { refreshImages = true; }
 
             ResultMask.RivalSides = Sides.Where(s => db.GetRivals(s).Any(r => !r.Csv)).ToHashSet();
-            var (images, written, missing) = await WriteImages(playImages, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, log);
+            var (images, written, missing) = await WriteImages(playImages, imageDir, refreshImages, settings.PbHtmlMaskRivalNames, imageSettings, log);
             int deleted = 0;
             foreach (var file in Directory.GetFiles(imageDir))
             {
@@ -470,7 +474,7 @@ namespace BeatLedger
         /// known and neither it nor the cache has it)
         /// </summary>
         static async Task<(Dictionary<PlayRow, string> images, int written, int missing)> WriteImages(List<(PlayRow play, string name)> wanted,
-            string imageDir, bool refresh, bool mask, Action<string> log)
+            string imageDir, bool refresh, bool mask, ImageSettings format, Action<string> log)
         {
             var images = new Dictionary<PlayRow, string>();
             int written = 0, missing = 0;
@@ -513,7 +517,7 @@ namespace BeatLedger
                     if (exists) { images[play] = name; } else { missing++; }
                     continue;
                 }
-                var status = await Task.Run(() => WriteImage(src, dest, mask, play));
+                var status = await Task.Run(() => WriteImage(src, dest, mask, play, format));
                 if (status == null)
                 {
                     /* The rivals' names could not be hidden: not published (tried again by the next export) */
@@ -533,10 +537,11 @@ namespace BeatLedger
         }
 
         /// <summary>
-        /// The screenshot as JPEG, with the rivals' names hidden when asked (kept as it is when the screen has no rival panel).
-        /// Nothing is written, and null returned, when the names should be there but were not found (ResultMask.MaybeUnsupported)
+        /// The screenshot as JPEG of the width and quality asked (made narrower only, keeping the shape), with the rivals' names hidden
+        /// when asked (kept as it is when the screen has no rival panel). Nothing is written, and null returned, when the names should be
+        /// there but were not found (ResultMask.MaybeUnsupported)
         /// </summary>
-        static ResultMask.Status? WriteImage(string src, string dest, bool mask, PlayRow play)
+        static ResultMask.Status? WriteImage(string src, string dest, bool mask, PlayRow play, ImageSettings format)
         {
             var tmp = dest + ".tmp";
             var status = ResultMask.Status.Masked;
@@ -544,20 +549,34 @@ namespace BeatLedger
             {
                 using var masked = mask ? ResultMask.Apply(original, out status) : null;
                 if (mask && ResultMask.MaybeUnsupported(status, play)) { return null; }
-                if (masked == null && original.RawFormat.Equals(ImageFormat.Jpeg))
+                var image = masked ?? original;
+                bool resize = format.Width > 0 && image.Width > format.Width;
+                if (masked == null && !resize && original.RawFormat.Equals(ImageFormat.Jpeg) && format.Quality >= ImageSettings.Standard.Quality)
                 {
                     File.Copy(src, tmp, true);
                 }
                 else
                 {
+                    using var resized = resize ? Resize(image, format.Width) : null;
                     var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
                     using var parameters = new EncoderParameters(1);
-                    parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)JpegQuality);
-                    (masked ?? original).Save(tmp, codec, parameters);
+                    parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)format.Quality);
+                    (resized ?? image).Save(tmp, codec, parameters);
                 }
             }
             File.Move(tmp, dest, true);
             return status;
+        }
+
+        static Bitmap Resize(Image image, int width)
+        {
+            int height = (int)Math.Round((double)image.Height * width / image.Width);
+            var bmp = new Bitmap(width, height);
+            using var g = Graphics.FromImage(bmp);
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.DrawImage(image, 0, 0, width, height);
+            return bmp;
         }
         #endregion
 

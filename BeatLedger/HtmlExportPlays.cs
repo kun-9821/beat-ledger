@@ -65,29 +65,30 @@ namespace BeatLedger
         }
 
         /// <summary>
-        /// What an export would write, roughly (the export window shows it before writing). PlayImages / NewPlayImages are the images of
-        /// the plays that are no update, counted whether or not they are written (WithPlayImages)
+        /// What an export would write, roughly (the export window shows it before writing). The images of the plays that are no update
+        /// (PlayImages, PlayImageBytes, NewPlayImages) are counted whether or not they are written (WithPlayImages). The bytes of an image
+        /// already in the folder are its file's (kept as it is), the others' NewImageBytes each (ImageSettings.EstimateBytes)
         /// </summary>
-        public sealed record Estimate(int Plays, int PbImages, int PlayImages, bool WithPlayImages, long ImageBytes, bool ImageSizeMeasured,
-            long DataBytes, long PlaysDataBytes, long FolderBytes, int NewPbImages, int NewPlayImages)
+        public sealed record Estimate(int Plays, int PbImages, int PlayImages, bool WithPlayImages, long PbImageBytes, long PlayImageBytes,
+            long NewImageBytes, long DataBytes, long PlaysDataBytes, long FolderBytes, int NewPbImages, int NewPlayImages)
         {
             public int Images => PbImages + (WithPlayImages ? PlayImages : 0);
             public int NewImages => NewPbImages + (WithPlayImages ? NewPlayImages : 0);
-            public long Total => DataBytes + PlaysDataBytes + Images * ImageBytes;
+            public long ImageBytes => PbImageBytes + (WithPlayImages ? PlayImageBytes : 0);
+            public long Total => DataBytes + PlaysDataBytes + ImageBytes;
         }
 
         /// <summary>Bytes of a line of data\plays.js, about (measured: 963 KB for 9,296 plays)</summary>
         const int PlayLineBytes = 105;
-        /// <summary>A result screen of 1920×1080 as JPEG 90, about (measured on about 850 images)</summary>
-        const long DefaultImageBytes = 420_000;
 
         /// <summary>
-        /// Rough size of the export of the player into outDir with the プレー履歴 tab (plays) and its images (playImages). The size of an
-        /// image is the average of those already in outDir\images, else of the screenshots kept locally × 0.3 (PNG → JPEG), else 420 KB.
-        /// The data other than plays.js is the size of outDir\data when it is there, else worked out from the number of updates.
+        /// Rough size of the export of the player into outDir with the プレー履歴 tab (plays), its images (playImages) and the image
+        /// settings. An image already in outDir\images is kept as it is (its own size) unless refresh; the others are written with the
+        /// settings. The data other than plays.js is the size of outDir\data when it is there, else worked out from the number of updates.
         /// Reads the database: call it on the thread that owns it
         /// </summary>
-        public static Estimate EstimateSize(ScoreDatabase db, string playerId, string outDir, bool plays, bool playImages)
+        public static Estimate EstimateSize(ScoreDatabase db, string playerId, string outDir, bool plays, bool playImages,
+            ImageSettings format, bool refresh)
         {
             var all = db.GetPlays(playerId, null, null, null, null, null);
             var updates = PbUpdates.Compute(all, db.GetBaselines());
@@ -104,31 +105,20 @@ namespace BeatLedger
             }
             catch (ArgumentException) { /* not a path */ }
             var existing = imageDir != null && Directory.Exists(imageDir)
-                ? Directory.GetFiles(imageDir, "*.jpg").Where(f => ImageName.IsMatch(Path.GetFileName(f))).Select(f => new FileInfo(f)).ToList()
-                : new List<FileInfo>();
+                ? Directory.GetFiles(imageDir, "*.jpg").Where(f => ImageName.IsMatch(Path.GetFileName(f))).Select(f => new FileInfo(f))
+                    .ToDictionary(f => f.Name, f => f.Length, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             /* The images there now (deleted by the export when no longer used) and the ones to write */
-            var names = existing.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var has = wanted.Where(w => names.Contains(w.name + ".jpg") || ScreenshotStore.Has(w.play)).ToList();
-            bool IsPb((PlayRow play, string name) w) => !w.name.Contains("_p");
-            int pbImages = has.Count(IsPb), playImageCount = has.Count - pbImages;
-            int newPb = has.Count(w => IsPb(w) && !names.Contains(w.name + ".jpg"));
-            int newPlay = has.Count(w => !IsPb(w) && !names.Contains(w.name + ".jpg"));
-
-            long imageBytes = DefaultImageBytes;
-            bool measured = false;
-            if (existing.Count >= 5)
+            var has = wanted.Where(w => existing.ContainsKey(w.name + ".jpg") || ScreenshotStore.Has(w.play)).ToList();
+            long newBytes = format.EstimateBytes();
+            int pbImages = 0, playImageCount = 0, newPb = 0, newPlay = 0;
+            long pbBytes = 0, playBytes = 0;
+            foreach (var (play, name) in has)
             {
-                imageBytes = (long)existing.Average(f => f.Length);
-                measured = true;
-            }
-            else
-            {
-                var local = has.Select(w => ScreenshotStore.LocalPathOf(w.play)).Where(p => p != null).Take(50).Select(p => new FileInfo(p).Length).ToList();
-                if (local.Count >= 5)
-                {
-                    imageBytes = (long)(local.Average() * 0.3);
-                    measured = true;
-                }
+                bool kept = !refresh && existing.ContainsKey(name + ".jpg");
+                long bytes = kept ? existing[name + ".jpg"] : newBytes;
+                if (!name.Contains("_p")) { pbImages++; pbBytes += bytes; if (!kept) { newPb++; } }
+                else { playImageCount++; playBytes += bytes; if (!kept) { newPlay++; } }
             }
 
             long dataBytes;
@@ -142,13 +132,44 @@ namespace BeatLedger
                 /* charts.js + scores.js + assets about 1 MB, an update about 70 bytes, an imported AC version about 250 KB */
                 dataBytes = 1_000_000 + updates.Count * 70L + db.GetAcImports().Select(a => a.VersionNo).Distinct().Count() * 250_000L;
             }
-            long folderBytes = existing.Sum(f => f.Length) + dataFiles.Sum(f => f.Length);
-            return new Estimate(all.Count, pbImages, playImageCount, plays && playImages, imageBytes, measured, dataBytes,
+            long folderBytes = existing.Values.Sum() + dataFiles.Sum(f => f.Length);
+            return new Estimate(all.Count, pbImages, playImageCount, plays && playImages, pbBytes, playBytes, newBytes, dataBytes,
                 plays ? all.Count * (long)PlayLineBytes : 0, folderBytes, newPb, newPlay);
         }
 
         /// <summary>1,234 KB / 12.3 MB</summary>
         public static string FormatBytes(long bytes) => bytes < 1_000_000 ? $"{Math.Max(1, (bytes + 500) / 1000):N0} KB"
             : bytes < 100_000_000 ? $"{bytes / 1e6:N1} MB" : $"{bytes / 1e6:N0} MB";
+    }
+
+    /// <summary>
+    /// Width (px, 0 = as taken; made narrower only) and JPEG quality of the result screenshots of the HTML export, and the presets of
+    /// the export window
+    /// </summary>
+    public sealed record ImageSettings(int Width, int Quality)
+    {
+        public static readonly ImageSettings Standard = new(1920, 90);
+        public static readonly (string name, ImageSettings value)[] Presets =
+        {
+            ("標準", Standard), ("軽め", new(1600, 80)), ("小さめ", new(1280, 75)),
+        };
+
+        public static ImageSettings Of(ClientSettings s) => new(Math.Max(0, s.HtmlImageWidth), Math.Clamp(s.HtmlImageQuality, 1, 100));
+
+        public override string ToString() => $"{(Width > 0 ? Width + "px" : "元の大きさ")}・品質 {Quality}";
+
+        /// <summary>
+        /// Bytes of a 1920×1080 result screen written with these settings, about. Measured on 12 screens: 1920px q90 490 KB, q80 370 KB,
+        /// q70 310 KB, 1600px q80 280 KB, 1280px q85 230 KB, q75 180 KB; the width counts as (width / 1920)^1.6
+        /// </summary>
+        public long EstimateBytes()
+        {
+            (int q, double f)[] quality = { (100, 2.2), (95, 1.35), (90, 1), (85, 0.86), (80, 0.75), (75, 0.69), (70, 0.63), (60, 0.55), (50, 0.48), (30, 0.36), (1, 0.2) };
+            int k = Array.FindIndex(quality, x => x.q <= Quality);
+            double factor = k <= 0 ? quality[0].f
+                : quality[k - 1].f + (quality[k].f - quality[k - 1].f) * (quality[k - 1].q - Quality) / (quality[k - 1].q - quality[k].q);
+            double width = Width > 0 && Width < 1920 ? Width / 1920.0 : 1;
+            return (long)(490_000 * factor * Math.Pow(width, 1.6));
+        }
     }
 }
