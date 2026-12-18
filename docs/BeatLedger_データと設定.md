@@ -44,13 +44,13 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `FolderDjLevelLamp` | true | 曲スコア一覧のフォルダランプに DJ LEVEL も出す |
 | `FolderLampAnimation` | true | 曲スコア一覧のフォルダランプを光らせる（FAILED・EXHARD・FC） |
 | `ScoreBreakdownOpen` | true | 曲スコア一覧の「クリアランプ・DJ LEVEL の内訳」を開いておく |
-| `ScoreBreakdownIncludeLocked` | false | 曲スコア一覧の内訳に未解禁（LOCKED・NOT DISPLAYED）の譜面も数える |
+| `ScoreBreakdownIncludeLocked` | false | 曲スコア一覧に未解禁（LOCKED・NOT DISPLAYED）の譜面も出す（一覧・フォルダの件数・内訳） |
 | `ScoreBreakdownOneRow` | false | 曲スコア一覧の内訳のクリアランプと DJ LEVEL を左右に並べて1段で出す |
 | `StatsBarsDjLevel` | false | 統計の帯グラフを DJ LEVEL で塗る（false はクリアランプ） |
 | `StatsBarsByCount` | false | 統計の帯グラフの棒の長さを譜面数に合わせる（false はどの行も同じ長さ） |
 | `StatsBarsReverse` | false | 統計の帯グラフの行を下から並べる（合計の行は最後のまま） |
-| `StatsBarsLampColumns` | ASSIST・EASY・CLEAR・HARD・EXHARD の5つ | 統計の帯グラフ（クリアランプ）の右に出す「以上」の割合（`["ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR"]` から） |
-| `StatsBarsDjColumns` | ["A", "AA", "AAA", "MAX-"] | 統計の帯グラフ（DJ LEVEL）の右に出す「以上」の割合 |
+| `StatsBarsLampColumns` | ASSIST・EASY・CLEAR・HARD・EXHARD の5つ | 統計の帯グラフ（クリアランプ）の右に出す割合（`["PLAYED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR"]` から） |
+| `StatsBarsDjColumns` | ["A", "AA", "AAA", "MAX-"] | 統計の帯グラフ（DJ LEVEL）の右に出す割合（`["PLAYED", "A", "AA", "AAA", "MAX-", "MAX"]` から） |
 | `StatsBarsNameWidth` / `StatsBarsCountWidth` / `StatsBarsShareWidth` | 0 | 統計の帯グラフの名前・譜面数・右の割合（1列）の列の幅（96 dpi の px、0 は文字に合わせる） |
 | `PbShowBest` | true | 自己ベスト更新で、更新しなかった欄に自己ベストを併記（HTML の初期状態も） |
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |

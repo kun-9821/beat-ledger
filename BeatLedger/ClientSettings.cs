@@ -37,7 +37,7 @@ namespace BeatLedger
         public bool FolderLampAnimation { get; set; } = true;
         /// <summary>曲スコア一覧: the breakdown bars (clear lamp / DJ LEVEL) above the list are open</summary>
         public bool ScoreBreakdownOpen { get; set; } = true;
-        /// <summary>曲スコア一覧: the breakdown bars count LOCKED / NOT DISPLAYED charts too</summary>
+        /// <summary>曲スコア一覧's 未解禁を含める: list (and count in the folders and the breakdown) LOCKED / NOT DISPLAYED charts too</summary>
         public bool ScoreBreakdownIncludeLocked { get; set; }
         /// <summary>曲スコア一覧: the clear lamp and DJ LEVEL bars side by side in one row</summary>
         public bool ScoreBreakdownOneRow { get; set; }

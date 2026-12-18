@@ -46,7 +46,8 @@ namespace BeatLedger
         readonly ToolStripMenuItem miConnect = new("Reflux に接続(&C)");
         readonly ToolStripMenuItem miRetry = new("INF再アタッチ(&A)") { Enabled = false };
         readonly ToolStripMenuItem miResync = new("全データ再取得(&R)") { Enabled = false };
-        readonly ToolStripMenuItem miExportAll = new("全タブをExcelに書き出し(&X)...");
+        readonly ToolStripMenuItem miExportTab = new("このタブをExcelに書き出し(&E)...");
+        readonly ToolStripMenuItem miExportAll = new("全タブをExcelに書き出し(&A)...");
         readonly ToolStripMenuItem miExportHtml = new("HTMLエクスポート(&H)...");
         readonly ToolStripMenuItem miCsv = new("公式CSV(&O)");
         readonly ToolStripMenuItem miDoubleBattle = new("DOUBLE BATTLE を表示(&D)") { CheckOnClick = true };
@@ -198,7 +199,7 @@ namespace BeatLedger
             lblMessage.ForeColor = Color.Firebrick;
 
             mainTabs = new TabControl { Dock = DockStyle.Fill };
-            mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView, dbViews)));
+            mainTabs.TabPages.Add(SidePage("曲スコア一覧", spView, dpView, dbViews));
             spView.UseSettings(settings);
             dpView.UseSettings(settings);
             foreach (var v in dbViews) { v.UseSettings(settings); }
@@ -209,25 +210,25 @@ namespace BeatLedger
             ScreenshotStore.Settings = settings;
             var pbPage = new TabPage("自己ベスト更新");
             pbPage.Controls.Add(pbHistory);
-            mainTabs.TabPages.Add(WithExport(pbPage));
-            mainTabs.TabPages.Add(WithExport(SidePage("統計", spStats, dpStats, dbStats)));
+            mainTabs.TabPages.Add(pbPage);
+            mainTabs.TabPages.Add(SidePage("統計", spStats, dpStats, dbStats));
             ApplyDoubleBattle();
             targets = new TargetTab(settings) { Dock = DockStyle.Fill };
             var targetPage = new TabPage("狙い目");
             targetPage.Controls.Add(targets);
-            mainTabs.TabPages.Add(WithExport(targetPage));
-            mainTabs.TabPages.Add(WithExport(SidePage("ライバル比較", spCompare, dpCompare)));
+            mainTabs.TabPages.Add(targetPage);
+            mainTabs.TabPages.Add(SidePage("ライバル比較", spCompare, dpCompare));
             acCompare = new AcCompareTab(settings) { Dock = DockStyle.Fill };
             acCompare.Status += SetStatus;
             var acPage = new TabPage("AC比較");
             acPage.Controls.Add(acCompare);
-            mainTabs.TabPages.Add(WithExport(acPage));
+            mainTabs.TabPages.Add(acPage);
             historyPage = new TabPage("プレー履歴");
             historyPage.Controls.Add(history);
-            mainTabs.TabPages.Add(WithExport(historyPage));
+            mainTabs.TabPages.Add(historyPage);
             mastersView = new MastersView(() => api);
             mastersView.SetDatabase(db);
-            mastersPage = WithExport(new TabPage("マスター"));
+            mastersPage = new TabPage("マスター");
             mastersPage.Controls.Add(mastersView);
             /* For checking the game's tables, not for score keeping: shown only with 表示 > マスタータブを表示 */
             if (settings.ShowMastersTab) { mainTabs.TabPages.Add(mastersPage); }
@@ -284,6 +285,7 @@ namespace BeatLedger
                 }
                 finally { miExportHtml.Enabled = true; }
             };
+            miExportTab.Click += async (_, _) => { if (ExportTabOf(mainTabs.SelectedTab) is string tab) { await ExportOne(tab); } };
             miExportAll.ToolTipText = "全タブ（Reflux設定を除く）を、1タブ1ブックで ドキュメント\\BeatLedger\\export\\<日時> に書き出します";
             miExportAll.Click += async (_, _) => await ExportAll();
             miCsv.DropDown = csvUi.OwnMenu();
@@ -295,9 +297,17 @@ namespace BeatLedger
             var file = new ToolStripMenuItem("ファイル(&F)");
             file.DropDownItems.AddRange(new ToolStripItem[]
             {
-                miExportHtml, miExportAll, new ToolStripSeparator(), miCsv, new ToolStripSeparator(),
+                miExportHtml, new ToolStripSeparator(), miExportTab, miExportAll, new ToolStripSeparator(), miCsv, new ToolStripSeparator(),
                 new ToolStripMenuItem("終了(&X)", null, (_, _) => Close()),
             });
+            /* このタブ: the shown tab, named in the item (none for Reflux設定 and the plugins' tabs) */
+            file.DropDownOpening += (_, _) =>
+            {
+                var tab = ExportTabOf(mainTabs.SelectedTab);
+                miExportTab.Enabled = tab != null && miExportAll.Enabled;
+                miExportTab.Text = tab != null ? $"「{tab}」タブをExcelに書き出し(&E)..." : "このタブをExcelに書き出し(&E)...";
+                miExportTab.ToolTipText = tab != null ? ExportNote(tab) : "このタブは Excel に書き出せません";
+            };
 
             miDoubleBattle.Checked = DoubleBattle.Show = settings.ShowDoubleBattle;
             miDoubleBattle.ToolTipText =
@@ -423,30 +433,20 @@ namespace BeatLedger
         #region Excel export
         static readonly string[] ExportTabs = { "曲スコア一覧", "自己ベスト更新", "統計", "狙い目", "ライバル比較", "AC比較", "プレー履歴", "マスター" };
 
-        /// <summary>Adds the "export this tab" bar at the top of a main tab page</summary>
-        TabPage WithExport(TabPage page)
+        /// <summary>The tab ファイル > このタブをExcelに書き出し exports: the main tab's name, null when it can't be exported</summary>
+        static string ExportTabOf(TabPage page) => page != null && ExportTabs.Contains(page.Text) ? page.Text : null;
+
+        /// <summary>What ファイル > このタブをExcelに書き出し writes for a tab (the item's tooltip)</summary>
+        static string ExportNote(string tab) => tab switch
         {
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 2, 2, 0) };
-            var button = new Button { Text = "このタブをExcelに書き出し...", AutoSize = true };
-            button.Click += async (_, _) => await ExportOne(page.Text);
-            bar.Controls.Add(button);
-            bar.Controls.Add(new Label
-            {
-                AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(4, 7, 0, 0),
-                Text = page.Text switch
-                {
-                    "曲スコア一覧" or "ライバル比較" => "SP・DP を1シートずつ、「譜面」で選んでいる範囲の全譜面（フォルダの選択に関係なく）。表の一部だけなら、選択して Ctrl+C / Ctrl+Shift+C",
-                    "統計" => "SP・DP の4つの表を、今の表示（プレイヤー・分母・縦横・選択中のフォルダ）のまま",
-                    "プレー履歴" => "全プレイヤー・全期間のプレー（絞り込みに関係なく）",
-                    "自己ベスト更新" => "全プレイヤー・全期間の、ランプ・スコア・ミスの更新すべて（初記録を含む。絞り込みに関係なく）",
-                    "AC比較" => "SP・DP の全譜面（フォルダ・絞り込みに関係なく）と、全譜面のランプ対照表",
-                    "狙い目" => "SP・DP を1シートずつ、すべての狙い（今の閾値・AC のバージョンで）",
-                    _ => "すべての表を1シートずつ",
-                },
-            });
-            page.Controls.Add(bar);
-            return page;
-        }
+            "曲スコア一覧" or "ライバル比較" => "SP・DP を1シートずつ、「譜面」で選んでいる範囲の全譜面（フォルダの選択に関係なく）。表の一部だけなら、選択して Ctrl+C / Ctrl+Shift+C",
+            "統計" => "SP・DP の4つの表を、今の表示（プレイヤー・分母・縦横・選択中のフォルダ）のまま",
+            "プレー履歴" => "全プレイヤー・全期間のプレー（絞り込みに関係なく）",
+            "自己ベスト更新" => "全プレイヤー・全期間の、ランプ・スコア・ミスの更新すべて（初記録を含む。絞り込みに関係なく）",
+            "AC比較" => "SP・DP の全譜面（フォルダ・絞り込みに関係なく）と、全譜面のランプ対照表",
+            "狙い目" => "SP・DP を1シートずつ、すべての狙い（今の閾値・AC のバージョンで）",
+            _ => "すべての表を1シートずつ",
+        };
 
         /// <summary>Collects one tab's tables (on the UI thread: the views and the database are not thread safe)</summary>
         async Task<ExcelBook> BuildBook(string tab)

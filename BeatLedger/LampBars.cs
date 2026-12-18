@@ -11,8 +11,14 @@ namespace BeatLedger
         /// <remarks>Long: the text in the bar when it fits (else Short)</remarks>
         public record Part(string Name, string Short, Color Fill, string[] Marks, bool Ranked = true, string Long = null);
 
-        /// <summary>A share shown right of a bar: the charts of it or better ("EASY 以上")</summary>
-        public record Share(string Name, string Short, Func<ChartRow, bool> Test);
+        /// <summary>A share right of the statistics' bars. OrBetter: "EASY 以上" (false: the name alone, PLAYED / MAX). Default: shown until 右の割合 is changed</summary>
+        public record Share(string Name, string Short, Func<ChartRow, bool> Test, bool OrBetter = true, bool Default = true)
+        {
+            /// <summary>The column's heading: "EASY以上", "PLAYED"</summary>
+            public string Head => OrBetter ? Short + "以上" : Short;
+            /// <summary>In a menu, tooltip or title: "EASY 以上", "PLAYED"</summary>
+            public string Text => OrBetter ? Short + " 以上" : Short;
+        }
 
         /// <summary>A segment as laid out: the part, its charts, the charts of it and better, the counted charts of the bar, the rectangle</summary>
         public record Segment(Part Part, List<ChartRow> Rows, int AtLeast, int Total, Rectangle Rect, string Bar);
@@ -67,21 +73,26 @@ namespace BeatLedger
         static Func<ChartRow, bool> Marks(params string[] marks) => r => marks.Contains(r.ClearMark);
         static Func<ChartRow, bool> Levels(params string[] levels) => r => levels.Contains(r.DjLevel);
 
-        /// <summary>The shares right of the bars: ASSIST .. EXHARD or better (PERFECT as FC), A .. MAX- or better</summary>
+        /// <summary>The shares right of the bars: PLAYED, ASSIST .. EXHARD, FC or better (PERFECT as FC); PLAYED, A .. MAX-, MAX</summary>
         public static readonly Share[] LampShares =
         {
+            new("PLAYED", "PLAYED", Marks("FAILED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR"), false, false),
             new("ASSIST CLEAR", "ASSIST", Marks("ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
             new("EASY CLEAR", "EASY", Marks("EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
             new("CLEAR", "CLEAR", Marks("CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
             new("HARD CLEAR", "HARD", Marks("HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
             new("EXHARD CLEAR", "EXH", Marks("EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
+            new("FULLCOMBO CLEAR", "FC", Marks("FULLCOMBO CLEAR", "PERFECT CLEAR"), Default: false),
         };
         public static readonly Share[] DjShares =
         {
+            /* PLAYED: has a score (EX above 0) */
+            new("PLAYED", "PLAYED", r => (r.ExScore ?? 0) > 0, false, false),
             new("A", "A", Levels("A", "AA", "AAA", "MAX")),
             new("AA", "AA", Levels("AA", "AAA", "MAX")),
             new("AAA", "AAA", Levels("AAA", "MAX")),
             new("MAX-", "MAX-", IsMaxMinus),
+            new("MAX", "MAX", Levels("MAX"), false, false),
         };
         public static Share[] SharesOf(string bar) => bar == DjBar ? DjShares : LampShares;
 

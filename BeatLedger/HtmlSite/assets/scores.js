@@ -21,6 +21,9 @@
   function load(key) { try { return localStorage.getItem(key) !== '0'; } catch (e) { return true; } }
   function save(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* only for this visit */ } }
   var showDj = load(DJ_KEY), animate = load(ANIM_KEY);
+  /* 未解禁を含める: list (and count in the folders and the breakdown) LOCKED / NOT DISPLAYED charts too */
+  var LOCKED_KEY = 'rsm.scoreBreakdownLocked';
+  var showLocked = (function () { try { return localStorage.getItem(LOCKED_KEY) === '1'; } catch (e) { return false; } })();
 
   /* Chart scopes of a side: key, caption, tooltip, caption on a phone */
   function scopes(side) {
@@ -71,12 +74,9 @@
       + (v.dj ? '<b class="d' + v.dj + '">' + DJ_NAMES[v.dj] + '</b>' : '') + '</span>';
   }
 
-  /* The clear lamp / DJ LEVEL breakdown of the listed charts: two stacked bars, the best on the left. LOCKED / NOT DISPLAYED
-     are left out unless 未解禁を含める (as the statistics). A segment's tooltip has its count and the share of it or better,
-     a click lists its charts */
-  var BD_OPEN_KEY = 'rsm.scoreBreakdown', BD_LOCKED_KEY = 'rsm.scoreBreakdownLocked', BD_ONEROW_KEY = 'rsm.scoreBreakdownOneRow';
-  var bdLocked = (function () { try { return localStorage.getItem(BD_LOCKED_KEY) === '1'; } catch (e) { return false; } })();
-  var LOCKED_MARKS = ['LOCKED', 'NOT DISPLAYED'];
+  /* The clear lamp / DJ LEVEL breakdown of the listed charts: two stacked bars, the best on the left. A segment's tooltip has
+     its count and the share of it or better, a click lists its charts */
+  var BD_OPEN_KEY = 'rsm.scoreBreakdown', BD_ONEROW_KEY = 'rsm.scoreBreakdownOneRow';
   var bdSegs = [];
   function breakdownHtml(bar, charts, title) {
     return '<div class="bd-row"><span>' + RSM.wn(bar, bar === 'クリアランプ' ? 'クリア' : 'DJ LV') + '</span><div class="bd-bar">'
@@ -84,14 +84,10 @@
   }
   function fitBreakdown() { RSM.bdFit(document.querySelectorAll('#sl-bd-bars .bd-seg')); }
   function renderBreakdown(rows, title) {
-    var counted = bdLocked ? rows : rows.filter(function (r) { return LOCKED_MARKS.indexOf(r.cm) < 0; });
-    var locked = rows.length - rows.filter(function (r) { return LOCKED_MARKS.indexOf(r.cm) < 0; }).length;
     bdSegs = [];
-    $('sl-bd-note').innerHTML = !rows.length ? '' : bdLocked || !locked ? RSM.n0(rows.length) + ' 譜面'
-      : RSM.wn(RSM.n0(rows.length - locked) + ' 譜面（未解禁 ' + RSM.n0(locked) + ' 譜面を除く）', RSM.n0(rows.length - locked) + '譜面（未解禁' + RSM.n0(locked) + '除く）');
-    $('sl-bd-bars').innerHTML = !counted.length
-      ? '<div class="bd-empty">' + (rows.length ? '解禁済みの譜面がありません' : '譜面がありません') + '</div>'
-      : breakdownHtml('クリアランプ', counted, title) + breakdownHtml('DJ LEVEL', counted, title);
+    $('sl-bd-note').innerHTML = rows.length ? RSM.n0(rows.length) + ' 譜面' : '';
+    $('sl-bd-bars').innerHTML = !rows.length ? '<div class="bd-empty">譜面がありません</div>'
+      : breakdownHtml('クリアランプ', rows, title) + breakdownHtml('DJ LEVEL', rows, title);
     fitBreakdown();
   }
   (function () {
@@ -109,12 +105,6 @@
       d.classList.toggle('onerow', this.checked);
       try { localStorage.setItem(BD_ONEROW_KEY, this.checked ? '1' : '0'); } catch (e) { /* only for this visit */ }
       fitBreakdown();
-    });
-    $('sl-bd-locked').checked = bdLocked;
-    $('sl-bd-locked').addEventListener('change', function () {
-      bdLocked = this.checked;
-      try { localStorage.setItem(BD_LOCKED_KEY, bdLocked ? '1' : '0'); } catch (e) { /* only for this visit */ }
-      render();
     });
     $('sl-bd-bars').addEventListener('click', function (e) {
       var s = e.target.closest('.bd-seg');
@@ -139,6 +129,7 @@
 
   function scopeCharts(key) {
     var list = key === 'all' ? RSM.sideCharts(state.side) : RSM.chartsOf(key, state.side);
+    if (!showLocked) { list = list.filter(RSM.unlocked); }
     return state.scope === 'all' ? list : list.filter(inScope);
   }
 
@@ -236,6 +227,8 @@
   $('sl-anim').checked = animate;
   $('sl-dj').addEventListener('change', function () { showDj = this.checked; save(DJ_KEY, showDj); render(); });
   $('sl-anim').addEventListener('change', function () { animate = this.checked; save(ANIM_KEY, animate); render(); });
+  $('sl-locked').checked = showLocked;
+  $('sl-locked').addEventListener('change', function () { showLocked = this.checked; save(LOCKED_KEY, showLocked); render(); });
 
   /* #scores/SP/f12, #scores/SP/f12/SPA (the chart scope), #scores/DP/all/top, #scores/SP/all/djp */
   RSM.tabs.scores = {

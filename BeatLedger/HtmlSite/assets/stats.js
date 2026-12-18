@@ -164,7 +164,7 @@
 
   /* 帯グラフ (as the client's StatsBars): a group's folders as rows, or a folder's chart types (with each song's highest chart and the
      DJ POINT charts), each a stacked bar by clear lamp or DJ LEVEL (the breakdown's colors), the shares "or better" at the right
-     (those checked in 右の割合: all by default, EASY・HARD / AA・AAA on a phone). Its own folder selection (bars.sel / open). The
+     (those checked in 右の割合: ASSIST .. EXH / A .. MAX- by default, EASY・HARD / AA・AAA on a phone). Its own folder selection (bars.sel / open). The
      options and the columns' widths (dragged on the header; a double click fits again) are remembered by the viewer's browser */
   var BARS_KEY = 'rsm.statsBars';
   var bars = (function () {
@@ -186,7 +186,7 @@
   /* The shares shown, in the fixed order */
   function shares() {
     var picked = bars.dj ? bars.cols.dj : bars.cols.lamp;
-    if (!picked) { picked = phone.matches ? (bars.dj ? ['AA', 'AAA'] : ['EASY', 'HARD']) : allShares().map(function (x) { return x[0]; }); }
+    if (!picked) { picked = phone.matches ? (bars.dj ? ['AA', 'AAA'] : ['EASY', 'HARD']) : allShares().filter(function (x) { return !x[3]; }).map(function (x) { return x[0]; }); }
     return allShares().filter(function (x) { return picked.indexOf(x[0]) >= 0; });
   }
   /* The first folder selection: the level group */
@@ -253,7 +253,7 @@
     RSM.seg($('st-bcolor'), bars.dj ? 'dj' : 'lamp', function (v) { bars.dj = v === 'dj'; saveBars(); render(); });
     RSM.seg($('st-blen'), bars.count ? 'count' : 'rate', function (v) { bars.count = v === 'count'; saveBars(); render(); });
     $('st-bcols-list').innerHTML = allShares().map(function (x) {
-      return '<label><input type="checkbox" value="' + esc(x[0]) + '"' + (sh.indexOf(x) >= 0 ? ' checked' : '') + '> ' + esc(x[0]) + ' 以上</label>';
+      return '<label><input type="checkbox" value="' + esc(x[0]) + '"' + (sh.indexOf(x) >= 0 ? ' checked' : '') + '> ' + esc(RSM.shareText(x)) + '</label>';
     }).join('');
     $('st-breverse').checked = bars.reverse;
     var items = barItems();
@@ -270,7 +270,7 @@
     if (!items.length) { $('st-bars').innerHTML = '<div class="bd-empty">譜面がありません</div>'; return; }
     var grip = function (c) { return '<span class="sb-grip" data-c="' + c + '" title="ドラッグで列の幅を変えます（ダブルクリックで元の幅）"></span>'; };
     var h = '<div class="sb-row sb-head"><span class="sb-name">' + grip('name') + '</span><span class="sb-n">譜面数' + grip('n') + '</span><span class="sb-cell"></span>'
-      + sh.map(function (x, k) { return '<span class="sb-s">' + (k === 0 ? grip('s') : '') + RSM.wn(x[0] + '以上', x[0]) + '</span>'; }).join('') + '</div>';
+      + sh.map(function (x, k) { return '<span class="sb-s">' + (k === 0 ? grip('s') : '') + RSM.wn(RSM.shareHead(x), x[0]) + '</span>'; }).join('') + '</div>';
     items.forEach(function (it, i) {
       var c = counted[i];
       var name = it.key ? '<button type="button" class="sb-link" data-k="' + it.key + '" title="' + esc(it.label) + '（タップで譜面の種類ごとに表示）">'
@@ -282,9 +282,9 @@
           : '<span class="bd-empty">解禁済みの譜面がありません</span>') + '</span>'
         + sh.map(function (x) {
           if (!c.length) { return '<span class="sb-s">-</span>'; }
-          var rows = c.filter(x[1]), detail = RSM.bdDetail(rows, bar);
-          shareCells.push({ title: title + ' / ' + it.label + ' / ' + bar + ': ' + x[0] + ' 以上' + (detail ? '（' + detail + '）' : ''), rows: rows });
-          return '<span class="sb-s sb-sc" data-i="' + (shareCells.length - 1) + '" title="' + esc(it.label + '\n' + x[0] + ' 以上: ' + RSM.n0(rows.length) + ' / '
+          var rows = c.filter(x[1]), detail = x[0] === 'MAX' ? null : RSM.bdDetail(rows, bar);
+          shareCells.push({ title: title + ' / ' + it.label + ' / ' + bar + ': ' + RSM.shareText(x) + (detail ? '（' + detail + '）' : ''), rows: rows });
+          return '<span class="sb-s sb-sc" data-i="' + (shareCells.length - 1) + '" title="' + esc(it.label + '\n' + RSM.shareText(x) + ': ' + RSM.n0(rows.length) + ' / '
             + RSM.n0(c.length) + ' 譜面' + (detail ? '\nうち ' + detail : '') + '\nクリックで譜面の一覧') + '">' + RSM.bdPct(rows.length, c.length) + '</span>';
         }).join('')
         + '</div>';

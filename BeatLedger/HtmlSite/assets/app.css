@@ -132,7 +132,7 @@ body {
 .tree .pick.sel { background: var(--select); font-weight: 600; }
 
 /* Folder lamps (曲スコア一覧, like the client's FolderLamps): a bar for the clear lamp and the DJ LEVEL */
-.lampopts { white-space: nowrap; }
+.lampopts, .lockedopt { white-space: nowrap; }
 .fl { display: inline-flex; align-items: center; width: 40px; margin-right: 3px; vertical-align: middle; }
 .fl.nodj { width: 13px; }
 .fl .bar { flex: none; width: 7px; height: 15px; margin: 0 4px 0 1px; border-radius: 3px; box-sizing: border-box; }
@@ -399,8 +399,8 @@ tr.chosen .chk::before { content: '☑'; }
   #tab-scores.finding #sl-search { display: block; width: 100%; }
   #tab-scores .folderbtn { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tab-scores .folderbtn .tw { float: right; color: var(--muted); font-size: 11px; line-height: 20px; }
-  #tab-scores .lampopts { display: none; font-size: 13px; }
-  #tab-scores.folders-open .lampopts { display: inline; }
+  #tab-scores .lampopts, #tab-scores .lockedopt { display: none; font-size: 13px; }
+  #tab-scores.folders-open .lampopts, #tab-scores.folders-open .lockedopt { display: inline; }
   #tab-scores .tree { display: none; }
   #tab-scores.folders-open .tree { display: block; max-height: 50vh; }
   #sl-list { font-size: 13px; }

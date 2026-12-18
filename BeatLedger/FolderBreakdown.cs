@@ -5,12 +5,11 @@ namespace BeatLedger
     /// <summary>
     /// 曲スコア一覧: the shown charts (the folder and the chart scope) broken down by clear lamp and by DJ LEVEL, as two stacked
     /// bars above the list, the best on the left. The header opens and closes it. Hovering a segment tells its count and the
-    /// share of that lamp / level or better; a click lists its charts. LOCKED / NOT DISPLAYED are left out of the bars unless
-    /// 未解禁を含める is checked (the same denominators as the statistics tab). The kinds, colors and painting are LampBars'
+    /// share of that lamp / level or better; a click lists its charts. The bars count the listed charts (LOCKED / NOT DISPLAYED
+    /// only when 曲スコア一覧's 未解禁を含める lists them). The kinds, colors and painting are LampBars'
     /// </summary>
     sealed class FolderBreakdown : Control
     {
-        readonly CheckBox chkLocked = new() { Text = "未解禁を含める", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
         readonly CheckBox chkOneRow = new() { Text = "1段で表示", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
         /* The bar names and where they are drawn (one above the other, or side by side in one row) */
         readonly List<(string text, Rectangle rect)> labels = new();
@@ -24,8 +23,6 @@ namespace BeatLedger
 
         /// <summary>The panel was opened or closed by the user (saved to client.json)</summary>
         public event Action<bool> OpenChanged;
-        /// <summary>未解禁を含める was changed by the user (saved to client.json)</summary>
-        public event Action<bool> IncludeLockedChanged;
         /// <summary>1段で表示 was changed by the user (saved to client.json)</summary>
         public event Action<bool> OneRowChanged;
 
@@ -34,7 +31,6 @@ namespace BeatLedger
             Dock = DockStyle.Top;
             DoubleBuffered = true;
             SetStyle(ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            Controls.Add(chkLocked);
             Controls.Add(chkOneRow);
             tip.SetToolTip(chkOneRow, "クリアランプと DJ LEVEL を左右に半分ずつ並べて、1段の高さにします");
             chkOneRow.CheckedChanged += (_, _) =>
@@ -44,13 +40,6 @@ namespace BeatLedger
                 Invalidate();
                 if (!loading) { OneRowChanged?.Invoke(chkOneRow.Checked); }
             };
-            tip.SetToolTip(chkLocked, "未解禁（LOCKED・未購入）と選曲画面に出ない曲（NOT DISPLAYED）の譜面も、グラフと割合の分母に入れます（統計タブの同じ名前のチェックと同じ考え方）");
-            chkLocked.CheckedChanged += (_, _) =>
-            {
-                Layout2();
-                Invalidate();
-                if (!loading) { IncludeLockedChanged?.Invoke(chkLocked.Checked); }
-            };
             Disposed += (_, _) => tip.Dispose();
             FitHeight();
         }
@@ -58,10 +47,9 @@ namespace BeatLedger
         bool loading;
 
         /// <summary>The saved settings (no events)</summary>
-        public void Apply(bool isOpen, bool includeLocked, bool oneRow)
+        public void Apply(bool isOpen, bool oneRow)
         {
             loading = true;
-            chkLocked.Checked = includeLocked;
             chkOneRow.Checked = oneRow;
             loading = false;
             SetOpen(isOpen, false);
@@ -87,23 +75,18 @@ namespace BeatLedger
         {
             int bars = chkOneRow.Checked ? 1 : 2;
             Height = open ? HeaderHeight + (Gap + BarHeight) * bars + Px(8) : HeaderHeight;
-            chkLocked.Visible = open;
             chkOneRow.Visible = open;
             PlaceChecks();
         }
 
-        /// <summary>The checks at the right of the header: 1段で表示, 未解禁を含める</summary>
+        /// <summary>The check at the right of the header: 1段で表示</summary>
         void PlaceChecks()
         {
             /* Sized from the text (AutoSize cut the last letters on a high DPI monitor) */
-            foreach (var c in new[] { chkLocked, chkOneRow })
-            {
-                c.AutoSize = false;
-                c.Size = new Size(TextRenderer.MeasureText(c.Text, c.Font).Width + Px(24), Math.Max(c.Font.Height + Px(4), Px(18)));
-            }
-            int x = Width - chkLocked.Width - Px(8);
-            chkLocked.Location = new Point(x, (HeaderHeight - chkLocked.Height) / 2);
-            chkOneRow.Location = new Point(x - chkOneRow.Width - Px(12), (HeaderHeight - chkOneRow.Height) / 2);
+            var c = chkOneRow;
+            c.AutoSize = false;
+            c.Size = new Size(TextRenderer.MeasureText(c.Text, c.Font).Width + Px(24), Math.Max(c.Font.Height + Px(4), Px(18)));
+            c.Location = new Point(Width - c.Width - Px(8), (HeaderHeight - c.Height) / 2);
         }
 
         void SetOpen(bool value, bool user)
@@ -135,7 +118,7 @@ namespace BeatLedger
             segments.Clear();
             labels.Clear();
             if (!open) { return; }
-            var counted = Counted(rows, chkLocked.Checked);
+            var counted = rows;
             int y = HeaderHeight + Gap, left = Px(8), right = Width - Px(8);
             if (chkOneRow.Checked)
             {
@@ -184,21 +167,15 @@ namespace BeatLedger
             }
             if (segments.Count == 0)
             {
-                TextRenderer.DrawText(g, rows.Count == 0 ? "譜面がありません" : "解禁済みの譜面がありません", Font,
+                TextRenderer.DrawText(g, "譜面がありません", Font,
                     new Rectangle(Px(8) + LabelWidth, head + Gap, Width, BarHeight), SystemColors.GrayText, TextFormatFlags.VerticalCenter);
                 return;
             }
             PaintBars(g, segments, hover, Font, BackColor, Px(4));
         }
 
-        /// <summary>The count and what is left out, beside the header</summary>
-        string NoteText()
-        {
-            if (rows.Count == 0) { return null; }
-            int locked = rows.Count(IsLocked);
-            if (chkLocked.Checked || locked == 0) { return $"{rows.Count:N0} 譜面"; }
-            return $"{rows.Count - locked:N0} 譜面（未解禁 {locked:N0} 譜面を除く）";
-        }
+        /// <summary>The count beside the header</summary>
+        string NoteText() => rows.Count == 0 ? null : $"{rows.Count:N0} 譜面";
 
         Segment At(Point p) => segments.FirstOrDefault(s => s.Rect.Contains(p));
 

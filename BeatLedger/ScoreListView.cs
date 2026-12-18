@@ -34,6 +34,8 @@
         readonly FolderBreakdown breakdown;
         readonly CheckBox chkDjLevel = new() { Text = "DJ LEVEL", AutoSize = true, Checked = true, Padding = new Padding(8, 4, 0, 0) };
         readonly CheckBox chkAnimate = new() { Text = "光らせる", AutoSize = true, Checked = true, Padding = new Padding(0, 4, 0, 0) };
+        /* Normal mode: list (and count in the folders) LOCKED / NOT DISPLAYED charts too */
+        readonly CheckBox chkLocked = new() { Text = "未解禁を含める", AutoSize = true, Padding = new Padding(16, 4, 0, 0) };
         ClientSettings settings;
 
         /// <summary>Settings of the folder lamps (the checks are saved to client.json)</summary>
@@ -42,7 +44,8 @@
             settings = value;
             chkDjLevel.Checked = value.FolderDjLevelLamp;
             chkAnimate.Checked = value.FolderLampAnimation;
-            breakdown?.Apply(value.ScoreBreakdownOpen, value.ScoreBreakdownIncludeLocked, value.ScoreBreakdownOneRow);
+            chkLocked.Checked = value.ScoreBreakdownIncludeLocked;
+            breakdown?.Apply(value.ScoreBreakdownOpen, value.ScoreBreakdownOneRow);
         }
 
         /// <summary>Chart scopes of the buttons: key for ScoreDatabase.ChartScopeCondition, caption, tooltip</summary>
@@ -64,6 +67,9 @@
 
         /// <summary>Condition of the chart scope on the player's view (compare mode: on my v_chart), null for every chart</summary>
         string ScopeCondition => ScoreDatabase.ChartScopeCondition(scope, SelectedRival, playSide);
+
+        /// <summary>Normal mode without 未解禁を含める: leaves out LOCKED / NOT DISPLAYED charts (from the list and the folders' counts)</summary>
+        string LockedCondition => compare || chkLocked.Checked ? null : "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";
 
         /// <summary>Chart scope buttons in the same row as the other options (no third level of tabs)</summary>
         void AddScopeButtons(FlowLayoutPanel top, ToolTip tip, Padding labelPadding)
@@ -420,7 +426,6 @@
             {
                 breakdown = new FolderBreakdown();
                 breakdown.OpenChanged += v => SaveSettings(s => s.ScoreBreakdownOpen = v);
-                breakdown.IncludeLockedChanged += v => SaveSettings(s => s.ScoreBreakdownIncludeLocked = v);
                 breakdown.OneRowChanged += v => SaveSettings(s => s.ScoreBreakdownOneRow = v);
                 right.Controls.Add(breakdown);
             }
@@ -476,6 +481,14 @@
                 top.Controls.Add(chkDjLevel);
                 top.Controls.Add(chkAnimate);
                 tip.SetToolTip(chkDjLevel, "フォルダのクリアランプの横に、フォルダの DJ LEVEL（いちばん低い譜面のもの）を出します");
+                top.Controls.Add(chkLocked);
+                tip.SetToolTip(chkLocked, "未解禁（LOCKED・未購入）の譜面と、選曲画面に出ない曲（NOT DISPLAYED）の譜面も一覧に出し、フォルダの件数・内訳のグラフにも数えます");
+                chkLocked.CheckedChanged += (_, _) =>
+                {
+                    if (settings == null || settings.ScoreBreakdownIncludeLocked == chkLocked.Checked) { return; } /* loading the settings */
+                    SaveSettings(s => s.ScoreBreakdownIncludeLocked = chkLocked.Checked);
+                    if (db != null) { _ = RebuildTreeAsync(); }
+                };
                 tip.SetToolTip(chkAnimate, "FAILED・EXHARD・FULLCOMBO のランプを点滅・虹色に光らせます（フォルダと、一覧の曲名の左のマーク）");
                 chkDjLevel.CheckedChanged += (_, _) =>
                 {
@@ -566,7 +579,7 @@
         {
             int generation = ++treeGeneration;
             var rival = SelectedRival;
-            var condition = And(OutcomeFilter, ScopeCondition);
+            var condition = And(And(OutcomeFilter, ScopeCondition), LockedCondition);
             bool withLamps = lamps != null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             if (tree.Nodes.Count == 0)
@@ -698,7 +711,7 @@
             {
                 return;
             }
-            var scopeCondition = ScopeCondition;
+            var scopeCondition = And(ScopeCondition, LockedCondition);
             Dictionary<int, (Tally clear, Tally score)> folderTally = null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             try

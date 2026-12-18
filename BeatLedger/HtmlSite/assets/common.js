@@ -63,18 +63,25 @@
   /* A chart's key in a bar: the clear mark (PERFECT as FC) or the DJ LEVEL */
   RSM.bdLampKey = function (r) { return r.cm === 'PERFECT CLEAR' ? 'FULLCOMBO CLEAR' : r.cm; };
   RSM.bdDjKey = function (r) { return r.dl === 'MAX' || r.dl === 'AAA' ? 'AAA以上' : r.dl; };
-  /* The shares right of 統計's bars: [name, test] (ASSIST .. EXHARD or better, A .. MAX- or better), as LampBars.LampShares / DjShares */
+  /* The shares right of 統計's bars: [name, test, the name alone (PLAYED, MAX; else "EASY 以上"), not shown until 右の割合 is changed]
+     (PLAYED, ASSIST .. EXHARD, FC or better; PLAYED, A .. MAX- or better, MAX), as LampBars.LampShares / DjShares */
   function marksIn(list) { return function (r) { return list.indexOf(r.cm) >= 0; }; }
   function levelsIn(list) { return function (r) { return list.indexOf(r.dl) >= 0; }; }
   RSM.BD_LAMP_SHARES = [
+    ['PLAYED', marksIn(['FAILED', 'ASSIST CLEAR', 'EASY CLEAR', 'CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR']), true, true],
     ['ASSIST', marksIn(['ASSIST CLEAR', 'EASY CLEAR', 'CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
     ['EASY', marksIn(['EASY CLEAR', 'CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
     ['CLEAR', marksIn(['CLEAR', 'HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
     ['HARD', marksIn(['HARD CLEAR', 'EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
-    ['EXH', marksIn(['EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])]];
+    ['EXH', marksIn(['EXHARD CLEAR', 'FULLCOMBO CLEAR', 'PERFECT CLEAR'])],
+    ['FC', marksIn(['FULLCOMBO CLEAR', 'PERFECT CLEAR']), false, true]];
   RSM.BD_DJ_SHARES = [
+    ['PLAYED', function (r) { return r.ex > 0; }, true, true],
     ['A', levelsIn(['A', 'AA', 'AAA', 'MAX'])], ['AA', levelsIn(['AA', 'AAA', 'MAX'])], ['AAA', levelsIn(['AAA', 'MAX'])],
-    ['MAX-', function (r) { return r.dl === 'MAX' || RSM.maxMinus(r); }]];
+    ['MAX-', function (r) { return r.dl === 'MAX' || RSM.maxMinus(r); }], ['MAX', levelsIn(['MAX']), true, true]];
+  /* A share's column heading ("EASY以上", "PLAYED") and its text in a menu or tooltip ("EASY 以上") */
+  RSM.shareHead = function (x) { return x[2] ? x[0] : x[0] + '以上'; };
+  RSM.shareText = function (x) { return x[2] ? x[0] : x[0] + ' 以上'; };
   /* What some charts hold that their part's name doesn't tell: PERFECT 3 of FC charts, MAX 1・MAX- 12・AAA+ 40 of AAA charts (MAX- not
      MAX, AAA+ below MAX-); null when nothing (as LampBars.Detail) */
   RSM.bdDetail = function (rows, bar) {

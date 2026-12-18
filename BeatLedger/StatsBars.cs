@@ -61,7 +61,7 @@ namespace BeatLedger
             Disposed += (_, _) => columnsMenu.Dispose();
             var tip = new ToolTip();
             tip.SetToolTip(chkReverse, "行を下から並べます（難易度表の段を難しい順に、など。合計の行は最後のまま）");
-            tip.SetToolTip(btnColumns, "棒の右に出す「〜以上」の割合を選びます（幅が足りないときは減らす）");
+            tip.SetToolTip(btnColumns, "棒の右に出す割合（PLAYED・「〜以上」・MAX）を選びます（幅が足りないときは減らす）");
             tip.SetToolTip(rbCount, "棒の長さを譜面数に合わせます（合計の行は出しません）");
             Disposed += (_, _) => tip.Dispose();
 
@@ -107,12 +107,12 @@ namespace BeatLedger
             canvas.Refresh2();
         }
 
-        /// <summary>The shares shown right of the bars: those checked in 右の割合 (all by default), in the fixed order</summary>
+        /// <summary>The shares shown right of the bars: those checked in 右の割合 (ASSIST .. EXH / A .. MAX- by default), in the fixed order</summary>
         Share[] Columns()
         {
             var picked = rbDj.Checked ? settings?.StatsBarsDjColumns : settings?.StatsBarsLampColumns;
             var all = SharesOf(Bar);
-            return picked == null ? all : all.Where(x => picked.Contains(x.Name)).ToArray();
+            return picked == null ? all.Where(x => x.Default).ToArray() : all.Where(x => picked.Contains(x.Name)).ToArray();
         }
 
         void FillColumnsMenu()
@@ -121,7 +121,7 @@ namespace BeatLedger
             var shown = Columns();
             foreach (var share in SharesOf(Bar))
             {
-                var item = new ToolStripMenuItem($"{share.Short} 以上") { Checked = shown.Contains(share), CheckOnClick = true };
+                var item = new ToolStripMenuItem(share.Text) { Checked = shown.Contains(share), CheckOnClick = true };
                 item.CheckedChanged += (_, _) =>
                 {
                     var now = SharesOf(Bar).Where(x => x == share ? item.Checked : Columns().Contains(x)).Select(x => x.Name).ToArray();
@@ -151,7 +151,7 @@ namespace BeatLedger
         {
             var parts = PartsOf(Bar).Where(p => includeLocked || p.Name != LockedName).ToList();
             var shares = Columns();
-            var headers = new[] { "分類", "譜面数" }.Concat(parts.Select(p => p.Name)).Concat(shares.Select(p => $"{p.Short} 以上")).ToList();
+            var headers = new[] { "分類", "譜面数" }.Concat(parts.Select(p => p.Name)).Concat(shares.Select(p => p.Text)).ToList();
             var mark = MarkOf(Bar);
             var rows = Ordered().Select(i =>
             {
@@ -260,7 +260,7 @@ namespace BeatLedger
                 int nameW = Width(s?.StatsBarsNameWidth ?? 0, shown.Max(i => TextRenderer.MeasureText(g, i.Label, i.IsTotal ? bold : Font).Width) + Px(4), Px(30));
                 int countW = Width(s?.StatsBarsCountWidth ?? 0, Math.Max(TextRenderer.MeasureText(g, "譜面数", Font).Width,
                     shown.Max(i => TextRenderer.MeasureText(g, $"{counted[i].Count:N0}", Font).Width)) + Px(4), Px(20));
-                int shareW = Width(s?.StatsBarsShareWidth ?? 0, Math.Max(shares.Length == 0 ? 0 : shares.Max(x => TextRenderer.MeasureText(g, $"{x.Short}以上", Font).Width),
+                int shareW = Width(s?.StatsBarsShareWidth ?? 0, Math.Max(shares.Length == 0 ? 0 : shares.Max(x => TextRenderer.MeasureText(g, x.Head, Font).Width),
                     TextRenderer.MeasureText(g, "100%", bold).Width) + Px(10), Px(30));
                 nameRight = Pad + nameW;
                 countRight = nameRight + ColumnGap + countW;
@@ -276,7 +276,7 @@ namespace BeatLedger
                 TextRenderer.DrawText(g, "譜面数", Font, new Rectangle(nameRight + ColumnGap, 0, countW, HeadHeight), gray, flags | TextFormatFlags.Right);
                 for (int k = 0; k < shares.Length; k++)
                 {
-                    TextRenderer.DrawText(g, $"{shares[k].Short}以上", Font, new Rectangle(sharesLeft + shareW * k, 0, shareW, HeadHeight), gray,
+                    TextRenderer.DrawText(g, shares[k].Head, Font, new Rectangle(sharesLeft + shareW * k, 0, shareW, HeadHeight), gray,
                         flags | TextFormatFlags.Right);
                 }
                 using (var faint = new Pen(Color.FromArgb(215, 218, 224)))
@@ -436,8 +436,8 @@ namespace BeatLedger
             List<string> CellLines(ShareCell c)
             {
                 var rows = CellRows(c);
-                var lines = new List<string> { c.Item.Label, $"{c.Share.Short} 以上: {rows.Count:N0} / {c.Counted.Count:N0} 譜面（{Percent(rows.Count, c.Counted.Count)}）" };
-                if (Detail(rows, owner.Bar) is string d) { lines.Add($"うち {d}"); }
+                var lines = new List<string> { c.Item.Label, $"{c.Share.Text}: {rows.Count:N0} / {c.Counted.Count:N0} 譜面（{Percent(rows.Count, c.Counted.Count)}）" };
+                if (c.Share.Name != "MAX" && Detail(rows, owner.Bar) is string d) { lines.Add($"うち {d}"); }
                 return lines;
             }
 
@@ -468,8 +468,8 @@ namespace BeatLedger
                 else if (CellAt(e.Location) is ShareCell c)
                 {
                     var rows = CellRows(c);
-                    var detail = Detail(rows, owner.Bar) is string d ? $"（{d}）" : "";
-                    using var dialog = new ChartListDialog($"{owner.title} / {c.Item.Label} / {owner.Bar}: {c.Share.Short} 以上{detail}", rows, owner.rival);
+                    var detail = c.Share.Name != "MAX" && Detail(rows, owner.Bar) is string d ? $"（{d}）" : "";
+                    using var dialog = new ChartListDialog($"{owner.title} / {c.Item.Label} / {owner.Bar}: {c.Share.Text}{detail}", rows, owner.rival);
                     dialog.ShowDialog(FindForm());
                 }
             }
