@@ -14,6 +14,7 @@
   <div id="meta" class="meta"></div>
   <button type="button" id="tables-about" class="linkbtn" hidden title="外部難易度表の出典と謝辞">難易度表について</button>
   <label id="db-toggle" class="db-toggle" hidden title="DOUBLE BATTLE の部門ごとの曲スコア一覧・統計と、自己ベスト更新の DB のプレーを出します（この選択はブラウザに覚えます）"><input type="checkbox" id="db-show"> <span class="wide-only">DOUBLE BATTLE を表示</span><span class="narrow-only">DB表示</span></label>
+  <button type="button" id="about" class="infobtn" title="このページについて" aria-label="このページについて">i</button>
 </header>
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="scores">曲スコア一覧</button>
@@ -177,6 +178,12 @@
   <div class="dlg-box small">
     <div class="dlg-bar"><span>難易度表について</span><button id="tablesClose" type="button" title="閉じる（Esc）">✕</button></div>
     <div class="dlg-body text" id="tablesBody"></div>
+  </div>
+</div>
+<div id="aboutDialog" class="dialog" hidden>
+  <div class="dlg-box small">
+    <div class="dlg-bar"><span>このページについて</span><button id="aboutClose" type="button" title="閉じる（Esc）">✕</button></div>
+    <div class="dlg-body text" id="aboutBody"></div>
   </div>
 </div>
 <div id="toast" class="toast" role="status" hidden></div>

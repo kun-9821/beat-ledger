@@ -129,7 +129,7 @@ namespace BeatLedger
             var title = $"INFINITAS スコア {(djName != null ? "DJ " + djName + " " : "")}{Names.FormatInfinitasId(playerId)}";
             var meta = new
             {
-                title = "INFINITAS スコア", djName, player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd"),
+                title = "INFINITAS スコア", app = "Beat Ledger " + typeof(HtmlExport).Assembly.GetName().Version?.ToString(3), djName, player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd"),
             };
             files["data/meta.js"] = "window.RSM_META = " + JsonSerializer.Serialize(meta, Json) + ";\n";
             /* {{path}} → path?v=<hash of the content>, {{title}} → the title */

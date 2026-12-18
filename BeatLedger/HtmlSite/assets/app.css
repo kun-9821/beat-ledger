@@ -49,6 +49,14 @@ body {
 .dj:empty { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
 .db-toggle { margin-left: auto; font-size: 12px; white-space: nowrap; }
+/* The ⓘ at the right end of the header: about this page */
+.infobtn {
+  margin-left: auto; align-self: center; flex: none; width: 20px; height: 20px; padding: 0; border: 1.5px solid var(--muted); border-radius: 50%;
+  background: none; color: var(--muted); font: italic 700 13px/17px Georgia, "Times New Roman", serif; text-align: center; cursor: pointer;
+}
+.infobtn:hover { color: var(--link, #2a6fdb); border-color: var(--link, #2a6fdb); }
+.db-toggle:not([hidden]) ~ .infobtn { margin-left: 0; }
+.about-name { font-size: 16px; font-weight: 700; margin: 0 0 4px; }
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--link, #2a6fdb); text-decoration: underline; cursor: pointer; }
 .tree .sec { color: var(--muted); font-size: 12px; padding: 6px 0 2px 4px; white-space: nowrap; }
 .dlg-box.small { width: min(640px, 100% - 16px); height: auto; max-height: min(560px, 100% - 16px); }
@@ -334,7 +342,10 @@ tr.chosen .chk::before { content: '☑'; }
   .head { padding-top: 6px; }
   .head h1 { font-size: 17px; }
   .dj { font-size: 15px; }
-  .head { gap: 4px 10px; }
+  .head { gap: 4px 8px; padding-right: 10px; }
+  /* The header on one line: the ⓘ a little smaller, and 難易度表について inside its dialog */
+  .infobtn { width: 18px; height: 18px; font-size: 12px; line-height: 15px; }
+  #tables-about { display: none; }
   .dj.idcopy { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
   .narrow-only { display: inline-block; }
   .viewbar { padding: 6px 10px; gap: 6px 8px; }
