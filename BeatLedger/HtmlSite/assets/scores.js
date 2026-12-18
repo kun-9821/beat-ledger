@@ -125,7 +125,7 @@
     });
     seg('NO PLAY', 'NO PLAY', np, ' np light', null, false);
     seg('未解禁', '未解禁', lk, ' lk light', null, false);
-    return '<div class="bd-row"><span>' + bar + '</span><div class="bd-bar">' + html + '</div></div>';
+    return '<div class="bd-row"><span>' + RSM.wn(bar, bar === 'クリアランプ' ? 'クリア' : 'DJ LV') + '</span><div class="bd-bar">' + html + '</div></div>';
   }
   /* Hides a segment's name, then its percent, when they don't fit */
   function fitBreakdown() {
