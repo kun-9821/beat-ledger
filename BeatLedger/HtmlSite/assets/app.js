@@ -11,7 +11,7 @@
   $('title').innerHTML = RSM.esc(title).replace(/ スコア$/, '<span class="wide-only"> スコア</span>');
   $('dj').textContent = M.djName ? 'DJ ' + M.djName : '';
   var wideMeta = [M.player, M.lastPlay ? '最終プレー ' + M.lastPlay : ''].filter(Boolean).join('　/　');
-  var narrowMeta = [M.djName ? '' : M.player, M.lastPlay ? M.lastPlay + ' 時点' : ''].filter(Boolean).join('　');
+  var narrowMeta = [M.djName ? '' : M.player, M.lastPlay ? M.lastPlay + '時点' : ''].filter(Boolean).join('　');
   $('meta').innerHTML = '<span class="wide-only">' + RSM.esc(wideMeta) + '</span><span class="narrow-only">' + RSM.esc(narrowMeta) + '</span>';
   if (M.djName && M.player) {
     $('dj').classList.add('idcopy');

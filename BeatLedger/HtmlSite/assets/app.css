@@ -341,8 +341,9 @@ tr.chosen .chk::before { content: '☑'; }
   .filters input[type=search] { width: 100%; }
   .head { padding-top: 6px; }
   .head h1 { font-size: 17px; }
-  .dj { font-size: 15px; }
-  .head { gap: 4px 8px; padding-right: 10px; }
+  .dj { font-size: 14px; }
+  .head { gap: 4px 6px; padding-right: 10px; }
+  .meta { font-size: 11px; }
   /* The header on one line: the ⓘ a little smaller, and 難易度表について inside its dialog */
   .infobtn { width: 18px; height: 18px; font-size: 12px; line-height: 15px; }
   #tables-about { display: none; }
