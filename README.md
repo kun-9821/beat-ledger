@@ -51,6 +51,15 @@ beatmania IIDX は株式会社コナミデジタルエンタテインメント�
 
 ## 謝辞
 
+beatmania IIDX という、長く遊び続けられる素晴らしいゲームを開発・運営し続けてくださっている株式会社コナミデジタルエンタテインメント様に、
+心より感謝申し上げます（Beat Ledger は KONAMI とは関係のない非公式のツールです）。
+
+Beat Ledger がつなぐ Reflux API Server は、olji 氏の [Reflux](https://github.com/olji/Reflux) をもとにしています。
+INFINITAS の記録を読み取る Reflux を作成・公開してくださった olji 氏に、心より感謝申し上げます。
+
+Beat Ledger relies on Reflux API Server, which is based on [Reflux](https://github.com/olji/Reflux) by olji.
+Many thanks to olji for creating and publishing Reflux.
+
 SP☆12 の難易度表として、[☆12参考表](https://iidx-sp12.github.io/)（地力／個人差）と [CPI](https://cpi.makecir.com/)（適正CPI）の評価を、
 曲スコア一覧などのフォルダと列に利用させていただいています。難易度表を作成・公開し、評価を続けてくださっている各サイトの運営者の皆様と、
 評価にご協力いただいている皆様に、心より感謝申し上げます。
