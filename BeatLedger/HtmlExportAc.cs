@@ -68,7 +68,7 @@ namespace BeatLedger
                 versions.Add(new
                 {
                     no = v.Key, name = AcVersionName(v.Key), file = $"data/{name}?v={Hash(content)}",
-                    files = v.OrderByDescending(i => i.Side).ToDictionary(i => i.Side, i => new { songs = i.Songs, charts = i.Charts, newestPlay = i.NewestPlay }),
+                    files = v.OrderByDescending(i => i.Side).ToDictionary(i => i.Side, i => new { songs = i.Songs, charts = i.Charts, newestPlay = i.NewestPlay?.ToString("yyyy-MM-dd") }),
                 });
             }
             var index = new StringBuilder("window.RSM_AC = {\n");

@@ -120,23 +120,29 @@
 
 <section id="tab-ac" class="tab" hidden>
   <div class="filters">
-    <label>AC <select id="ac-ver"></select></label>
+    <label class="ac-verlabel"><span class="wide-only">AC </span><select id="ac-ver"></select></label>
     <span class="seg" id="ac-side"><button type="button" data-v="SP">SP</button><button type="button" data-v="DP">DP</button></span>
     <span class="seg" id="ac-scope" aria-label="譜面"></span>
-    <label>絞り込み <select id="ac-preset"></select></label>
+    <button type="button" id="ac-find" class="more narrow-only" title="曲名で絞り込み" aria-label="検索">🔍</button>
+    <span class="seg" id="ac-view"><button type="button" data-v="list"><span class="wide-only">譜面一覧（左 INF・右 AC）</span><span class="narrow-only">一覧</span></button><button type="button" data-v="cross"><span class="wide-only">ランプ対照表</span><span class="narrow-only">対照表</span></button></span>
+    <label class="ac-presetlabel"><span class="wide-only">絞り込み </span><select id="ac-preset"></select></label>
+    <button type="button" id="ac-more" class="more narrow-only" title="NO PLAY・未解禁の扱いと、曲数・勝敗の内訳">⚙ ▼</button>
+    <span class="extra">
     <label><input type="checkbox" id="ac-played" checked> 片方が NO PLAY の譜面を除く</label>
     <label><input type="checkbox" id="ac-hidden"> INF の未解禁・非表示（LOCKED・NOT DISPLAYED）の譜面も INF にあるものとして数える</label>
+    </span>
     <input id="ac-search" type="search" placeholder="曲名で絞り込み">
-    <span class="seg" id="ac-view"><button type="button" data-v="list">譜面一覧（左 INF・右 AC）</button><button type="button" data-v="cross">ランプ対照表</button></span>
     <span id="ac-info" class="note"></span>
+    <button type="button" id="ac-folders" class="more narrow-only folderbtn" aria-expanded="false"></button>
   </div>
   <div id="ac-side-summary" class="subsummary"></div>
   <div id="ac-record" class="subsummary"></div>
+  <div id="ac-record-short" class="subsummary narrow-only"></div>
   <div class="body">
     <nav id="ac-tree" class="tree" aria-label="フォルダ"></nav>
     <section class="listwrap">
       <table id="ac-list"><thead></thead><tbody></tbody></table>
-      <p id="ac-cross-note" class="caption" hidden>縦: INF のクリアマーク、横: AC のクリアマーク。緑 = INF の方が良い、赤 = AC の方が良い、灰色 = 同じ（PERFECT は FULLCOMBO と同じ扱い）。数値をクリックすると対象の譜面一覧</p>
+      <p id="ac-cross-note" class="caption" hidden><span class="wide-only">縦: INF のクリアマーク、横: AC のクリアマーク。緑 = INF の方が良い、赤 = AC の方が良い、灰色 = 同じ（PERFECT は FULLCOMBO と同じ扱い）。数値をクリックすると対象の譜面一覧</span><span class="narrow-only">縦 INF・横 AC。緑 = INF が上、赤 = AC が上（PFC は FC 扱い）。数値のタップで譜面一覧</span></p>
       <table id="ac-cross" class="stats" hidden></table>
       <p id="ac-empty" class="empty" hidden></p>
     </section>

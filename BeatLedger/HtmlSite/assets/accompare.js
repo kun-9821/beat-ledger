@@ -23,6 +23,7 @@
     { name: 'AC だけにある譜面', f: function (r, inf) { return r.inAc && !inf; } }
   ];
 
+  var phone = window.matchMedia('(max-width: 760px)');
   var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, played: true, scope: 'all', sel: '', open: {}, sort: -1, desc: false };
   var cache = {};
 
@@ -130,7 +131,7 @@
   function played(r) { return !state.played || ((!onInf(r) || r.infRank > 0) && (!r.inAc || r.acRank > 0)); }
 
   /* Wins / losses / draws of INF against AC over the charts on both sides (whatever the preset); EX only where both have a score */
-  function record(rows) {
+  function record(rows, short) {
     var l = [0, 0, 0], e = [0, 0, 0];
     rows.forEach(function (r) {
       if (!onInf(r) || !r.inAc) { return; }
@@ -138,8 +139,8 @@
       if (!state.played || (i > 0 && a > 0)) { l[i > a ? 0 : i < a ? 1 : 2]++; }
       if (r.ex > 0 && r.acEx > 0) { e[r.ex > r.acEx ? 0 : r.ex < r.acEx ? 1 : 2]++; }
     });
-    function t(x) { return RSM.n0(x[0]) + '勝 ' + RSM.n0(x[1]) + '敗 ' + RSM.n0(x[2]) + '分'; }
-    return 'クリアランプ ' + t(l) + '　EXスコア ' + t(e);
+    function t(x) { return RSM.n0(x[0]) + '勝' + (short ? '' : ' ') + RSM.n0(x[1]) + '敗' + (short ? '' : ' ') + RSM.n0(x[2]) + '分'; }
+    return short ? 'ランプ ' + t(l) + '　EX ' + t(e) : 'クリアランプ ' + t(l) + '　EXスコア ' + t(e);
   }
 
   function compare(r) {
@@ -181,6 +182,21 @@
     { h: '照合', key: function (r) { return r.match || ''; }, html: function (r) { return MATCH_JA[r.match] || ''; } }
   ];
   function rowClass(r) { return r.inInf && r.infHidden ? 'dim' : ''; }
+  /* A phone: shorter headings (two lines) and values; the song, the chart, both clear marks, the comparison and the EX scores on the left */
+  function narrowH(wide, narrow) { return '<span class="wide-only">' + esc(wide) + '</span><span class="narrow-only">' + narrow + '</span>'; }
+  [[2, '譜', function (r) { return RSM.wn(r.type, r.type.charAt(0)); }], [3, 'Lv'],
+    [4, 'INF<br>クリア', function (r) { return r.inInf ? RSM.wn(r.cm, RSM.shortMark(r.cm)) : ''; }],
+    [5, 'INF<br>DJ', function (r) { return r.inInf ? RSM.wn(r.dl, RSM.shortMark(r.dl)) : ''; }],
+    [6, 'INF<br>EX'], [7, 'INF<br>ミス'],
+    [9, 'AC<br>クリア', function (r) { return r.acCm ? RSM.wn(r.acCm, RSM.shortMark(r.acCm)) : ''; }],
+    [10, 'AC<br>DJ', function (r) { return r.acDl ? RSM.wn(r.acDl, RSM.shortMark(r.acDl)) : ''; }],
+    [11, 'AC<br>EX'], [12, 'AC<br>ミス'], [13, 'AC<br>Lv'], [14, 'EX差'], [15, 'Lv≠']
+  ].forEach(function (x) {
+    var c = COLS[x[0]];
+    c.h = narrowH(c.h, x[1]);
+    if (x[2]) { c.html = x[2]; }
+  });
+  var PHONE_COLS = [0, 2, 3, 4, 9, 8, 6, 11, 14, 5, 10, 7, 12, 13, 15, 1, 16, 17].map(function (i) { return COLS[i]; });
 
   /* Lamp table: INF clear mark (rows) × AC clear mark (columns) */
   var INF_MARKS = ['PERFECT CLEAR', 'FULLCOMBO CLEAR', 'EXHARD CLEAR', 'HARD CLEAR', 'CLEAR', 'EASY CLEAR', 'ASSIST CLEAR', 'FAILED', 'NO PLAY'];
@@ -190,6 +206,9 @@
   function infLabel(r) { return !r.inInf || (r.infHidden && !state.hidden) ? NOT_INF : r.infHidden ? HIDDEN : r.cm; }
   function acLabel(r) { return r.inAc ? r.acCm : NOT_AC; }
 
+  /* The lamp table's labels on a phone: FC, EXH ...; 未解禁等, INF無, AC無, 計 */
+  var CROSS_SHORT = {}; CROSS_SHORT[HIDDEN] = '未解禁等'; CROSS_SHORT[NOT_INF] = 'INF無'; CROSS_SHORT[NOT_AC] = 'AC無'; CROSS_SHORT[TOTAL] = '計';
+  function crossName(l) { return RSM.wn(l, CROSS_SHORT[l] || RSM.shortMark(l)); }
   var crossCells = null;
   function renderCross(rows) {
     var cells = {};
@@ -207,9 +226,9 @@
       return list;
     }
     crossCells = pick;
-    var h = '<thead><tr><th>INF ＼ AC</th>' + colLabels.concat([TOTAL]).map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    var h = '<thead><tr><th>' + RSM.wn('INF ＼ AC', 'INF＼AC') + '</th>' + colLabels.concat([TOTAL]).map(function (c) { return '<th>' + crossName(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
     rowLabels.concat([TOTAL]).forEach(function (rl) {
-      h += '<tr' + (rl === TOTAL ? ' class="total"' : '') + '><td>' + esc(rl) + '</td>';
+      h += '<tr' + (rl === TOTAL ? ' class="total"' : '') + '><td>' + crossName(rl) + '</td>';
       colLabels.concat([TOTAL]).forEach(function (cl) {
         var n = pick(rl, cl).length, cls = 'num';
         var ir = rank(rl), ar = rank(cl);
@@ -251,6 +270,7 @@
     $('ac-empty').textContent = text;
     $('ac-side-summary').textContent = '';
     $('ac-record').textContent = '';
+    $('ac-record-short').textContent = '';
     $('ac-summary').textContent = '';
   }
 
@@ -269,9 +289,12 @@
 
   function render() {
     RSM.seg($('ac-side'), state.side, function (v) { state.side = v; if (v === 'DP' && state.scope === '0') { state.scope = 'all'; } render(); });
+    var SHORT_SCOPES = { all: '全部', top: '最上位', djp: 'DJP' };
     $('ac-scope').innerHTML = scopes(state.side).map(function (s) {
-      return '<button type="button" data-v="' + s[0] + '" title="' + s[2] + '">' + s[1] + '</button>';
+      return '<button type="button" data-v="' + s[0] + '" title="' + s[2] + '">' + RSM.wn(s[1], SHORT_SCOPES[s[0]] || s[1].charAt(2)) + '</button>';
     }).join('');
+    $('ac-more').classList.toggle('changed', !state.played || state.hidden);
+    $('ac-find').classList.toggle('changed', !!$('ac-search').value.trim());
     RSM.seg($('ac-scope'), state.scope, function (v) { state.scope = v; render(); });
     RSM.seg($('ac-view'), state.view, function (v) { state.view = v; render(); });
     var v = version(state.ver);
@@ -290,7 +313,7 @@
     var pass = function (r) { return scoped(r) && preset.f(r, onInf(r)) && played(r); };
     var sideRows = data.rows.filter(scoped), sl = scopeLabel();
     $('ac-side-summary').textContent = state.side + ' 全体' + sl + '（INF と AC ' + v.name + '）　' + counts(sideRows);
-    RSM.folderTree($('ac-tree'), state.side, state, function (k) { state.sel = k; render(); }, function (f) {
+    RSM.folderTree($('ac-tree'), state.side, state, function (k) { state.sel = k; if (phone.matches) { setFolders(false); } render(); }, function (f) {
       return folderRows(data, 'f' + f.id).filter(pass).length;
     });
     var all = state.sel ? folderRows(data, state.sel).filter(scoped) : [];
@@ -303,7 +326,10 @@
     $('ac-cross').hidden = list;
     $('ac-cross-note').hidden = list;
     if (list) {
-      RSM.table($('ac-list'), COLS, state.sort < 0 ? rows.slice().sort(RSM.byTitle) : rows, state, render, rowClass);
+      /* The sort stays on its column when the columns are reordered (a phone) */
+      var cols = phone.matches ? PHONE_COLS : COLS;
+      if (state.sortCol) { state.sort = cols.indexOf(state.sortCol); }
+      RSM.table($('ac-list'), cols, state.sort < 0 ? rows.slice().sort(RSM.byTitle) : rows, state, function () { state.sortCol = cols[state.sort]; render(); }, rowClass);
     } else {
       renderCross(rows);
     }
@@ -311,6 +337,11 @@
     $('ac-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
     $('ac-record').textContent = 'INF の AC に対する勝敗　' + state.side + ' 全体' + sl + '　' + record(sideRows)
       + (state.sel ? '　｜　' + RSM.folderLabel(state.sel) + sl + '　' + record(all) : '');
+    /* A phone: the chosen folder's only (the side's whole under ⚙) */
+    $('ac-record-short').textContent = 'INF 対 AC' + (state.sel ? '（' + folderShort(state.sel) + '）' : '（' + state.side + ' 全体）') + '　' + record(state.sel ? all : sideRows, true);
+    var f = state.sel && RSM.findFolder(state.sel);
+    $('ac-folders').innerHTML = '📁 ' + (!state.sel ? 'フォルダを選ぶ' : f && f.folder ? esc(f.group.name) + ' / ' + RSM.wn(f.folder.name, RSM.shortMark(f.folder.name))
+      : esc(RSM.folderLabel(state.sel))) + (state.sel ? '（' + RSM.n0(rows.length) + '）' : '') + ' <span class="tw">' + (foldersOpen ? '▲' : '▼') + '</span>';
     $('ac-summary').textContent = state.sel
       ? RSM.folderLabel(state.sel) + sl + '　' + counts(all) + '　｜　表示（' + preset.name + (text ? '・「' + text + '」' : '') + '）: ' + RSM.n0(rows.length) + ' 譜面'
       : '';
@@ -322,6 +353,27 @@
   $('ac-played').addEventListener('change', function () { state.played = this.checked; render(); });
   $('ac-hidden').addEventListener('change', function () { state.hidden = this.checked; render(); });
   $('ac-search').addEventListener('input', render);
+  function folderShort(key) { var f = RSM.findFolder(key); return !f ? '' : f.folder ? RSM.shortMark(f.folder.name) : f.group.name; }
+
+  /* A phone: the checks and the counts under ⚙, the search box under 🔍, the folder tree under the folder's button */
+  $('ac-more').addEventListener('click', function () { $('tab-ac').classList.toggle('more-open'); });
+  $('ac-find').addEventListener('click', function () {
+    var on = !$('tab-ac').classList.contains('finding');
+    $('tab-ac').classList.toggle('finding', on);
+    if (on) { $('ac-search').focus(); }
+  });
+  var FOLDERS_KEY = 'rsm.acFolders';
+  var foldersOpen = (function () { try { return localStorage.getItem(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
+  function setFolders(open) {
+    foldersOpen = open;
+    $('tab-ac').classList.toggle('folders-open', open);
+    $('ac-folders').setAttribute('aria-expanded', open ? 'true' : 'false');
+    try { localStorage.setItem(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
+  }
+  setFolders(foldersOpen);
+  $('ac-folders').addEventListener('click', function () { setFolders(!foldersOpen); render(); });
+  function onPhoneChange() { if (!$('tab-ac').hidden) { render(); } }
+  if (phone.addEventListener) { phone.addEventListener('change', onPhoneChange); } else if (phone.addListener) { phone.addListener(onPhoneChange); }
 
   /* #ac/33/SP/list/f12 */
   RSM.tabs.ac = {
