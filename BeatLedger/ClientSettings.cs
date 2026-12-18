@@ -45,6 +45,8 @@ namespace BeatLedger
         public bool StatsBarsDjLevel { get; set; }
         /// <summary>統計's bars: the bars' lengths by the number of charts (false: every bar as long, by the shares)</summary>
         public bool StatsBarsByCount { get; set; }
+        /// <summary>統計's bars: the rows from the last to the first (the total stays last)</summary>
+        public bool StatsBarsReverse { get; set; }
         /// <summary>統計's bars: the two clear lamps whose "or better" shares are shown right of the bars</summary>
         public string[] StatsBarsLampShares { get; set; } = { "EASY CLEAR", "HARD CLEAR" };
         /// <summary>統計's bars: the two DJ LEVELs whose "or better" shares are shown right of the bars</summary>

@@ -167,17 +167,17 @@
      the options are remembered by the viewer's browser */
   var BARS_KEY = 'rsm.statsBars';
   var bars = (function () {
-    var b = { sel: '', open: {}, dj: false, count: false, share: { lamp: ['EASY CLEAR', 'HARD CLEAR'], dj: ['AA', 'AAA'] } };
+    var b = { sel: '', open: {}, dj: false, count: false, reverse: false, share: { lamp: ['EASY CLEAR', 'HARD CLEAR'], dj: ['AA', 'AAA'] } };
     try {
       var saved = JSON.parse(localStorage.getItem(BARS_KEY) || '{}') || {};
-      b.dj = !!saved.dj; b.count = !!saved.count;
+      b.dj = !!saved.dj; b.count = !!saved.count; b.reverse = !!saved.reverse;
       if (saved.share && saved.share.lamp) { b.share.lamp = saved.share.lamp; }
       if (saved.share && saved.share.dj) { b.share.dj = saved.share.dj; }
     } catch (e) { /* the defaults */ }
     return b;
   })();
   function saveBars() {
-    try { localStorage.setItem(BARS_KEY, JSON.stringify({ dj: bars.dj, count: bars.count, share: bars.share })); } catch (e) { /* only for this visit */ }
+    try { localStorage.setItem(BARS_KEY, JSON.stringify({ dj: bars.dj, count: bars.count, reverse: bars.reverse, share: bars.share })); } catch (e) { /* only for this visit */ }
   }
   var barSegs = [];
   function barName() { return bars.dj ? 'DJ LEVEL' : 'クリアランプ'; }
@@ -225,7 +225,11 @@
     ['st-bshare1', 'st-bshare2'].forEach(function (id, i) {
       $(id).innerHTML = shareParts().map(function (p) { return '<option value="' + esc(p[0]) + '"' + (p === sh[i] ? ' selected' : '') + '>' + esc(p[1]) + '</option>'; }).join('');
     });
-    var items = barItems().filter(function (it) { return !(bars.count && it.total); });
+    $('st-breverse').checked = bars.reverse;
+    var items = barItems();
+    /* 逆順: the folders from the last (the total stays last) */
+    if (bars.reverse) { items = items.filter(function (it) { return !it.total; }).reverse().concat(items.filter(function (it) { return it.total; })); }
+    items = items.filter(function (it) { return !(bars.count && it.total); });
     var counted = items.map(function (it) { return state.locked ? it.rows : it.rows.filter(RSM.unlocked); });
     var max = 1;
     items.forEach(function (it, i) { if (!it.total && counted[i].length > max) { max = counted[i].length; } });
@@ -261,6 +265,7 @@
       render();
     }
   });
+  $('st-breverse').addEventListener('change', function () { bars.reverse = this.checked; saveBars(); render(); });
   ['st-bshare1', 'st-bshare2'].forEach(function (id, i) {
     $(id).addEventListener('change', function () {
       var picked = shares().map(function (p) { return p[0]; });

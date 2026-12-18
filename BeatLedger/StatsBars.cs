@@ -17,6 +17,7 @@ namespace BeatLedger
         readonly RadioButton rbDj = new() { Text = "DJ LEVEL", AutoSize = true };
         readonly RadioButton rbRate = new() { Text = "割合（同じ長さ）", AutoSize = true, Checked = true };
         readonly RadioButton rbCount = new() { Text = "譜面数", AutoSize = true };
+        readonly CheckBox chkReverse = new() { Text = "逆順", AutoSize = true, Margin = new Padding(0, 3, 14, 0) };
         readonly ComboBox share1 = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
         readonly ComboBox share2 = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
         readonly Label caption = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
@@ -51,8 +52,10 @@ namespace BeatLedger
             var options = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
             options.Controls.Add(Group(Text("色:"), rbLamp, rbDj));
             options.Controls.Add(Group(Text("長さ:"), rbRate, rbCount));
+            options.Controls.Add(chkReverse);
             options.Controls.Add(Group(Text("右の割合:"), share1, share2, Text("以上")));
             var tip = new ToolTip();
+            tip.SetToolTip(chkReverse, "行を下から並べます（難易度表の段を難しい順に、など。合計の行は最後のまま）");
             tip.SetToolTip(rbCount, "棒の長さを譜面数に合わせます（合計の行は出しません）");
             tip.SetToolTip(share1, "棒の右に「この区分以上」の割合を出す区分");
             tip.SetToolTip(share2, "棒の右に「この区分以上」の割合を出す区分");
@@ -62,6 +65,7 @@ namespace BeatLedger
             rbDj.CheckedChanged += (_, _) => { if (rbDj.Checked) { OnColorChanged(); } };
             rbRate.CheckedChanged += (_, _) => { if (rbRate.Checked) { OnWidthChanged(); } };
             rbCount.CheckedChanged += (_, _) => { if (rbCount.Checked) { OnWidthChanged(); } };
+            chkReverse.CheckedChanged += (_, _) => { Save(s => s.StatsBarsReverse = chkReverse.Checked); canvas.Refresh2(); };
             share1.SelectedIndexChanged += (_, _) => OnSharesChanged();
             share2.SelectedIndexChanged += (_, _) => OnSharesChanged();
             FillShares();
@@ -78,6 +82,7 @@ namespace BeatLedger
             loading = true;
             (value.StatsBarsDjLevel ? rbDj : rbLamp).Checked = true;
             (value.StatsBarsByCount ? rbCount : rbRate).Checked = true;
+            chkReverse.Checked = value.StatsBarsReverse;
             FillShares();
             loading = false;
             canvas.Refresh2();
@@ -151,7 +156,7 @@ namespace BeatLedger
             var shares = Shares();
             var headers = new[] { "分類", "譜面数" }.Concat(parts.Select(p => p.Name)).Concat(shares.Select(p => $"{p.Name} 以上")).ToList();
             var mark = MarkOf(Bar);
-            var rows = items.Select(i =>
+            var rows = Ordered().Select(i =>
             {
                 var counted = Counted(i.Rows, includeLocked);
                 var noPlay = parts.First(p => p.Name == "NO PLAY");
@@ -162,6 +167,14 @@ namespace BeatLedger
             });
             var cap = $"{title}（色: {Bar}、{(includeLocked ? "分母に未解禁を含む" : "解禁済みの譜面のみ")}）";
             return new ExcelSheet(name, headers, headers.Select((_, k) => k > 0), rows) { Caption = at == null ? cap : $"{cap}（{at}）" };
+        }
+
+        /// <summary>The rows in the order shown: the folders (reversed by 逆順), then the total</summary>
+        List<Item> Ordered()
+        {
+            var rows = items.Where(i => !i.IsTotal).ToList();
+            if (chkReverse.Checked) { rows.Reverse(); }
+            return rows.Concat(items.Where(i => i.IsTotal)).ToList();
         }
 
         List<Part> Shares() => new[] { share1.SelectedItem as Part, share2.SelectedItem as Part }.Where(p => p != null).ToList();
@@ -194,7 +207,7 @@ namespace BeatLedger
             int HeadHeight => Font.Height + Px(10);
 
             /// <summary>The rows shown: no total when the bars are by count (it would dwarf the others)</summary>
-            List<Item> Shown => owner.rbCount.Checked ? owner.items.Where(i => !i.IsTotal).ToList() : owner.items;
+            List<Item> Shown => owner.Ordered().Where(i => !(owner.rbCount.Checked && i.IsTotal)).ToList();
 
             public void Refresh2()
             {
