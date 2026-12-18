@@ -202,6 +202,9 @@ namespace BeatLedger
             spView.UseSettings(settings);
             dpView.UseSettings(settings);
             foreach (var v in dbViews) { v.UseSettings(settings); }
+            spStats.UseSettings(settings);
+            dpStats.UseSettings(settings);
+            foreach (var v in dbStats) { v.UseSettings(settings); }
             pbHistory = new PbHistoryView(settings);
             ScreenshotStore.Settings = settings;
             var pbPage = new TabPage("自己ベスト更新");

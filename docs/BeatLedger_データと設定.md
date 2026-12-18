@@ -46,6 +46,10 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `ScoreBreakdownOpen` | true | 曲スコア一覧の「クリアランプ・DJ LEVEL の内訳」を開いておく |
 | `ScoreBreakdownIncludeLocked` | false | 曲スコア一覧の内訳に未解禁（LOCKED・NOT DISPLAYED）の譜面も数える |
 | `ScoreBreakdownOneRow` | false | 曲スコア一覧の内訳のクリアランプと DJ LEVEL を左右に並べて1段で出す |
+| `StatsBarsDjLevel` | false | 統計の帯グラフを DJ LEVEL で塗る（false はクリアランプ） |
+| `StatsBarsByCount` | false | 統計の帯グラフの棒の長さを譜面数に合わせる（false はどの行も同じ長さ） |
+| `StatsBarsLampShares` | ["EASY CLEAR", "HARD CLEAR"] | 統計の帯グラフ（クリアランプ）の右に「以上」の割合を出す2つの区分 |
+| `StatsBarsDjShares` | ["AA", "AAA"] | 統計の帯グラフ（DJ LEVEL）の右に「以上」の割合を出す2つの区分 |
 | `PbShowBest` | true | 自己ベスト更新で、更新しなかった欄に自己ベストを併記（HTML の初期状態も） |
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |

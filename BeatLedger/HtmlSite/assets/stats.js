@@ -5,11 +5,11 @@
   var CLEAR_ORDER = ['PERFECT CLEAR', 'FULLCOMBO CLEAR', 'EXHARD CLEAR', 'HARD CLEAR', 'CLEAR', 'EASY CLEAR', 'ASSIST CLEAR', 'FAILED', 'NO PLAY', 'LOCKED', 'NOT DISPLAYED'];
   var DJ_LEVEL_ORDER = ['MAX', 'AAA', 'AA', 'A', 'B', 'C', 'D', 'E', 'F', 'NO PLAY', 'LOCKED', 'NOT DISPLAYED'];
   var CLEAR_RATE_ROWS = 7, DJ_LEVEL_RATE_ROWS = 9;
-  var state = { side: 'SP', view: 'overall', locked: false, transpose: { overall: false, level: false, series: true, folder: false }, sel: '', open: {} };
+  var state = { side: 'SP', view: 'bars', locked: false, transpose: { overall: false, level: false, series: true, folder: false }, sel: '', open: {} };
   var table = null;
   var phone = window.matchMedia('(max-width: 760px)');
   /* The views' names, and shorter ones on a phone */
-  var VIEWS = { overall: ['全体（譜面種別）', '全体'], level: ['Lv別', 'Lv'], series: ['シリーズ別', 'シリーズ'], folder: ['フォルダ×譜面種別', 'フォルダ'] };
+  var VIEWS = { bars: ['帯グラフ', '帯'], overall: ['全体（譜面種別）', '全体'], level: ['Lv別', 'Lv'], series: ['シリーズ別', 'シリーズ'], folder: ['フォルダ×譜面種別', 'フォルダ'] };
   /* Sections folded by a tap on their heading (remembered by the viewer's browser) */
   var CLOSED_KEY = 'rsm.statsClosed';
   var closed = (function () { try { return JSON.parse(localStorage.getItem(CLOSED_KEY) || '{}') || {}; } catch (e) { return {}; } })();
@@ -162,6 +162,116 @@
     el.innerHTML = h + '</tbody>';
   }
 
+  /* 帯グラフ (as the client's StatsBars): a group's folders as rows, or a folder's chart types, each a stacked bar by clear lamp or
+     DJ LEVEL (the breakdown's colors), the shares of two parts "or better" at the right. Its own folder selection (bars.sel / open);
+     the options are remembered by the viewer's browser */
+  var BARS_KEY = 'rsm.statsBars';
+  var bars = (function () {
+    var b = { sel: '', open: {}, dj: false, count: false, share: { lamp: ['EASY CLEAR', 'HARD CLEAR'], dj: ['AA', 'AAA'] } };
+    try {
+      var saved = JSON.parse(localStorage.getItem(BARS_KEY) || '{}') || {};
+      b.dj = !!saved.dj; b.count = !!saved.count;
+      if (saved.share && saved.share.lamp) { b.share.lamp = saved.share.lamp; }
+      if (saved.share && saved.share.dj) { b.share.dj = saved.share.dj; }
+    } catch (e) { /* the defaults */ }
+    return b;
+  })();
+  function saveBars() {
+    try { localStorage.setItem(BARS_KEY, JSON.stringify({ dj: bars.dj, count: bars.count, share: bars.share })); } catch (e) { /* only for this visit */ }
+  }
+  var barSegs = [];
+  function barName() { return bars.dj ? 'DJ LEVEL' : 'クリアランプ'; }
+  /* The share choices: the parts but the first (its share is just its own) */
+  function shareParts() { return (bars.dj ? RSM.BD_DJ : RSM.BD_LAMPS).slice(1); }
+  function shares() {
+    var parts = shareParts(), picked = bars.dj ? bars.share.dj : bars.share.lamp;
+    return [0, 1].map(function (i) {
+      return parts.filter(function (p) { return p[0] === picked[i]; })[0] || parts[i === 0 ? Math.min(3, parts.length - 1) : 1];
+    });
+  }
+  /* The first folder selection: the level group */
+  function defaultBarSel() {
+    var g = RSM.groups.filter(function (x) { return x.name === 'Lv別'; })[0] || RSM.groups[0];
+    return g ? 'g' + g.id : '';
+  }
+  /* The rows: [{ label, rows, total, key }]. A group: its folders with charts of the side and their total; a folder: its chart types */
+  function barItems() {
+    var f = RSM.findFolder(bars.sel), items = [];
+    if (!f || (f.group.side && f.group.side !== state.side)) { return items; }
+    if (f.folder) {
+      var rows = RSM.folderCharts(f.folder, state.side);
+      typesOf(rows).forEach(function (t) { items.push({ label: t, rows: rows.filter(function (r) { return r.type === t; }) }); });
+      items.push({ label: '合計', rows: rows, total: true });
+      return items;
+    }
+    var all = [], seen = new Set();
+    f.group.folders.forEach(function (x) {
+      var rs = RSM.folderCharts(x, state.side);
+      if (!rs.length) { return; }
+      items.push({ label: x.name, rows: rs, key: 'f' + x.id });
+      rs.forEach(function (r) { if (!seen.has(r)) { seen.add(r); all.push(r); } });
+    });
+    if (items.length) { items.push({ label: '合計', rows: all, total: true }); }
+    return items;
+  }
+  function barsTitle() {
+    var f = RSM.findFolder(bars.sel);
+    return !f ? '' : f.folder ? f.group.name + ' / ' + f.folder.name : f.group.name;
+  }
+  function renderBars() {
+    var bar = barName(), sh = shares(), title = RSM.sideName(state.side) + ' ' + barsTitle();
+    RSM.seg($('st-bcolor'), bars.dj ? 'dj' : 'lamp', function (v) { bars.dj = v === 'dj'; saveBars(); render(); });
+    RSM.seg($('st-blen'), bars.count ? 'count' : 'rate', function (v) { bars.count = v === 'count'; saveBars(); render(); });
+    ['st-bshare1', 'st-bshare2'].forEach(function (id, i) {
+      $(id).innerHTML = shareParts().map(function (p) { return '<option value="' + esc(p[0]) + '"' + (p === sh[i] ? ' selected' : '') + '>' + esc(p[1]) + '</option>'; }).join('');
+    });
+    var items = barItems().filter(function (it) { return !(bars.count && it.total); });
+    var counted = items.map(function (it) { return state.locked ? it.rows : it.rows.filter(RSM.unlocked); });
+    var max = 1;
+    items.forEach(function (it, i) { if (!it.total && counted[i].length > max) { max = counted[i].length; } });
+    barSegs = [];
+    var total = items.filter(function (it) { return it.total; })[0];
+    $('st-caption').textContent = !bars.sel ? 'フォルダを選択してください' : title + (total ? ': ' + RSM.n0(total.rows.length) + ' 譜面' : '');
+    if (!items.length) { $('st-bars').innerHTML = '<div class="bd-empty">譜面がありません</div>'; return; }
+    var h = '<div class="sb-row sb-head"><span class="sb-name"></span><span class="sb-n">譜面数</span><span class="sb-cell"></span>'
+      + sh.map(function (p) { return '<span class="sb-s">' + RSM.wn(p[1] + ' 以上', p[1]) + '</span>'; }).join('') + '</div>';
+    items.forEach(function (it, i) {
+      var c = counted[i];
+      var name = it.key ? '<button type="button" class="sb-link" data-k="' + it.key + '" title="' + esc(it.label) + '（タップで譜面の種類ごとに表示）">'
+        + RSM.wn(it.label, RSM.shortMark(it.label)) + '</button>' : RSM.wn(it.label, RSM.shortMark(it.label));
+      h += '<div class="sb-row' + (it.total ? ' total' : '') + '"><span class="sb-name">' + name + '</span><span class="sb-n">' + RSM.n0(c.length) + '</span>'
+        + '<span class="sb-cell">' + (c.length
+          ? '<span class="bd-bar" style="width:' + (bars.count ? (c.length / max * 100).toFixed(2) : 100) + '%">'
+            + RSM.bdSegments(bar, c, title + ' / ' + it.label, barSegs) + '</span>'
+          : '<span class="bd-empty">解禁済みの譜面がありません</span>') + '</span>'
+        + sh.map(function (p) { return '<span class="sb-s">' + (c.length ? RSM.bdPct(RSM.bdAtLeast(bar, c, p[0]), c.length) : '-') + '</span>'; }).join('')
+        + '</div>';
+    });
+    $('st-bars').innerHTML = h;
+    RSM.bdFit($('st-bars').querySelectorAll('.bd-seg'));
+  }
+  $('st-bars').addEventListener('click', function (e) {
+    var s = e.target.closest('.bd-seg');
+    if (s && barSegs[+s.dataset.i]) { RSM.showCharts(barSegs[+s.dataset.i].title, barSegs[+s.dataset.i].rows); return; }
+    var link = e.target.closest('.sb-link');
+    if (link) {
+      var f = RSM.findFolder(link.dataset.k);
+      bars.sel = link.dataset.k;
+      if (f) { bars.open[f.group.id] = true; }
+      render();
+    }
+  });
+  ['st-bshare1', 'st-bshare2'].forEach(function (id, i) {
+    $(id).addEventListener('change', function () {
+      var picked = shares().map(function (p) { return p[0]; });
+      picked[i] = this.value;
+      if (bars.dj) { bars.share.dj = picked; } else { bars.share.lamp = picked; }
+      saveBars();
+      render();
+    });
+  });
+  window.addEventListener('resize', function () { if (state.view === 'bars' && !$('tab-stats').hidden) { RSM.bdFit($('st-bars').querySelectorAll('.bd-seg')); } });
+
   function render() {
     if (RSM.sides().indexOf(state.side) < 0) { state.side = 'SP'; }
     RSM.sideButtons($('st-side'));
@@ -169,8 +279,20 @@
     RSM.seg($('st-view'), state.view, function (v) { state.view = v; render(); });
     $('st-locked').checked = state.locked;
     $('st-transpose').checked = state.transpose[state.view];
-    var folder = state.view === 'folder';
-    $('st-tree').hidden = !folder;
+    var folder = state.view === 'folder', isBars = state.view === 'bars';
+    /* The tree of the folder view, or the bars' own selection */
+    var tree = isBars ? bars : state;
+    $('st-tree').hidden = !folder && !isBars;
+    $('st-transpose-label').hidden = isBars;
+    $('st-bopts').hidden = !isBars;
+    $('st-bars').hidden = !isBars;
+    $('st-table').hidden = isBars;
+    if (isBars) {
+      var bf = bars.sel && RSM.findFolder(bars.sel);
+      if (!bf || (bf.group.side && bf.group.side !== state.side)) { bars.sel = defaultBarSel(); bf = RSM.findFolder(bars.sel); }
+      if (bf && !bars.opened) { bars.open[bf.group.id] = true; bars.opened = true; }
+      RSM.folderTree($('st-tree'), state.side, bars, function (k) { bars.sel = k; if (phone.matches) { setFolders(false); } render(); });
+    }
     if (folder) {
       if (!state.sel) {
         /* First view: the first series folder */
@@ -179,11 +301,18 @@
       }
       RSM.folderTree($('st-tree'), state.side, state, function (k) { state.sel = k; if (phone.matches) { setFolders(false); } render(); });
     }
-    $('tab-stats').classList.toggle('folder-view', folder);
-    var f = folder && state.sel && RSM.findFolder(state.sel);
-    $('st-folders').innerHTML = '📁 ' + (!state.sel ? 'フォルダを選ぶ' : f && f.folder ? esc(f.group.name) + ' / ' + RSM.wn(f.folder.name, RSM.shortMark(f.folder.name))
-      : esc(RSM.folderLabel(state.sel))) + (state.sel ? '（' + RSM.chartsOf(state.sel, state.side).length + '）' : '') + ' <span class="tw">' + (foldersOpen ? '▲' : '▼') + '</span>';
+    $('tab-stats').classList.toggle('folder-view', folder || isBars);
+    var f = (folder || isBars) && tree.sel && RSM.findFolder(tree.sel);
+    $('st-folders').innerHTML = '📁 ' + (!tree.sel ? 'フォルダを選ぶ' : f && f.folder ? esc(f.group.name) + ' / ' + RSM.wn(f.folder.name, RSM.shortMark(f.folder.name))
+      : isBars && f ? esc(f.group.name) : esc(RSM.folderLabel(tree.sel))) + (tree.sel && !(isBars && f && !f.folder) ? '（' + RSM.chartsOf(tree.sel, state.side).length + '）' : '')
+      + ' <span class="tw">' + (foldersOpen ? '▲' : '▼') + '</span>';
     $('st-more').classList.toggle('changed', state.locked || state.transpose[state.view] !== DEFAULT_TRANSPOSE[state.view]);
+    if (isBars) {
+      table = null;
+      renderBars();
+      RSM.setHash(['stats', state.side, 'bars', bars.sel]);
+      return;
+    }
     table = tableFor();
     $('st-caption').textContent = RSM.sideName(state.side) + ' ' + (folder
       ? (state.sel ? RSM.folderLabel(state.sel) + ': ' + RSM.chartsOf(state.sel, state.side).length + ' 譜面' : 'フォルダを選択してください')
@@ -234,9 +363,9 @@
   RSM.tabs.stats = {
     show: function (args) {
       if (RSM.sides().indexOf(args[0]) >= 0) { state.side = args[0]; }
-      state.view = ['overall', 'level', 'series', 'folder'].indexOf(args[1]) >= 0 ? args[1] : state.view;
+      state.view = ['bars', 'overall', 'level', 'series', 'folder'].indexOf(args[1]) >= 0 ? args[1] : state.view;
       var f = args[2] && RSM.findFolder(args[2]);
-      if (f) { state.sel = args[2]; state.open[f.group.id] = true; }
+      if (f && state.view === 'bars') { bars.sel = args[2]; bars.open[f.group.id] = true; bars.opened = true; } else if (f) { state.sel = args[2]; state.open[f.group.id] = true; }
       render();
     }
   };

@@ -12,6 +12,9 @@
         readonly StatsGrid bySeries = new(true);
         readonly StatsGrid byFolder = new(false);
         readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
+        /* 帯グラフ: its own tree (a group shows its folders as rows, a folder its chart types) */
+        readonly StatsBars bars = new() { Dock = DockStyle.Fill };
+        readonly TreeView barsTree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
         readonly Label folderTitle = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
         ScoreDatabase db;
         string[] chartTypes = Array.Empty<string>();
@@ -39,6 +42,7 @@
         public IEnumerable<ExcelSheet> ExportSheets(string prefix)
         {
             var at = AsOfLabel;
+            yield return bars.ExportSheet(prefix + "帯グラフ", at);
             yield return overall.ExportSheet(prefix + "全体", at);
             yield return byLevel.ExportSheet(prefix + "Lv別", at);
             yield return bySeries.ExportSheet(prefix + "シリーズ別", at);
@@ -57,6 +61,23 @@
             this.playSide = playSide;
 
             var tabs = new TabControl { Dock = DockStyle.Fill };
+            barsTree.AfterSelect += (_, _) => barsTask = ShowBarsAsync();
+            bars.FolderClicked += f =>
+            {
+                if (f is not FolderInfo fi) { return; }
+                var node = barsTree.Nodes.Find($"f{fi.FolderId}", true).FirstOrDefault();
+                if (node == null) { return; }
+                node.Parent?.Expand();
+                barsTree.SelectedNode = node;
+                barsTree.Focus();
+            };
+            var barsSplit = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
+            barsSplit.Panel1.Controls.Add(barsTree);
+            barsSplit.Panel2.Controls.Add(bars);
+            HandleCreated += (_, _) => barsSplit.SplitterDistance = 230;
+            var barsPage = new TabPage("帯グラフ");
+            barsPage.Controls.Add(barsSplit);
+            tabs.TabPages.Add(barsPage);
             tabs.TabPages.Add(Page("全体（譜面種別）", overall));
             tabs.TabPages.Add(Page("Lv別", byLevel));
             tabs.TabPages.Add(Page("シリーズ別", bySeries));
@@ -85,7 +106,7 @@
                        "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
             };
 
-            chkIncludeLocked.CheckedChanged += async (_, _) => { await RenderTablesAsync(); await ShowSelectedFolderAsync(); };
+            chkIncludeLocked.CheckedChanged += async (_, _) => { await RenderTablesAsync(); await ShowSelectedFolderAsync(); await ShowBarsAsync(); };
 
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
             top.Controls.Add(new Label { Text = "表示:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
@@ -133,6 +154,9 @@
             Controls.Add(top);
             Controls.Add(note);
         }
+
+        /// <summary>The options of 帯グラフ are saved to client.json</summary>
+        public void UseSettings(ClientSettings value) => bars.UseSettings(value);
 
         /// <summary>Tell the table whether it shows a rival (the chart list window then shows the gap to my score)</summary>
         StatsTable Mark(StatsTable t)
@@ -273,34 +297,22 @@
             }
             if (generation != treeGeneration || IsDisposed) { return; }
 
-            var selectedKey = tree.SelectedNode?.Name;
-            var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
-            tree.BeginUpdate();
-            tree.Nodes.Clear();
-            TreeSections.AddGroups(tree, groups, g =>
-            {
-                var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
-                foreach (var f in g.Folders)
-                {
-                    var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
-                    var node = new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f };
-                    TreeSections.MarkNotPurchased(node, f);
-                    groupNode.Nodes.Add(node);
-                }
-                return groupNode;
-            });
-            foreach (TreeNode n in tree.Nodes)
-            {
-                if (expanded.Contains(n.Name) || (firstLoad && n.Name == $"g{ScoreDatabase.GroupSeries}")) { n.Expand(); }
-            }
-            tree.EndUpdate();
-
-            TreeNode toSelect = selectedKey == null ? null : tree.Nodes.Find(selectedKey, true).FirstOrDefault();
-            if (toSelect == null && firstLoad)
-            {
-                toSelect = tree.Nodes.Find($"g{ScoreDatabase.GroupSeries}", false).FirstOrDefault()?.Nodes.Cast<TreeNode>().FirstOrDefault();
-            }
+            /* 帯グラフ: first the level group (its folders as rows) */
+            var barsSelect = FillTree(barsTree, groups, $"g{ScoreDatabase.GroupLevel}",
+                () => barsTree.Nodes.Find($"g{ScoreDatabase.GroupLevel}", false).FirstOrDefault());
+            var toSelect = FillTree(tree, groups, $"g{ScoreDatabase.GroupSeries}",
+                () => tree.Nodes.Find($"g{ScoreDatabase.GroupSeries}", false).FirstOrDefault()?.Nodes.Cast<TreeNode>().FirstOrDefault());
             firstLoad = false;
+            if (barsSelect != null)
+            {
+                barsTree.SelectedNode = barsSelect; /* ShowBarsAsync via AfterSelect */
+                await barsTask;
+            }
+            else
+            {
+                barsGeneration++;
+                bars.SetItems("", null, false, chkIncludeLocked.Checked, "左のグループかフォルダを選択してください");
+            }
             if (toSelect != null)
             {
                 tree.SelectedNode = toSelect; /* triggers ShowSelectedFolderAsync via AfterSelect (nodes are new objects) */
@@ -314,7 +326,88 @@
             }
         }
 
+        /// <summary>
+        /// Fills a folder tree from the groups, keeping its expanded groups and the selected node; returns the node to select again
+        /// (on the first load: firstNode, and openFirst is expanded)
+        /// </summary>
+        TreeNode FillTree(TreeView t, List<FolderGroupInfo> groups, string openFirst, Func<TreeNode> firstNode)
+        {
+            var selectedKey = t.SelectedNode?.Name;
+            var expanded = new HashSet<string>(t.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Name));
+            t.BeginUpdate();
+            t.Nodes.Clear();
+            TreeSections.AddGroups(t, groups, g =>
+            {
+                var groupNode = new TreeNode(g.Name) { Name = $"g{g.GroupId}" };
+                foreach (var f in g.Folders)
+                {
+                    var text = f.Count < 0 ? $"{f.Name} (条件エラー)" : $"{f.Name} ({f.Count})";
+                    var node = new TreeNode(text) { Name = $"f{f.FolderId}", Tag = f };
+                    TreeSections.MarkNotPurchased(node, f);
+                    groupNode.Nodes.Add(node);
+                }
+                return groupNode;
+            });
+            foreach (TreeNode n in t.Nodes)
+            {
+                if (expanded.Contains(n.Name) || (firstLoad && n.Name == openFirst)) { n.Expand(); }
+            }
+            t.EndUpdate();
+            var again = selectedKey == null ? null : t.Nodes.Find(selectedKey, true).FirstOrDefault();
+            return again ?? (firstLoad ? firstNode() : null);
+        }
+
         Task folderTask = Task.CompletedTask;
+        Task barsTask = Task.CompletedTask;
+        int barsGeneration;
+
+        /// <summary>
+        /// 帯グラフ: a group's folders as rows (and their total), or a folder's chart types (and the folder), from the player, the day
+        /// and 未解禁を含める chosen above
+        /// </summary>
+        async Task ShowBarsAsync()
+        {
+            if (db == null) { return; }
+            int generation = ++barsGeneration;
+            var node = barsTree.SelectedNode;
+            bool locked = chkIncludeLocked.Checked;
+            if (node == null || TreeSections.IsHeading(node))
+            {
+                bars.SetItems("", null, false, locked, "左のグループかフォルダを選択してください");
+                return;
+            }
+            var rival = SelectedRival;
+            var asOf = CurrentAsOf;
+            string title;
+            List<StatsBars.Item> items;
+            try
+            {
+                if (node.Tag is FolderInfo f)
+                {
+                    title = $"{node.Parent.Text} / {f.Name}";
+                    if (f.Count < 0) { bars.SetItems(title, null, false, locked, $"条件式エラー: {f.Condition}"); return; }
+                    var rows = await db.ReadAsync(() => db.GetCharts(playSide, f.Condition, rival, asOf));
+                    items = StatsCalculator.ChartTypesOf(rows).Select(t => new StatsBars.Item(t, rows.Where(r => r.ChartType == t).ToList())).ToList();
+                    items.Add(new StatsBars.Item("合計", rows, true));
+                }
+                else
+                {
+                    title = node.Text;
+                    var folders = node.Nodes.Cast<TreeNode>().Select(n => n.Tag).OfType<FolderInfo>().ToList();
+                    var lists = folders.Count == 0 ? new List<List<ChartRow>>() : await db.ReadAsync(() => db.GetChartsInFolders(playSide, folders, rival, asOf));
+                    items = folders.Zip(lists, (fi, rs) => new StatsBars.Item(fi.Name, rs, false, fi)).ToList();
+                    /* The total: every chart in some folder of the group, once (the rows of one read are the same objects) */
+                    items.Add(new StatsBars.Item("合計", lists.SelectMany(l => l).Distinct().ToList(), true));
+                }
+            }
+            catch (Exception e)
+            {
+                if (generation == barsGeneration) { bars.SetItems("", null, false, locked, $"読み込みに失敗しました: {e.Message}"); }
+                return;
+            }
+            if (generation != barsGeneration || IsDisposed) { return; }
+            bars.SetItems(title, items, rival != null, locked, "譜面がありません");
+        }
 
         async Task ShowSelectedFolderAsync()
         {

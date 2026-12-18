@@ -41,6 +41,14 @@ namespace BeatLedger
         public bool ScoreBreakdownIncludeLocked { get; set; }
         /// <summary>曲スコア一覧: the clear lamp and DJ LEVEL bars side by side in one row</summary>
         public bool ScoreBreakdownOneRow { get; set; }
+        /// <summary>統計's bars: colored by DJ LEVEL (false: by clear lamp)</summary>
+        public bool StatsBarsDjLevel { get; set; }
+        /// <summary>統計's bars: the bars' lengths by the number of charts (false: every bar as long, by the shares)</summary>
+        public bool StatsBarsByCount { get; set; }
+        /// <summary>統計's bars: the two clear lamps whose "or better" shares are shown right of the bars</summary>
+        public string[] StatsBarsLampShares { get; set; } = { "EASY CLEAR", "HARD CLEAR" };
+        /// <summary>統計's bars: the two DJ LEVELs whose "or better" shares are shown right of the bars</summary>
+        public string[] StatsBarsDjShares { get; set; } = { "AA", "AAA" };
         /// <summary>Result screen screenshots: paint over the rivals' DJ NAMEs (display, clipboard and save)</summary>
         public bool MaskRivalNames { get; set; } = true;
         /// <summary>自己ベスト更新 HTML export: the last folder (the default of the command line --export-pb too)</summary>

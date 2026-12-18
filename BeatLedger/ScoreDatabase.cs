@@ -1334,14 +1334,50 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <param name="condition">SQL expression on v_chart, null for all charts</param>
         /// <param name="rival">Rival index of the play side, null for my own scores</param>
         /// <param name="asOf">My scores as of a past day (rival is then ignored), null for now</param>
-        public List<ChartRow> GetCharts(string playSide, string condition, int? rival = null, AsOf asOf = null)
+        public List<ChartRow> GetCharts(string playSide, string condition, int? rival = null, AsOf asOf = null) =>
+            QueryCharts(playSide, condition, rival, asOf, null).rows;
+
+        /// <summary>
+        /// The charts of each folder (統計's bars: a group's folders as rows) from one scan of the view, like CountFolders. The result
+        /// has one list per folder in the same order; a folder with a broken condition (Count -1 from GetFolderTree) gets none.
+        /// Falls back to one query per folder when the scan fails
+        /// </summary>
+        public List<List<ChartRow>> GetChartsInFolders(string playSide, IReadOnlyList<FolderInfo> folders, int? rival = null, AsOf asOf = null)
+        {
+            var result = folders.Select(_ => new List<ChartRow>()).ToList();
+            var ok = Enumerable.Range(0, folders.Count).Where(i => folders[i].Count >= 0).ToList();
+            if (ok.Count == 0) { return result; }
+            try
+            {
+                var any = string.Join(" OR ", ok.Select(i => $"({folders[i].Condition})"));
+                var (rows, flags) = QueryCharts(playSide, any, rival, asOf, ok.Select(i => folders[i].Condition).ToList());
+                for (int n = 0; n < rows.Count; n++)
+                {
+                    for (int k = 0; k < ok.Count; k++) { if (flags[n][k]) { result[ok[k]].Add(rows[n]); } }
+                }
+                return result;
+            }
+            catch (SqliteException)
+            {
+                /* Some condition is broken: one by one */
+            }
+            foreach (var i in ok)
+            {
+                try { result[i] = GetCharts(playSide, folders[i].Condition, rival, asOf); } catch (SqliteException) { /* none */ }
+            }
+            return result;
+        }
+
+        /// <param name="flagConditions">With conditions, also whether each row meets each of them (one bool per condition)</param>
+        (List<ChartRow> rows, List<bool[]> flags) QueryCharts(string playSide, string condition, int? rival, AsOf asOf, List<string> flagConditions)
         {
             if (asOf != null || DoubleBattle.IsDb(playSide)) { rival = null; }
             var (from, filter) = Source(playSide, rival, asOf);
             var mine = rival == null ? "NULL AS my_ex_score, NULL AS my_clear_mark" : "my_ex_score, my_clear_mark";
+            var extra = flagConditions == null ? "" : string.Concat(flagConditions.Select(c => $", CASE WHEN ({c}) THEN 1 ELSE 0 END"));
             var sql = $@"SELECT song_id, difficulty, play_side, chart_type, level, notes, bpm, bpm_max, title, artist, genre,
                     series_no, series_name, clear_mark, dj_level, ex_score, miss_count, pgreat, great, bad, poor,
-                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version, pack_item_id
+                    dj_point, song_dj_point, is_song_best, clear_rate, {mine}, clear_count, play_count, added_version, pack_item_id{extra}
                 FROM {from} WHERE play_side = $side {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty";
             using var cmd = Command(sql);
@@ -1349,8 +1385,15 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             var unpurchased = GetUnpurchasedPacks();
             using var r = cmd.ExecuteReader();
             var rows = new List<ChartRow>();
+            var flags = flagConditions == null ? null : new List<bool[]>();
             while (r.Read())
             {
+                if (flags != null)
+                {
+                    var f = new bool[flagConditions.Count];
+                    for (int i = 0; i < f.Length; i++) { f[i] = r.GetInt32(31 + i) == 1; }
+                    flags.Add(f);
+                }
                 rows.Add(new ChartRow
                 {
                     SongId = r.GetString(0),
@@ -1386,7 +1429,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     PackNotPurchased = !r.IsDBNull(30) && unpurchased.Contains(r.GetString(30)),
                 });
             }
-            return rows;
+            return (rows, flags);
         }
 
         /// <summary>
