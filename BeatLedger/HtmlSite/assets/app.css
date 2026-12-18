@@ -223,7 +223,7 @@ tr.target-day td:not(.upd) { background: var(--target); }
 tr.target-day td:first-child { box-shadow: inset 3px 0 0 var(--target-line); }
 tr.day.target-day td { box-shadow: inset 3px 0 0 var(--target-line), inset 0 2px 0 var(--target-line); }
 .toast {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 32px);
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; width: max-content; max-width: calc(100% - 32px); box-sizing: border-box;
   background: #1f2328; color: #fff; padding: 8px 14px; border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); font-size: 13px;
 }
 .toast[hidden] { display: none; }

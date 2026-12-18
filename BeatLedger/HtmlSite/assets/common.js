@@ -363,6 +363,21 @@
   RSM.$('dialog').addEventListener('click', function (e) { if (e.target === this) { closeDialog(); } });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !RSM.$('dialog').hidden) { closeDialog(); } });
 
+  /* A tap on text cut with "…" (the song title, the artist, a comment, a dialog's or image's caption) shows it whole
+     in the toast, in place of the row's own action; only on a phone or a touch screen, where there is no hover tooltip */
+  var TRUNCATED = 'td.title, td.artist, td.comment span, .dlg-bar span, .lb-caption';
+  var touch = window.matchMedia('(max-width: 760px), (hover: none)');
+  document.addEventListener('click', function (e) {
+    if (!touch.matches || !e.target.closest) { return; }
+    var el = e.target.closest(TRUNCATED);
+    if (!el || el.scrollWidth <= el.clientWidth + 1 || window.getSelection().toString()) { return; }
+    var text = el.textContent.trim();
+    if (!text || !RSM.toast) { return; }
+    e.stopPropagation();
+    e.preventDefault();
+    RSM.toast(text);
+  }, true);
+
   /* The header's 難易度表について (when the export has tables): where the values come from, and thanks */
   if (RSM.tables.length) {
     RSM.$('tables-about').hidden = false;
