@@ -34,12 +34,26 @@ namespace BeatLedger
         readonly TextBox txtHost = new() { Width = 160 };
         readonly NumericUpDown numPort = new() { Minimum = 1, Maximum = 65535, Width = 70 };
         readonly TextBox txtKey = new() { Width = 120, UseSystemPasswordChar = true };
-        readonly Button btnConnect = new() { Text = "Reflux接続", AutoSize = true };
-        readonly Button btnRetry = new() { Text = "INF再アタッチ", AutoSize = true, Enabled = false };
-        readonly Button btnResync = new() { Text = "全データ再取得", AutoSize = true, Enabled = false };
-        readonly Button btnExportAll = new() { Text = "全タブをExcelに書き出し...", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
-        readonly Button btnExportHtml = new() { Text = "HTMLエクスポート...", AutoSize = true };
-        readonly Button btnCsv = new() { Text = "公式CSV ▼", AutoSize = true };
+        readonly Button btnConnect = new() { Text = "Reflux接続", AutoSize = true, Margin = new Padding(3, 3, 12, 3) };
+        /* The menu bar (hidden with 表示 > メニューバーを表示; then Alt or ≡ shows it for one use) */
+        readonly MenuStrip menuBar = new();
+        readonly Button btnMenu = new() { Text = "≡", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 3, 6, 3), Visible = false };
+        bool menuShownOnce;
+        bool altAlone;
+        /* The host, port and key: shown only while disconnected (they can't be changed while connected) */
+        readonly FlowLayoutPanel connInputs = new() { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        readonly ToolTip connTip = new();
+        readonly ToolStripMenuItem miConnect = new("Reflux に接続(&C)");
+        readonly ToolStripMenuItem miRetry = new("INF再アタッチ(&A)") { Enabled = false };
+        readonly ToolStripMenuItem miResync = new("全データ再取得(&R)") { Enabled = false };
+        readonly ToolStripMenuItem miExportAll = new("全タブをExcelに書き出し(&X)...");
+        readonly ToolStripMenuItem miExportHtml = new("HTMLエクスポート(&H)...");
+        readonly ToolStripMenuItem miCsv = new("公式CSV(&O)");
+        readonly ToolStripMenuItem miDoubleBattle = new("DOUBLE BATTLE を表示(&D)") { CheckOnClick = true };
+        readonly ToolStripMenuItem miMasters = new("マスタータブを表示(&T)") { CheckOnClick = true };
+        readonly ToolStripMenuItem miMenuBar = new("メニューバーを表示(&M)") { CheckOnClick = true };
+        TabControl mainTabs;
+        TabPage mastersPage, historyPage;
         InfCsvUi csvUi;
 
         readonly Label lblApi = ValueLabel();
@@ -63,8 +77,6 @@ namespace BeatLedger
         readonly ScoreListView[] dbViews = DoubleBattle.Categories.Select(c => new ScoreListView(c.code) { Dock = DockStyle.Fill }).ToArray();
         readonly StatsView[] dbStats = DoubleBattle.Categories.Select(c => new StatsView(c.code) { Dock = DockStyle.Fill }).ToArray();
         readonly List<(TabControl tabs, TabPage[] pages)> dbPages = new();
-        readonly CheckBox chkDoubleBattle = new() { Text = "DOUBLE BATTLE を表示", AutoSize = true, Margin = new Padding(24, 7, 0, 0) };
-        readonly LinkLabel lnkDbRules = new() { Text = "DB部門の表", AutoSize = true, Margin = new Padding(0, 8, 3, 0) };
         readonly ScoreListView spCompare = new("SP", compare: true) { Dock = DockStyle.Fill };
         readonly ScoreListView dpCompare = new("DP", compare: true) { Dock = DockStyle.Fill };
         readonly PlayHistoryView history = new();
@@ -117,8 +129,9 @@ namespace BeatLedger
             SetStatus(Plugins.PluginHost.Messages.Count > 0 ? string.Join("　", Plugins.PluginHost.Messages) : startMessage);
 
             btnConnect.Click += (_, _) => { if (api == null) Connect(); else Disconnect(); };
-            btnRetry.Click += async (_, _) => await RequestRetry();
-            btnResync.Click += async (_, _) =>
+            miConnect.Click += (_, _) => { if (api == null) Connect(); else Disconnect(); };
+            miRetry.Click += async (_, _) => await RequestRetry();
+            miResync.Click += async (_, _) =>
             {
                 syncedInstance = null;
                 syncedPlaysInstance = null;
@@ -141,25 +154,14 @@ namespace BeatLedger
             FormClosed += (_, _) => { pollTimer.Stop(); Plugins.PluginHost.Closing(); api?.Dispose(); db.Dispose(); };
         }
 
-        static Label ValueLabel() => new() { AutoSize = true, Margin = new Padding(3, 4, 18, 4) };
-        static Label NameLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 4, 3, 4), ForeColor = SystemColors.GrayText };
+        static Label ValueLabel() => new() { AutoSize = true, Margin = new Padding(3, 8, 18, 4) };
+        static Label NameLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 4), ForeColor = SystemColors.GrayText };
 
         void BuildLayout()
         {
-            var connBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 6, 6, 0), WrapContents = false };
-            connBar.Controls.AddRange(new Control[]
-            {
-                NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey,
-                btnConnect, btnRetry, btnResync, btnExportAll, btnExportHtml, btnCsv,
-            });
+            /* One row: (≡ while the menu bar is hidden) (the host, port and key while disconnected) Reflux接続 and the state */
+            connInputs.Controls.AddRange(new Control[] { NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey });
             csvUi = new InfCsvUi(this, db, settings, run => WithDb(run), SetStatus, ReloadViews);
-            var csvMenu = csvUi.OwnMenu();
-            btnCsv.Click += (_, _) => csvMenu.Show(btnCsv, 0, btnCsv.Height);
-            new ToolTip().SetToolTip(btnCsv,
-                "KONAMI の公式サイトの INFINITAS のスコア CSV:\n" +
-                "・自分の CSV を取り込むと、統計の「時点」で履歴の始まりより前の日付も見られます（最終スコア更新時刻から）\n" +
-                "・自分とゲームのライバルのスコアを、公式に似せた形式（公式風CSV）で書き出せます（コマンドライン: BeatLedger.exe --export-csv）\n" +
-                "他の人の CSV は「ライバル比較」タブの「CSVライバル」から取り込みます");
             foreach (var view in new[] { spCompare, dpCompare })
             {
                 var b = new Button { Text = "CSVライバル ▼", AutoSize = true, Margin = new Padding(12, 2, 0, 2) };
@@ -169,36 +171,12 @@ namespace BeatLedger
                     "ミスカウント・プレー回数も入り、曲スコア一覧・統計の「表示」でも選べます。ゲームからの同期では消えません");
                 view.AddOption(b);
             }
-            foreach (var (text, toolTip, onClick) in Plugins.PluginHost.Buttons)
-            {
-                var b = new Button { Text = text, AutoSize = true };
-                if (!string.IsNullOrEmpty(toolTip)) { new ToolTip().SetToolTip(b, toolTip); }
-                b.Click += async (_, _) =>
-                {
-                    b.Enabled = false;
-                    try { await onClick(this); }
-                    catch (Exception e) { SetStatus($"{text.TrimEnd('.')}: {e.Message}"); }
-                    finally { b.Enabled = true; }
-                };
-                connBar.Controls.Add(b);
-            }
-            connBar.Controls.AddRange(new Control[] { chkDoubleBattle, lnkDbRules });
-            chkDoubleBattle.Checked = DoubleBattle.Show = settings.ShowDoubleBattle;
-            new ToolTip().SetToolTip(chkDoubleBattle,
-                "DOUBLE BATTLE の部門ごとのタブ（曲スコア一覧・統計）と、プレー履歴・自己ベスト更新の DB のプレーを出します。\n" +
-                "HTML エクスポートにも DB を入れます。自己ベストはプレー履歴から作ります（ゲームは DB のスコアを保存しません）");
-            chkDoubleBattle.CheckedChanged += (_, _) =>
-            {
-                settings.ShowDoubleBattle = DoubleBattle.Show = chkDoubleBattle.Checked;
-                try { settings.Save(); } catch (Exception e) { SetStatus($"設定の保存に失敗: {e.Message}"); }
-                ApplyDoubleBattle();
-                ReloadViews();
-            };
-            lnkDbRules.LinkClicked += (_, _) => { using var d = new DoubleBattleRulesDialog(); d.ShowDialog(this); };
+            BuildMenu();
 
-            var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 4, 6, 4), WrapContents = true };
+            var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 3, 6, 3), WrapContents = true };
             statusPanel.Controls.AddRange(new Control[]
             {
+                btnMenu, connInputs, btnConnect,
                 NameLabel("Reflux接続"), lblApi,
                 NameLabel("INFアタッチ"), lblAttach,
                 NameLabel("ゲーム"), lblGame,
@@ -209,7 +187,7 @@ namespace BeatLedger
             });
             lblMessage.ForeColor = Color.Firebrick;
 
-            var mainTabs = new TabControl { Dock = DockStyle.Fill };
+            mainTabs = new TabControl { Dock = DockStyle.Fill };
             mainTabs.TabPages.Add(WithExport(SidePage("曲スコア一覧", spView, dpView, dbViews)));
             spView.UseSettings(settings);
             dpView.UseSettings(settings);
@@ -231,32 +209,15 @@ namespace BeatLedger
             var acPage = new TabPage("AC比較");
             acPage.Controls.Add(acCompare);
             mainTabs.TabPages.Add(WithExport(acPage));
-            var historyPage = new TabPage("プレー履歴");
+            historyPage = new TabPage("プレー履歴");
             historyPage.Controls.Add(history);
             mainTabs.TabPages.Add(WithExport(historyPage));
             mastersView = new MastersView(() => api);
             mastersView.SetDatabase(db);
-            var mastersPage = new TabPage("マスター");
+            mastersPage = WithExport(new TabPage("マスター"));
             mastersPage.Controls.Add(mastersView);
-            /* For checking the game's tables, not for score keeping: shown only when set in client.json */
-            if (settings.ShowMastersTab) { mainTabs.TabPages.Add(WithExport(mastersPage)); }
-            btnExportAll.Click += async (_, _) => await ExportAll();
-            new ToolTip().SetToolTip(btnExportHtml,
-                "「自己ベスト更新」タブで選んでいるプレイヤー1人分の、曲スコア一覧・自己ベスト更新（全期間）・統計・AC比較を、\n" +
-                "ブラウザで見られる HTML にフォルダへ書き出します（ライバルの情報は含めません）。\n" +
-                "リザルト画像は更新のあったプレーの分だけ、まだ無いものだけ書きます。\n" +
-                "コマンドラインからも実行できます: BeatLedger.exe --export-html <フォルダ>");
-            btnExportHtml.Click += async (_, _) =>
-            {
-                btnExportHtml.Enabled = false;
-                try
-                {
-                    await RefreshViewsAsync(all: true); /* the player list of 自己ベスト更新 */
-                    var path = await pbHistory.ExportHtml(m => SetStatus($"HTMLエクスポート中: {m}"), run => WithDb(run));
-                    SetStatus(path != null ? $"HTMLエクスポートしました: {path}" : "");
-                }
-                finally { btnExportHtml.Enabled = true; }
-            };
+            /* For checking the game's tables, not for score keeping: shown only with 表示 > マスタータブを表示 */
+            if (settings.ShowMastersTab) { mainTabs.TabPages.Add(mastersPage); }
             foreach (var (title, create) in Plugins.PluginHost.Tabs)
             {
                 Control content;
@@ -285,10 +246,166 @@ namespace BeatLedger
 
             Controls.Add(mainTabs);
             Controls.Add(statusPanel);
-            Controls.Add(connBar);
+            Controls.Add(menuBar);
             Controls.Add(strip);
             UpdateStatusLabels(null, null);
         }
+
+        #region Menu bar
+        /// <summary>The menu bar: ファイル (exports and imports), 表示, Reflux (the connection), ツール (the plugins' commands), ヘルプ</summary>
+        void BuildMenu()
+        {
+            miExportHtml.ToolTipText =
+                "「自己ベスト更新」タブで選んでいるプレイヤー1人分の、曲スコア一覧・自己ベスト更新（全期間）・統計・AC比較を、\n" +
+                "ブラウザで見られる HTML にフォルダへ書き出します（ライバルの情報は含めません）。\n" +
+                "リザルト画像は更新のあったプレーの分だけ、まだ無いものだけ書きます。\n" +
+                "コマンドラインからも実行できます: BeatLedger.exe --export-html <フォルダ>";
+            miExportHtml.Click += async (_, _) =>
+            {
+                miExportHtml.Enabled = false;
+                try
+                {
+                    await RefreshViewsAsync(all: true); /* the player list of 自己ベスト更新 */
+                    var path = await pbHistory.ExportHtml(m => SetStatus($"HTMLエクスポート中: {m}"), run => WithDb(run));
+                    SetStatus(path != null ? $"HTMLエクスポートしました: {path}" : "");
+                }
+                finally { miExportHtml.Enabled = true; }
+            };
+            miExportAll.ToolTipText = "全タブ（Reflux設定を除く）を、1タブ1ブックで ドキュメント\\BeatLedger\\export\\<日時> に書き出します";
+            miExportAll.Click += async (_, _) => await ExportAll();
+            miCsv.DropDown = csvUi.OwnMenu();
+            miCsv.ToolTipText =
+                "KONAMI の公式サイトの INFINITAS のスコア CSV:\n" +
+                "・自分の CSV を取り込むと、統計の「時点」で履歴の始まりより前の日付も見られます（最終スコア更新時刻から）\n" +
+                "・自分とゲームのライバルのスコアを、公式に似せた形式（公式風CSV）で書き出せます（コマンドライン: BeatLedger.exe --export-csv）\n" +
+                "他の人の CSV は「ライバル比較」タブの「CSVライバル」から取り込みます";
+            var file = new ToolStripMenuItem("ファイル(&F)");
+            file.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                miExportHtml, miExportAll, new ToolStripSeparator(), miCsv, new ToolStripSeparator(),
+                new ToolStripMenuItem("終了(&X)", null, (_, _) => Close()),
+            });
+
+            miDoubleBattle.Checked = DoubleBattle.Show = settings.ShowDoubleBattle;
+            miDoubleBattle.ToolTipText =
+                "DOUBLE BATTLE の部門ごとのタブ（曲スコア一覧・統計）と、プレー履歴・自己ベスト更新の DB のプレーを出します。\n" +
+                "HTML エクスポートにも DB を入れます。自己ベストはプレー履歴から作ります（ゲームは DB のスコアを保存しません）";
+            miDoubleBattle.CheckedChanged += (_, _) =>
+            {
+                settings.ShowDoubleBattle = DoubleBattle.Show = miDoubleBattle.Checked;
+                SaveSettings();
+                ApplyDoubleBattle();
+                ReloadViews();
+            };
+            miMasters.Checked = settings.ShowMastersTab;
+            miMasters.ToolTipText = "ゲームの定数表（譜面の種類・ランプ・段位・フォルダなど）と、曲・譜面・シリーズ・楽曲パックの表を見るタブです";
+            miMasters.CheckedChanged += (_, _) =>
+            {
+                settings.ShowMastersTab = miMasters.Checked;
+                SaveSettings();
+                if (!miMasters.Checked) { mainTabs.TabPages.Remove(mastersPage); }
+                else if (!mainTabs.TabPages.Contains(mastersPage))
+                {
+                    mainTabs.TabPages.Insert(mainTabs.TabPages.IndexOf(historyPage) + 1, mastersPage);
+                    mainTabs.SelectedTab = mastersPage;
+                }
+            };
+            miMenuBar.Checked = settings.MenuBarVisible;
+            miMenuBar.ToolTipText = "外すとメニューバーを隠します。隠しているあいだは Alt キーか、上の行の左端の「≡」で出せます";
+            miMenuBar.CheckedChanged += (_, _) =>
+            {
+                settings.MenuBarVisible = miMenuBar.Checked;
+                SaveSettings();
+                menuShownOnce = false;
+                ApplyMenuBar();
+                if (!miMenuBar.Checked) { SetStatus("メニューバーを隠しました。Alt キーか、左上の「≡」で出せます"); }
+            };
+            var view = new ToolStripMenuItem("表示(&V)");
+            view.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                miDoubleBattle,
+                new ToolStripMenuItem("DB部門の表(&B)...", null, (_, _) => { using var d = new DoubleBattleRulesDialog(); d.ShowDialog(this); }),
+                new ToolStripSeparator(), miMasters, new ToolStripSeparator(), miMenuBar,
+            });
+
+            var reflux = new ToolStripMenuItem("Reflux(&R)");
+            reflux.DropDownItems.AddRange(new ToolStripItem[] { miConnect, new ToolStripSeparator(), miRetry, miResync });
+            miRetry.ToolTipText = "Reflux API Server に、INFINITAS へのつなぎ直し（曲データの読み直し）を頼みます";
+            miResync.ToolTipText = "次の取得で、曲・スコアなどを変化の有無にかかわらず全部取り直します";
+
+            var tools = new ToolStripMenuItem("ツール(&T)");
+            foreach (var (text, toolTip, onClick) in Plugins.PluginHost.Buttons)
+            {
+                var item = new ToolStripMenuItem(text) { ToolTipText = string.IsNullOrEmpty(toolTip) ? null : toolTip };
+                item.Click += async (_, _) =>
+                {
+                    item.Enabled = false;
+                    try { await onClick(this); }
+                    catch (Exception e) { SetStatus($"{text.TrimEnd('.')}: {e.Message}"); }
+                    finally { item.Enabled = true; }
+                };
+                tools.DropDownItems.Add(item);
+            }
+
+            var help = new ToolStripMenuItem("ヘルプ(&H)");
+            help.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                new ToolStripMenuItem("データフォルダを開く(&D)", null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", $"\"{AppPaths.DataDirectory}\"")),
+                new ToolStripMenuItem("Beat Ledger について(&A)...", null, (_, _) => MessageBox.Show(this,
+                    $"{Text}\n\nデータの保存先: {AppPaths.DataDirectory}", "Beat Ledger について", MessageBoxButtons.OK, MessageBoxIcon.Information)),
+            });
+
+            menuBar.Items.AddRange(new ToolStripItem[] { file, view, reflux });
+            if (tools.DropDownItems.Count > 0) { menuBar.Items.Add(tools); }
+            menuBar.Items.Add(help);
+            MainMenuStrip = menuBar;
+
+            /* Hidden: Alt alone or ≡ shows it until its menus close */
+            btnMenu.Click += (_, _) => ShowMenuOnce();
+            new ToolTip().SetToolTip(btnMenu, "メニュー（Alt キーでも出せます。表示 > メニューバーを表示 で常に出せます）");
+            KeyPreview = true;
+            KeyDown += (_, e) => altAlone = e.KeyCode == Keys.Menu;
+            KeyUp += (_, e) =>
+            {
+                if (e.KeyCode == Keys.Menu && altAlone && !menuBar.Visible) { e.Handled = true; ShowMenuOnce(); }
+                altAlone = false;
+            };
+            var closeCheck = new System.Windows.Forms.Timer { Interval = 300 };
+            closeCheck.Tick += (_, _) =>
+            {
+                if (!menuShownOnce) { closeCheck.Stop(); return; }
+                if (menuBar.Items.OfType<ToolStripMenuItem>().Any(i => i.DropDown.Visible) || menuBar.Focused || menuBar.ContainsFocus) { return; }
+                closeCheck.Stop();
+                menuShownOnce = false;
+                ApplyMenuBar();
+            };
+            menuBar.ItemClicked += (_, _) => { if (menuShownOnce) { closeCheck.Start(); } };
+            foreach (var top in menuBar.Items.OfType<ToolStripMenuItem>())
+            {
+                top.DropDownClosed += (_, _) => { if (menuShownOnce) { closeCheck.Start(); } };
+            }
+            ApplyMenuBar();
+        }
+
+        void ShowMenuOnce()
+        {
+            menuShownOnce = true;
+            ApplyMenuBar();
+            ((ToolStripMenuItem)menuBar.Items[0]).ShowDropDown();
+        }
+
+        /// <summary>The menu bar shown as set (or for one use), ≡ while it is hidden</summary>
+        void ApplyMenuBar()
+        {
+            menuBar.Visible = settings.MenuBarVisible || menuShownOnce;
+            btnMenu.Visible = !settings.MenuBarVisible;
+        }
+
+        void SaveSettings()
+        {
+            try { settings.Save(); } catch (Exception e) { SetStatus($"設定の保存に失敗: {e.Message}"); }
+        }
+        #endregion
 
         #region Excel export
         static readonly string[] ExportTabs = { "曲スコア一覧", "自己ベスト更新", "統計", "狙い目", "ライバル比較", "AC比較", "プレー履歴", "マスター" };
@@ -404,7 +521,7 @@ namespace BeatLedger
         async Task Export(IEnumerable<string> tabs, Func<string, string> pathOf, string show)
         {
             exporting = true;
-            btnExportAll.Enabled = false;
+            miExportAll.Enabled = false;
             try
             {
                 await RefreshViewsAsync(all: true); /* the tabs not opened yet */
@@ -428,7 +545,7 @@ namespace BeatLedger
             finally
             {
                 exporting = false;
-                btnExportAll.Enabled = true;
+                miExportAll.Enabled = true;
             }
         }
         #endregion
@@ -470,9 +587,11 @@ namespace BeatLedger
             ScreenshotStore.Client = () => api;
             syncedInstance = null;
             syncedPlaysInstance = null;
-            txtHost.Enabled = numPort.Enabled = txtKey.Enabled = false;
+            connInputs.Visible = false;
             btnConnect.Text = "切断";
-            btnRetry.Enabled = btnResync.Enabled = true;
+            miRetry.Enabled = miResync.Enabled = true;
+            miConnect.Text = "切断(&C)";
+            connTip.SetToolTip(btnConnect, $"接続先: {api.BaseAddress}（切断すると接続先を変えられます）");
             SetStatus($"{api.BaseAddress} に接続します");
             pollTimer.Start();
             Plugins.PluginHost.ConnectionChanged(true);
@@ -484,9 +603,11 @@ namespace BeatLedger
             pollTimer.Stop();
             api?.Dispose();
             api = null;
-            txtHost.Enabled = numPort.Enabled = txtKey.Enabled = true;
+            connInputs.Visible = true;
             btnConnect.Text = "Reflux接続";
-            btnRetry.Enabled = btnResync.Enabled = false;
+            miRetry.Enabled = miResync.Enabled = false;
+            miConnect.Text = "Reflux に接続(&C)";
+            connTip.SetToolTip(btnConnect, null);
             UpdateStatusLabels(null, null);
             SetStatus("切断しました");
             Plugins.PluginHost.ConnectionChanged(false);

@@ -166,7 +166,7 @@ namespace BeatLedger.Plugins
         void AddScoreSummary(Func<IReadOnlyList<ChartRow>, string> summary);
         /// <summary>A table on the マスター tab, built from the database each time the tab is shown</summary>
         void AddMaster(Func<SqliteConnection, MasterDto> table);
-        /// <summary>A button on the connection bar</summary>
+        /// <summary>An item of the ツール menu (it was a button on the connection bar)</summary>
         void AddButton(string text, string toolTip, Func<IWin32Window, Task> onClick);
         void SetStatus(string text);
 

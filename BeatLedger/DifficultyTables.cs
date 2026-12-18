@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace BeatLedger
 {
     /// <summary>
-    /// Difficulty tables of other sites as folders of the trees: the 難易度表... button on the connection bar lists them (the client's
+    /// Difficulty tables of other sites as folders of the trees: the 難易度表... item of the ツール menu lists them (the client's
     /// SP ☆12参考表 and CPI, then the plugins' ones) with their state; each import replaces that table. Built on the plugin host
     /// (folder groups after the client's own, not in the HTML export: the ratings are the sites' work)
     /// </summary>

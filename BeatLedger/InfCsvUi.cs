@@ -27,7 +27,7 @@ namespace BeatLedger
 
         Task Db(Action work) => withDb(() => Task.Run<object>(() => { work(); return null; }));
 
-        /// <summary>The menu of the 公式CSV button on the connection bar</summary>
+        /// <summary>The 公式CSV submenu of the ファイル menu</summary>
         public ContextMenuStrip OwnMenu()
         {
             var menu = new ContextMenuStrip();
