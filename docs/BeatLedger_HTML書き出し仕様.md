@@ -84,7 +84,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 
 ### meta.js（`window.RSM_META`）
 
-`{ title, app（書き出した Beat Ledger と版。例: Beat Ledger 0.10.3）, djName, player（C-xxxx-xxxx-xxxx）, lastPlay（yyyy/MM/dd） }`
+`{ title, app（書き出した Beat Ledger と版。例: Beat Ledger 0.11.0）, djName, player（C-xxxx-xxxx-xxxx）, lastPlay（yyyy/MM/dd） }`
 
 ### charts.js（`window.RSM_CHARTS`）
 

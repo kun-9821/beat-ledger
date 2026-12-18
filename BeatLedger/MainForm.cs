@@ -369,13 +369,18 @@ namespace BeatLedger
                 };
                 tools.DropDownItems.Add(item);
             }
+            /* The items kept their size from before the window moved to its monitor's DPI (cut off at 150%): measured again when opened */
+            tools.DropDownOpening += (_, _) =>
+            {
+                foreach (ToolStripItem i in tools.DropDownItems) { i.AutoSize = false; i.AutoSize = true; }
+                tools.DropDown.PerformLayout();
+            };
 
             var help = new ToolStripMenuItem("ヘルプ(&H)");
             help.DropDownItems.AddRange(new ToolStripItem[]
             {
                 new ToolStripMenuItem("データフォルダを開く(&D)", null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", $"\"{AppPaths.DataDirectory}\"")),
-                new ToolStripMenuItem("Beat Ledger について(&A)...", null, (_, _) => MessageBox.Show(this,
-                    $"{Text}\n\nデータの保存先: {AppPaths.DataDirectory}", "Beat Ledger について", MessageBoxButtons.OK, MessageBoxIcon.Information)),
+                new ToolStripMenuItem("Beat Ledger について(&A)...", null, (_, _) => { using var d = new AboutDialog(Text); d.ShowDialog(this); }),
             });
 
             menuBar.Items.AddRange(new ToolStripItem[] { file, view, reflux });
