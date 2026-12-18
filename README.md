@@ -38,7 +38,7 @@ beatmania IIDX は株式会社コナミデジタルエンタテインメント�
 ## ビルド
 
 - .NET SDK 9（`net9.0-windows`、WinForms）。`dotnet build BeatLedger.sln`
-- 配布物: `build-dist-self-contained.bat`（.NET ランタイム同梱、約 50MB）/ `build-dist-framework-dependent.bat`（.NET 9 デスクトップ ランタイムが必要、約 13MB）で `dist\` に作る。自分の PC に入れるのは `install-client.bat [フォルダ] [種類]`
+- 配布物: `build-dist-self-contained.bat`（.NET ランタイム同梱、約 50MB）/ `build-dist-framework-dependent.bat`（.NET 9 デスクトップ ランタイムが必要、約 13MB）で `dist\` に作る（Releases で配っているのはランタイム同梱版だけ）。自分の PC に入れるのは `install-client.bat [フォルダ] [種類]`
 
 ## 資料
 
