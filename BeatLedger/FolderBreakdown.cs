@@ -280,6 +280,14 @@ namespace BeatLedger
             return $"{rows.Count - locked:N0} 譜面（未解禁 {locked:N0} 譜面を除く）";
         }
 
+        /// <summary>The PERFECT CLEAR charts in the FC segment</summary>
+        static int Perfects(Segment s) => s.Bar == "DJ LEVEL" ? 0 : s.Rows.Count(r => r.ClearMark == "PERFECT CLEAR");
+
+        /// <summary>The FC segment is "FC/PFC" when it has a PERFECT, for those who care</summary>
+        static string ShortOf(Segment s) => Perfects(s) > 0 ? "FC/PFC" : s.Part.Short;
+
+        static string NameOf(Segment s) => Perfects(s) > 0 ? "FULLCOMBO / PERFECT CLEAR" : s.Part.Name;
+
         /// <summary>"HARD 52%" when it fits, else "52%", else nothing</summary>
         void DrawSegmentText(Graphics g, Segment s, Font font)
         {
@@ -287,7 +295,7 @@ namespace BeatLedger
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             var room = s.Rect.Width - Px(4);
             string text = null;
-            foreach (var t in new[] { $"{s.Part.Short} {percent}", percent })
+            foreach (var t in new[] { $"{ShortOf(s)} {percent}", $"{s.Part.Short} {percent}", percent })
             {
                 if (TextRenderer.MeasureText(g, t, font, Size.Empty, flags).Width <= room) { text = t; break; }
             }
@@ -320,7 +328,9 @@ namespace BeatLedger
             hover = s;
             Invalidate();
             if (s == null) { tip.Hide(this); return; }
-            var lines = new List<string> { $"{s.Bar}: {s.Part.Name}  {s.Rows.Count:N0} 譜面（{Percent(s.Rows.Count, s.Total)}）" };
+            var lines = new List<string> { $"{s.Bar}: {NameOf(s)}  {s.Rows.Count:N0} 譜面（{Percent(s.Rows.Count, s.Total)}）" };
+            int perfect = Perfects(s);
+            if (perfect > 0) { lines.Add($"うち PERFECT CLEAR: {perfect:N0} 譜面"); }
             if (s.Part.Ranked && s.Part != (s.Bar == "DJ LEVEL" ? DjParts : LampParts)[0])
             {
                 lines.Add($"{s.Part.Name} 以上: {s.AtLeast:N0} 譜面（{Percent(s.AtLeast, s.Total)}）");
@@ -343,7 +353,7 @@ namespace BeatLedger
             if (e.Y < HeaderHeight) { SetOpen(!open, true); return; }
             if (At(e.Location) is not Segment s) { return; }
             tip.Hide(this);
-            using var dialog = new ChartListDialog($"{title} / {s.Bar}: {s.Part.Name}", s.Rows, rival);
+            using var dialog = new ChartListDialog($"{title} / {s.Bar}: {NameOf(s)}", s.Rows, rival);
             dialog.ShowDialog(FindForm());
         }
     }

@@ -105,7 +105,11 @@
     function seg(name, short, rows, cls, fill, ranked, first) {
       if (!rows.length) { return; }
       atLeast += ranked ? rows.length : 0;
+      /* The FC segment is "FC/PFC" when it has a PERFECT, for those who care */
+      var perfect = name === 'FULLCOMBO CLEAR' ? rows.filter(function (r) { return r.cm === 'PERFECT CLEAR'; }).length : 0;
+      if (perfect) { name = 'FULLCOMBO / PERFECT CLEAR'; short = 'FC/PFC'; }
       var tip = bar + ': ' + name + '  ' + RSM.n0(rows.length) + ' 譜面（' + pct(rows.length, total) + '）'
+        + (perfect ? '\nうち PERFECT CLEAR: ' + RSM.n0(perfect) + ' 譜面' : '')
         + (ranked && !first ? '\n' + name + ' 以上: ' + RSM.n0(atLeast) + ' 譜面（' + pct(atLeast, total) + '）' : '') + '\nクリックで譜面の一覧';
       bdSegs.push({ title: title + ' / ' + bar + ': ' + name, rows: rows });
       html += '<div class="bd-seg' + cls + '" data-i="' + (bdSegs.length - 1) + '" title="' + tip + '" style="flex:' + rows.length + ' 1 0'
