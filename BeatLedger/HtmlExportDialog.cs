@@ -84,6 +84,12 @@ namespace BeatLedger
                 }
             };
             var copy = new Button { Text = "コピー", AutoSize = true };
+            var schedule = new Button { Text = "タスクに登録...", AutoSize = true };
+            schedule.Click += (_, _) =>
+            {
+                using var d = new ScheduledExportDialog(Exe, Arguments);
+                d.ShowDialog(this);
+            };
             copy.Click += (_, _) =>
             {
                 try { Clipboard.SetText(command.Text); copy.Text = "コピーしました"; }
@@ -138,8 +144,11 @@ namespace BeatLedger
             layout.Controls.Add(Line(0, Caption("同じ内容のコマンドライン:"),
                 new HelpMark("タスク スケジューラーなどで、画面を出さずに同じ内容を書き出すコマンドです（先に Reflux API Server から取得します）。\n" +
                              "タスク スケジューラーでは「プログラム/スクリプト」に exe のパス、「引数の追加」に --export-html 以降を入れます。\n" +
-                             "ここでの選択は client.json に残り、コマンドラインでオプションを省いたときの初期値にもなります。")));
-            layout.Controls.Add(Line(0, command, copy));
+                             "ここでの選択は client.json に残り、コマンドラインでオプションを省いたときの初期値にもなります。\n" +
+                             "「タスクに登録...」で、このコマンドを毎日決まった時刻に動くよう登録できます。")));
+            var commandButtons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
+            commandButtons.Controls.AddRange(new Control[] { copy, schedule });
+            layout.Controls.Add(Line(0, command, commandButtons));
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0) };
             buttons.Controls.AddRange(new Control[] { cancel, ok });
             layout.Controls.Add(buttons);
@@ -161,13 +170,14 @@ namespace BeatLedger
 
         static string Quote(string s) => $"\"{s}\"";
 
-        void ShowCommand()
-        {
-            var exe = Environment.ProcessPath ?? Application.ExecutablePath;
-            command.Text = $"{Quote(exe)} --export-html {Quote(Folder)} --player {Names.FormatInfinitasId(playerId)} " +
-                (Plays ? "--plays " + (PlayImages ? "--play-images" : "--no-play-images") : "--no-plays") +
-                (ImageFormat.Original ? " --image-original" : $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}");
-        }
+        static string Exe => Environment.ProcessPath ?? Application.ExecutablePath;
+
+        /// <summary>The command line's arguments: every option written out</summary>
+        string Arguments => $"--export-html {Quote(Folder)} --player {Names.FormatInfinitasId(playerId)} " +
+            (Plays ? "--plays " + (PlayImages ? "--play-images" : "--no-play-images") : "--no-plays") +
+            (ImageFormat.Original ? " --image-original" : $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}");
+
+        void ShowCommand() => command.Text = $"{Quote(Exe)} {Arguments}";
 
         void ShowEstimate()
         {
