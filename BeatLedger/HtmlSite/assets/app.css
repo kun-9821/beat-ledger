@@ -326,7 +326,8 @@ tr.chosen .chk::before { content: '☑'; }
   .body { flex-direction: column; }
   .tree { flex: none; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
   .bd-row > span { width: 3.4em; font-size: 12px; white-space: nowrap; }
-  .breakdown .bd-opt { position: static; display: block; margin-top: 2px; }
+  .breakdown .bd-opt { top: 4px; right: 6px; }
+  .breakdown .bd-opt label + label { margin-left: 6px; }
   /* As wide as the screen (the table below is wider and the page scrolls sideways) */
   .breakdown { position: sticky; left: 0; box-sizing: border-box; width: 100vw; max-width: 100vw; }
   .filters input[type=search] { width: 100%; }

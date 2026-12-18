@@ -141,8 +141,8 @@
     var counted = bdLocked ? rows : rows.filter(function (r) { return LOCKED_MARKS.indexOf(r.cm) < 0; });
     var locked = rows.length - rows.filter(function (r) { return LOCKED_MARKS.indexOf(r.cm) < 0; }).length;
     bdSegs = [];
-    $('sl-bd-note').textContent = !rows.length ? '' : bdLocked || !locked ? RSM.n0(rows.length) + ' 譜面'
-      : RSM.n0(rows.length - locked) + ' 譜面（未解禁 ' + RSM.n0(locked) + ' 譜面を除く）';
+    $('sl-bd-note').innerHTML = !rows.length ? '' : bdLocked || !locked ? RSM.n0(rows.length) + ' 譜面'
+      : RSM.wn(RSM.n0(rows.length - locked) + ' 譜面（未解禁 ' + RSM.n0(locked) + ' 譜面を除く）', RSM.n0(rows.length - locked) + '譜面（未解禁' + RSM.n0(locked) + '除く）');
     $('sl-bd-bars').innerHTML = !counted.length
       ? '<div class="bd-empty">' + (rows.length ? '解禁済みの譜面がありません' : '譜面がありません') + '</div>'
       : breakdownHtml('クリアランプ', BD_LAMPS, function (r) { return r.cm === 'PERFECT CLEAR' ? 'FULLCOMBO CLEAR' : r.cm; }, counted, title)
