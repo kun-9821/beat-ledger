@@ -40,7 +40,7 @@ namespace BeatLedger
         /// <summary>Folder groups whose charts don't depend on the scores (into charts.js); the others go to scores.js</summary>
         static readonly int[] StaticGroups = { ScoreDatabase.GroupLevel, ScoreDatabase.GroupSeries, ScoreDatabase.GroupPack, ScoreDatabase.GroupInitial };
         /// <summary>Only files of this form are deleted from images\ (anything else put there is left alone)</summary>
-        static readonly Regex ImageName = new(@"^(\d{8}T\d{6}Z|\d{8})_\d+_[A-Z]{3}(_p?\d+)?\.jpg$", RegexOptions.IgnoreCase);
+        static readonly Regex ImageName = new(@"^(\d{8}T\d{6}Z|\d{8})_\d+_[A-Z]{3}(_p?\d+)?\.(jpg|png)$", RegexOptions.IgnoreCase);
         static readonly JsonSerializerOptions Json = new()
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -226,7 +226,7 @@ namespace BeatLedger
                 /* The chart by its index in charts.js; a chart missing there by its title, difficulty, level and song id */
                 object chart = chartIndex.TryGetValue((p.SongId, p.Difficulty), out var ci) ? ci : new object[] { p.Title, p.Difficulty, p.Level, p.SongId };
                 /* [local date, chart, flags (1 first, 2 lamp, 4 DJ LEVEL, 8 EX, 16 miss), lamp before, after, DJ LEVEL before, after,
-                    EX before, after, miss before, after, compared with (bases), options, 1 when there is an image (images/<page key>.jpg),
+                    EX before, after, miss before, after, compared with (bases), options, 1 / 2 when there is an image (images/<page key>.jpg / .png),
                     n of the page key when not 1, DOUBLE BATTLE category (index in db.js + 1; the chart is then the SP chart),
                     the player's comment on the play (client.json PbHtmlComments)].
                    The order of the rows is the order of the plays (the page sorts a day by it) */
@@ -234,7 +234,7 @@ namespace BeatLedger
                 int? dbCat = p.Battle ? Array.FindIndex(DoubleBattle.Categories, c => c.code == p.DbCategory) + 1 : null;
                 return Row(u.Local.ToString("yyyy-MM-dd"), chart, flags, u.PrevLamp, u.NewLamp, u.PrevGrade, u.NewGrade ?? p.Grade,
                     u.PrevEx, p.ExScore, u.PrevMiss, p.MissCount, Math.Max(0, Array.IndexOf(bases, u.Basis)), options.IndexOf(p.Options ?? ""),
-                    images.ContainsKey(u.Play) ? 1 : null, n > 1 ? n : (dbCat != null ? 0 : null), dbCat,
+                    images.TryGetValue(u.Play, out var img) ? (img.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? 2 : 1) : null, n > 1 ? n : (dbCat != null ? 0 : null), dbCat,
                     comments ? p.Comment : null);
             }).ToList(), last: true);
             return sb.Append("};\n").ToString();
@@ -482,14 +482,14 @@ namespace BeatLedger
             var unsupported = new List<string>();
             foreach (var (play, key) in wanted)
             {
-                var name = key + ".jpg";
-                var dest = Path.Combine(imageDir, name);
-                bool exists = File.Exists(dest);
+                /* The image already written: .jpg, or .png (オリジナルのまま of a PNG screenshot) */
+                var name = File.Exists(Path.Combine(imageDir, key + ".png")) && !File.Exists(Path.Combine(imageDir, key + ".jpg")) ? key + ".png" : key + ".jpg";
+                bool exists = File.Exists(Path.Combine(imageDir, name));
                 /* An image of the first versions, named by the UTC play time: renamed (the site shows no play times) */
                 var old = Path.Combine(imageDir, ScreenshotStore.KeyOf(play) + ".jpg");
                 if (!exists && File.Exists(old))
                 {
-                    File.Move(old, dest);
+                    File.Move(old, Path.Combine(imageDir, name));
                     exists = true;
                 }
                 /* Deleted from Beat Ledger: neither the core (its list was received) nor the local cache has it any more.
@@ -517,7 +517,7 @@ namespace BeatLedger
                     if (exists) { images[play] = name; } else { missing++; }
                     continue;
                 }
-                var status = await Task.Run(() => WriteImage(src, dest, mask, play, format));
+                var (status, ext) = await Task.Run(() => WriteImage(src, Path.Combine(imageDir, key), mask, play, format));
                 if (status == null)
                 {
                     /* The rivals' names could not be hidden: not published (tried again by the next export) */
@@ -525,7 +525,8 @@ namespace BeatLedger
                     missing++;
                     continue;
                 }
-                images[play] = name;
+                /* The one of the other format, if any, is no longer used (deleted below) */
+                images[play] = key + ext;
                 written++;
             }
             if (unsupported.Count > 0)
@@ -539,17 +540,36 @@ namespace BeatLedger
         /// <summary>
         /// The screenshot as JPEG of the width and quality asked (made narrower only, keeping the shape), with the rivals' names hidden
         /// when asked (kept as it is when the screen has no rival panel). Nothing is written, and null returned, when the names should be
-        /// there but were not found (ResultMask.MaybeUnsupported)
+        /// there but were not found (ResultMask.MaybeUnsupported). オリジナルのまま (ImageSettings.Original): the screenshot's own file as
+        /// it is (PNG stays PNG), or, when the names were painted over, saved again as PNG (a PNG screenshot) (PngWriter) or JPEG of quality 95.
+        /// dest is the path without the extension; returns the extension written
         /// </summary>
-        static ResultMask.Status? WriteImage(string src, string dest, bool mask, PlayRow play, ImageSettings format)
+        static (ResultMask.Status? status, string ext) WriteImage(string src, string dest, bool mask, PlayRow play, ImageSettings format)
         {
-            var tmp = dest + ".tmp";
             var status = ResultMask.Status.Masked;
+            string ext = ".jpg", tmp;
             using (var original = Image.FromStream(new MemoryStream(File.ReadAllBytes(src))))
             {
                 using var masked = mask ? ResultMask.Apply(original, out status) : null;
-                if (mask && ResultMask.MaybeUnsupported(status, play)) { return null; }
+                if (mask && ResultMask.MaybeUnsupported(status, play)) { return (null, null); }
                 var image = masked ?? original;
+                if (format.Original)
+                {
+                    bool png = !original.RawFormat.Equals(ImageFormat.Jpeg);
+                    ext = png ? ".png" : ".jpg";
+                    tmp = dest + ext + ".tmp";
+                    if (masked == null && (png ? original.RawFormat.Equals(ImageFormat.Png) : true)) { File.Copy(src, tmp, true); }
+                    else if (png)
+                    {
+                        /* Filtered and deflated like the screenshot itself (GDI+'s PNG is about 1.5 times as large) */
+                        using var copy = image is Bitmap ? null : new Bitmap(image);
+                        PngWriter.Save(image as Bitmap ?? copy, tmp, System.IO.Compression.CompressionLevel.Optimal);
+                    }
+                    else { SaveJpeg(image, tmp, 95); }
+                    File.Move(tmp, dest + ext, true);
+                    return (status, ext);
+                }
+                tmp = dest + ext + ".tmp";
                 bool resize = format.Width > 0 && image.Width > format.Width;
                 if (masked == null && !resize && original.RawFormat.Equals(ImageFormat.Jpeg) && format.Quality >= ImageSettings.Standard.Quality)
                 {
@@ -558,14 +578,19 @@ namespace BeatLedger
                 else
                 {
                     using var resized = resize ? Resize(image, format.Width) : null;
-                    var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
-                    using var parameters = new EncoderParameters(1);
-                    parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)format.Quality);
-                    (resized ?? image).Save(tmp, codec, parameters);
+                    SaveJpeg(resized ?? image, tmp, format.Quality);
                 }
             }
-            File.Move(tmp, dest, true);
-            return status;
+            File.Move(tmp, dest + ext, true);
+            return (status, ext);
+        }
+
+        static void SaveJpeg(Image image, string path, int quality)
+        {
+            var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+            using var parameters = new EncoderParameters(1);
+            parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
+            image.Save(path, codec, parameters);
         }
 
         static Bitmap Resize(Image image, int width)

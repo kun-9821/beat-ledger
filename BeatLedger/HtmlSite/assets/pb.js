@@ -82,7 +82,7 @@
     r.y = r.t.slice(0, 4);
     /* The row in the address (#pb/2026-11/20261111_10041_SPH) and its image: date, song id, chart (_2, _3 ... for later ones of the same day) */
     r.key = r.t.replace(/\D/g, '') + '_' + (r.song || '') + '_' + r.df + (at(a, 14) ? '_' + a[14] : '');
-    r.img = at(a, 13) ? 'images/' + r.key + '.jpg' : null;
+    r.img = at(a, 13) ? 'images/' + r.key + (a[13] === 2 ? '.png' : '.jpg') : null;
     r.n = at(a, 14) || 1;
     return r;
   });

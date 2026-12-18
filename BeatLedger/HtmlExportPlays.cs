@@ -33,7 +33,7 @@ namespace BeatLedger
         /// window.RSM_PLAYS: every play of the player, newest first, without the time of day (the rows are in the order of the plays).
         /// [local date, chart (index in charts.js, else [title, difficulty, level, song id]), lamp code (lampNames), DJ LEVEL, EX, miss,
         ///  PG, GR, GD, BAD, POOR, CB, FAST, SLOW, gauge %, options (index), end (ends index: 落ち / 閉じた ...), where it ended (DEAD),
-        ///  image name (images/<name>.jpg), n of its 自己ベスト更新 row's key (1, 2 ...) when the play is an update,
+        ///  image file name (images/<name>: .jpg, or .png for オリジナルのまま of a PNG screenshot), n of its 自己ベスト更新 row's key (1, 2 ...) when the play is an update,
         ///  DOUBLE BATTLE category (index in db.js + 1; the chart is then the SP chart), the player's comment (PbHtmlComments)]
         /// </summary>
         static string PlaysData(List<PlayRow> plays, List<PbUpdate> updates, Dictionary<PbUpdate, (string key, int n)> keys,
@@ -56,7 +56,7 @@ namespace BeatLedger
                 return Row(p.Time.ToLocalTime().ToString("yyyy-MM-dd"), chart, p.Lamp, p.Grade, p.ExScore, p.MissCount,
                     p.PGreat, p.Great, p.Good, p.Bad, p.Poor, p.ComboBreak, p.Fast, p.Slow, p.GaugePercent,
                     options.IndexOf(p.Options ?? ""), end == "" ? null : ends.IndexOf(end), p.EndText == "" ? null : p.EndText,
-                    images.TryGetValue(p, out var img) ? img[..^4] : null, pbN.TryGetValue(p, out var n) ? n : null,
+                    images.TryGetValue(p, out var img) ? img : null, pbN.TryGetValue(p, out var n) ? n : null,
                     dbCat, comments ? p.Comment : null);
             }).ToList();
             sb.Append("\"ends\": ").Append(Line(ends)).Append(",\n");
@@ -105,18 +105,19 @@ namespace BeatLedger
             }
             catch (ArgumentException) { /* not a path */ }
             var existing = imageDir != null && Directory.Exists(imageDir)
-                ? Directory.GetFiles(imageDir, "*.jpg").Where(f => ImageName.IsMatch(Path.GetFileName(f))).Select(f => new FileInfo(f))
+                ? Directory.GetFiles(imageDir).Where(f => ImageName.IsMatch(Path.GetFileName(f))).Select(f => new FileInfo(f))
                     .ToDictionary(f => f.Name, f => f.Length, StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             /* The images there now (deleted by the export when no longer used) and the ones to write */
-            var has = wanted.Where(w => existing.ContainsKey(w.name + ".jpg") || ScreenshotStore.Has(w.play)).ToList();
+            string Existing(string key) => existing.ContainsKey(key + ".jpg") ? key + ".jpg" : existing.ContainsKey(key + ".png") ? key + ".png" : null;
+            var has = wanted.Where(w => Existing(w.name) != null || ScreenshotStore.Has(w.play)).ToList();
             long newBytes = format.EstimateBytes();
             int pbImages = 0, playImageCount = 0, newPb = 0, newPlay = 0;
             long pbBytes = 0, playBytes = 0;
             foreach (var (play, name) in has)
             {
-                bool kept = !refresh && existing.ContainsKey(name + ".jpg");
-                long bytes = kept ? existing[name + ".jpg"] : newBytes;
+                bool kept = !refresh && Existing(name) != null;
+                long bytes = kept ? existing[Existing(name)] : newBytes;
                 if (!name.Contains("_p")) { pbImages++; pbBytes += bytes; if (!kept) { newPb++; } }
                 else { playImageCount++; playBytes += bytes; if (!kept) { newPlay++; } }
             }
@@ -144,19 +145,23 @@ namespace BeatLedger
 
     /// <summary>
     /// Width (px, 0 = as taken; made narrower only) and JPEG quality of the result screenshots of the HTML export, and the presets of
-    /// the export window
+    /// the export window. Quality 0 is オリジナルのまま (Original): the screenshot's file as it is, PNG staying PNG
     /// </summary>
     public sealed record ImageSettings(int Width, int Quality)
     {
         public static readonly ImageSettings Standard = new(1920, 90);
+        public static readonly ImageSettings OriginalFile = new(0, 0);
         public static readonly (string name, ImageSettings value)[] Presets =
         {
-            ("標準", Standard), ("軽め", new(1600, 80)), ("小さめ", new(1280, 75)),
+            ("標準", Standard), ("軽め", new(1600, 80)), ("小さめ", new(1280, 75)), ("オリジナルのまま", OriginalFile),
         };
 
-        public static ImageSettings Of(ClientSettings s) => new(Math.Max(0, s.HtmlImageWidth), Math.Clamp(s.HtmlImageQuality, 1, 100));
+        public bool Original => Quality == 0;
 
-        public override string ToString() => $"{(Width > 0 ? Width + "px" : "元の大きさ")}・品質 {Quality}";
+        public static ImageSettings Of(ClientSettings s) => s.HtmlImageQuality <= 0 ? OriginalFile
+            : new(Math.Max(0, s.HtmlImageWidth), Math.Min(s.HtmlImageQuality, 100));
+
+        public override string ToString() => Original ? "撮ったまま。PNG は PNG のまま" : $"{(Width > 0 ? Width + "px" : "元の大きさ")}・品質 {Quality}";
 
         /// <summary>
         /// Bytes of a 1920×1080 result screen written with these settings, about. Measured on 12 screens: 1920px q90 490 KB, q80 370 KB,
@@ -164,6 +169,8 @@ namespace BeatLedger
         /// </summary>
         public long EstimateBytes()
         {
+            /* A PNG screenshot as it is: 1.2 GB for 849 */
+            if (Original) { return 1_450_000; }
             (int q, double f)[] quality = { (100, 2.2), (95, 1.35), (90, 1), (85, 0.86), (80, 0.75), (75, 0.69), (70, 0.63), (60, 0.55), (50, 0.48), (30, 0.36), (1, 0.2) };
             int k = Array.FindIndex(quality, x => x.q <= Quality);
             double factor = k <= 0 ? quality[0].f

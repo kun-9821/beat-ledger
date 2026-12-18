@@ -5,7 +5,7 @@ namespace BeatLedger
     /// <summary>
     /// Runs without the window (for the task scheduler):
     ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
-    ///                                [--plays | --no-plays] [--play-images | --no-play-images] [--image-width px] [--image-quality 1-100]
+    ///                                [--plays | --no-plays] [--play-images | --no-play-images] [--image-width px] [--image-quality 1-100 | --image-original]
     ///   (--export-pb: the first name, the same)
     ///   BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
     /// Fetches what the core has newer than the database (songs and charts, scores, clear rates, plays, the list of screenshots;
@@ -34,6 +34,7 @@ namespace BeatLedger
             "                           （省略時は client.json の HtmlExportPlayImages、初期値は載せる。自己ベスト更新の画像は常に載せる）\n" +
             "  --image-width <px>       リザルト画像の幅（縮めるだけ。0 は撮ったまま。省略時は client.json の HtmlImageWidth、初期値 1920）\n" +
             "  --image-quality <1-100>  リザルト画像の JPEG の品質（省略時は client.json の HtmlImageQuality、初期値 90）\n" +
+            "  --image-original         リザルト画像を撮ったままの大きさ・形式で載せる（PNG は PNG のまま。容量は大きい）\n" +
             "                           大きさ・品質を変えても書き出し済みの画像はそのまま（--refresh-images で全部作り直す）\n" +
             "\n" +
             "使い方: BeatLedger.exe --export-csv [出力先フォルダ] [オプション]\n" +
@@ -82,6 +83,7 @@ namespace BeatLedger
                     case "--play-images": playImages = true; break;
                     case "--no-play-images": playImages = false; break;
                     case "--image-width" when i + 1 < args.Length && int.TryParse(args[i + 1], out var w) && w >= 0: imageWidth = w; i++; break;
+                    case "--image-original": imageWidth = 0; imageQuality = 0; break;
                     case "--image-quality" when i + 1 < args.Length && int.TryParse(args[i + 1], out var q) && q is >= 1 and <= 100: imageQuality = q; i++; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
                     case "--help" or "-h" or "/?": Console.WriteLine(Usage + Plugins.PluginHost.CommandUsage()); return 0;

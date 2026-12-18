@@ -10,7 +10,7 @@ namespace BeatLedger
         readonly CheckBox plays = new() { AutoSize = true };
         readonly CheckBox playImages = new() { AutoSize = true, Margin = new Padding(22, 0, 3, 3) };
         /// <summary>The size and JPEG quality of the images: the presets, and the client.json values when they are none of them</summary>
-        readonly ComboBox imageFormat = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+        readonly ComboBox imageFormat = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
         readonly List<ImageSettings> formats = new();
         readonly CheckBox refresh = new() { AutoSize = true, Margin = new Padding(22, 0, 3, 3) };
         readonly Label estimate = new() { AutoSize = true, MaximumSize = new Size(600, 0), Margin = new Padding(3, 4, 3, 3) };
@@ -95,7 +95,7 @@ namespace BeatLedger
             layout.Controls.Add(plays);
             layout.Controls.Add(playImages);
             var imageRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
-            imageRow.Controls.AddRange(new Control[] { new Label { Text = "リザルト画像の大きさ・画質（JPEG）:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, imageFormat });
+            imageRow.Controls.AddRange(new Control[] { new Label { Text = "リザルト画像の大きさ・画質:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, imageFormat });
             layout.Controls.Add(imageRow);
             layout.Controls.Add(refresh);
             layout.Controls.Add(new Label
@@ -153,7 +153,7 @@ namespace BeatLedger
             var exe = Environment.ProcessPath ?? Application.ExecutablePath;
             command.Text = $"{Quote(exe)} --export-html {Quote(Folder)} --player {Names.FormatInfinitasId(playerId)} " +
                 (Plays ? "--plays " + (PlayImages ? "--play-images" : "--no-play-images") : "--no-plays") +
-                $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}";
+                (ImageFormat.Original ? " --image-original" : $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}");
         }
 
         void ShowEstimate()

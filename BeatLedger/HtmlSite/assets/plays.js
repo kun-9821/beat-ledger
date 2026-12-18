@@ -33,7 +33,7 @@
       pg: at(a, 6), gr: at(a, 7), gd: at(a, 8), bd: at(a, 9), pr: at(a, 10), cb: at(a, 11), fast: at(a, 12), slow: at(a, 13), gauge: at(a, 14),
       op: P.options[at(a, 15)] || '', end: P.ends[at(a, 16) || 0] || '', endAt: at(a, 17) || '', pbn: at(a, 19), cm: at(a, 21) || ''
     };
-    r.img = at(a, 18) ? 'images/' + a[18] + '.jpg' : null;
+    r.img = at(a, 18) ? 'images/' + a[18] : null;
     r.db = at(a, 20) ? dbCodes[a[20] - 1] || null : null;
     if (r.db) { r.df = 'DB' + r.df.charAt(2); }
     r.dfs = r.db ? r.df + '（' + RSM.sideName(r.db) + '）' : r.df;
