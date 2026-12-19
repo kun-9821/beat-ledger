@@ -667,7 +667,7 @@
     else if (e.key === 'ArrowRight') { RSM.viewer.move(1); }
   });
 
-  /* #pb/2026-11, #pb/2026-11/20261111_10041_SPH (a row: shown highlighted in the middle of the list),
+  /* #pb/2026-11, #pb/2026-11/20261111_10041_SPH (a row: shown highlighted in the middle of the list; also without the month),
      #pb/2026-11/20261111 (a day: its rows highlighted, the day at the top) */
   RSM.tabs.pb = {
     /* Another tab: the view of several gives the image viewer back (shown over the page again), and an image open is closed */
@@ -677,6 +677,8 @@
     show: function (args) {
       if (args[0] === 'sel') { enterView(args[1] || ''); return; }
       if (state.view) { leaveView(); }
+      /* A row or a day without its month (#pb/20261217_12008_DPL, #pb/20261217): the month from the date */
+      if (/^\d{8}(\d{4})?(_|$)/.test(args[0] || '')) { args = [args[0].slice(0, 4) + '-' + args[0].slice(4, 6), args[0]]; }
       /* No period in the address (the tab button): keep the one selected before */
       var p = args[0] || '';
       if (/^\d{4}(-\d{2})?$/.test(p)) {
