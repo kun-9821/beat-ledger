@@ -43,6 +43,8 @@ namespace BeatLedger
         public bool ScoreBreakdownOneRow { get; set; }
         /// <summary>統計's bars: colored by DJ LEVEL (false: by clear lamp)</summary>
         public bool StatsBarsDjLevel { get; set; }
+        /// <summary>統計's bars: lamp / dj / pair (both bars in each row) / split (the clear lamp table, then the DJ LEVEL one); null: by StatsBarsDjLevel</summary>
+        public string StatsBarsColor { get; set; }
         /// <summary>統計's bars: the bars' lengths by the number of charts (false: every bar as long, by the shares)</summary>
         public bool StatsBarsByCount { get; set; }
         /// <summary>統計's bars: the rows from the last to the first (the total stays last)</summary>

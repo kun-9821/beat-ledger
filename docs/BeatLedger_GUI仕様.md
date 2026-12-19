@@ -94,13 +94,13 @@ SP / DP のサブタブ。左にフォルダのツリー、右に選んだフォ
 SP / DP のサブタブ。帯グラフと4つの表: 全体（譜面種別）・Lv別・シリーズ別・フォルダ×譜面種別（左のツリーで選んだフォルダ）。
 
 - **帯グラフ**（最初のサブタブ。`StatsBars.cs`）: 左のツリー（フォルダ×譜面種別とは別の選択。初めは Lv別）でグループを選ぶとそのフォルダごと（難易度表なら段ごと）に、フォルダを選ぶとその譜面の種類ごと（続けて「最上位譜面」「DJP対象」（曲スコア一覧の「譜面」と同じ決め方。DOUBLE BATTLE は最上位譜面だけ））に、1行1本の横棒グラフを並べ、最後に「合計」の行（グループなら、どれかのフォルダに入る譜面を1回ずつ）。棒は曲スコア一覧の内訳と同じ区分・色・文字（`LampBars.cs`）
-  - **色**: クリアランプ（FC・EXH・HARD・CLEAR・EASY・ASSIST・FAILED・NO PLAY。PERFECT は FC）か DJ LEVEL（AAA以上・AA〜F・NO PLAY。MAX は AAA以上 に含める）
+  - **色**: クリアランプ（FC・EXH・HARD・CLEAR・EASY・ASSIST・FAILED・NO PLAY。PERFECT は FC）か DJ LEVEL（AAA以上・AA〜F・NO PLAY。MAX は AAA以上 に含める）。「両方（行ごと）」は1行にクリアランプと DJ LEVEL の2本を上下に並べ（棒を少し細くし、棒の左に「クリア」「DJ LV」、名前と譜面数は1本目の高さに。見出しの右の割合も2段）、「両方（上下）」はクリアランプの表の下に DJ LEVEL の表を出す（それぞれ左上に「クリア」「DJ LV」の見出し）。右の割合の列の数が違うときは、少ないほうの右を空けて棒の右端をそろえる
   - **長さ**: 割合（どの行も同じ長さ）か譜面数（いちばん多い行に合わせた長さ。合計の行は出さない）
   - **逆順**: フォルダ・譜面の種類の行を下から並べる（難易度表の段を難しい順に、など。合計の行は最後のまま）
-  - **右の割合 ▼**: 棒の右に出す割合を選ぶ（クリアランプは PLAYED（FAILED 以上）・ASSIST・EASY・CLEAR・HARD・EXH・FC の「以上」、DJ LEVEL は PLAYED（スコアあり＝EX が 1 以上）・A・AA・AAA・MAX-（AAA で EX が最大の 17/18 以上、と MAX）の「以上」と MAX。初期値は PLAYED・FC・MAX を除く全部。幅が足りないときは減らす）。割合のセルにマウスを乗せると件数（AAA・MAX- の列は MAX・MAX-・AAA+（MAX- 未満の AAA）の内訳、EXH の列は PERFECT の数も）、クリックでその譜面の一覧（内訳は一覧の見出しにも）
+  - **右の割合 ▼**: 棒の右に出す割合を選ぶ（両方を出しているときは「クリア」「DJ LV」の下に両方の区分。クリアランプは PLAYED（FAILED 以上）・ASSIST・EASY・CLEAR・HARD・EXH・FC の「以上」、DJ LEVEL は PLAYED（スコアあり＝EX が 1 以上）・A・AA・AAA・MAX-（AAA で EX が最大の 17/18 以上、と MAX）の「以上」と MAX。初期値は PLAYED・FC・MAX を除く全部。幅が足りないときは減らす）。割合のセルにマウスを乗せると件数（AAA・MAX- の列は MAX・MAX-・AAA+（MAX- 未満の AAA）の内訳、EXH の列は PERFECT の数も）、クリックでその譜面の一覧（内訳は一覧の見出しにも）
   - 数える譜面・割合の分母は、上の「表示」（自分・ライバル）・「時点」・「割合の分母に未解禁の譜面を含める」に従う（含めないときは LOCKED・NOT DISPLAYED を数えない。含めるときは「未解禁」として右端に足す）。フォルダの名前と譜面数（数えた譜面）も出す。譜面の無いフォルダの行は出さない
   - 棒の部分にマウスを乗せると件数・割合と「〜以上」（AAA以上 は MAX・MAX-・AAA+ の内訳も）、クリックでその譜面の一覧（見出しに内訳）。列（名前・譜面数・右の割合）の仕切りはドラッグで動かせ、ダブルクリックで文字に合わせた幅に戻る。フォルダの名前のクリックで、そのフォルダを選ぶ（譜面の種類ごとの棒になる）
-  - 色・長さ・逆順・右の割合・列の幅は `client.json` の `StatsBarsDjLevel` / `StatsBarsByCount` / `StatsBarsReverse` / `StatsBarsLampColumns` / `StatsBarsDjColumns` / `StatsBarsNameWidth` / `StatsBarsCountWidth` / `StatsBarsShareWidth`（SP・DP・DB で共通）。Excel の書き出しでは「帯グラフ」のシートに、行ごとの区分の件数と右の割合（今の色の区分・並び順で）
+  - 色・長さ・逆順・右の割合・列の幅は `client.json` の `StatsBarsColor` / `StatsBarsByCount` / `StatsBarsReverse` / `StatsBarsLampColumns` / `StatsBarsDjColumns` / `StatsBarsNameWidth` / `StatsBarsCountWidth` / `StatsBarsShareWidth`（SP・DP・DB で共通）。Excel の書き出しでは「帯グラフ」のシートに、行ごとの区分の件数と右の割合（今の色の区分・並び順で。両方を出しているときは「帯グラフ_クリア」「帯グラフ_DJ LV」の2枚）
   - グループのフォルダの譜面は1回の読み取りで集める（`ScoreDatabase.GetChartsInFolders`。条件の壊れたフォルダがあれば1つずつ）
 
 - 行: 譜面数・解禁済み譜面数・1譜面の最大 DJ POINT・DJ POINT 合計（全譜面／曲ごとの最高譜面のみ）・プレー回数の合計・全国クリアレートの平均・クリアマークごとの数と「以上」の割合・DJ LEVEL ごとの数と「以上」の割合

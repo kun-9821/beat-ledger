@@ -42,7 +42,7 @@
         public IEnumerable<ExcelSheet> ExportSheets(string prefix)
         {
             var at = AsOfLabel;
-            yield return bars.ExportSheet(prefix + "帯グラフ", at);
+            foreach (var sheet in bars.ExportSheets(prefix + "帯グラフ", at)) { yield return sheet; }
             yield return overall.ExportSheet(prefix + "全体", at);
             yield return byLevel.ExportSheet(prefix + "Lv別", at);
             yield return bySeries.ExportSheet(prefix + "シリーズ別", at);

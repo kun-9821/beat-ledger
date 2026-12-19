@@ -163,31 +163,36 @@
   }
 
   /* 帯グラフ (as the client's StatsBars): a group's folders as rows, or a folder's chart types (with each song's highest chart and the
-     DJ POINT charts), each a stacked bar by clear lamp or DJ LEVEL (the breakdown's colors), the shares "or better" at the right
+     DJ POINT charts), each a stacked bar by clear lamp or DJ LEVEL (the breakdown's colors; 両方（行ごと）: both bars in each row,
+     両方（上下）: the clear lamp table, then the DJ LEVEL one), the shares "or better" at the right
      (those checked in 右の割合: ASSIST .. EXH / A .. MAX- by default, EASY・HARD / AA・AAA on a phone). Its own folder selection (bars.sel / open). The
      options and the columns' widths (dragged on the header; a double click fits again) are remembered by the viewer's browser */
   var BARS_KEY = 'rsm.statsBars';
   var bars = (function () {
-    var b = { sel: '', open: {}, dj: false, count: false, reverse: false, cols: { lamp: null, dj: null }, w: {} };
+    var b = { sel: '', open: {}, color: 'lamp', count: false, reverse: false, cols: { lamp: null, dj: null }, w: {} };
     try {
       var saved = JSON.parse(localStorage.getItem(BARS_KEY) || '{}') || {};
-      b.dj = !!saved.dj; b.count = !!saved.count; b.reverse = !!saved.reverse;
+      b.color = ['lamp', 'dj', 'pair', 'split'].indexOf(saved.color) >= 0 ? saved.color : saved.dj ? 'dj' : 'lamp'; b.count = !!saved.count; b.reverse = !!saved.reverse;
       if (saved.cols) { b.cols.lamp = saved.cols.lamp || null; b.cols.dj = saved.cols.dj || null; }
       if (saved.w) { b.w = saved.w; }
     } catch (e) { /* the defaults */ }
     return b;
   })();
   function saveBars() {
-    try { localStorage.setItem(BARS_KEY, JSON.stringify({ dj: bars.dj, count: bars.count, reverse: bars.reverse, cols: bars.cols, w: bars.w })); } catch (e) { /* only for this visit */ }
+    try { localStorage.setItem(BARS_KEY, JSON.stringify({ color: bars.color, count: bars.count, reverse: bars.reverse, cols: bars.cols, w: bars.w })); } catch (e) { /* only for this visit */ }
   }
   var barSegs = [], shareCells = [];
-  function barName() { return bars.dj ? 'DJ LEVEL' : 'クリアランプ'; }
-  function allShares() { return bars.dj ? RSM.BD_DJ_SHARES : RSM.BD_LAMP_SHARES; }
-  /* The shares shown, in the fixed order */
-  function shares() {
-    var picked = bars.dj ? bars.cols.dj : bars.cols.lamp;
-    if (!picked) { picked = phone.matches ? (bars.dj ? ['AA', 'AAA'] : ['EASY', 'HARD']) : allShares().filter(function (x) { return !x[3]; }).map(function (x) { return x[0]; }); }
-    return allShares().filter(function (x) { return picked.indexOf(x[0]) >= 0; });
+  var LAMP = 'クリアランプ', DJ = 'DJ LEVEL';
+  /* The bars of each row (両方（行ごと）) or of the tables one after the other (両方（上下）) */
+  function barList() { return bars.color === 'dj' ? [DJ] : bars.color === 'lamp' ? [LAMP] : [LAMP, DJ]; }
+  /* The short name of a bar beside it or above its table */
+  function tagOf(bar) { return bar === DJ ? 'DJ LV' : 'クリア'; }
+  function allShares(bar) { return bar === DJ ? RSM.BD_DJ_SHARES : RSM.BD_LAMP_SHARES; }
+  /* A bar's shares shown, in the fixed order */
+  function shares(bar) {
+    var dj = bar === DJ, picked = dj ? bars.cols.dj : bars.cols.lamp;
+    if (!picked) { picked = phone.matches ? (dj ? ['AA', 'AAA'] : ['EASY', 'HARD']) : allShares(bar).filter(function (x) { return !x[3]; }).map(function (x) { return x[0]; }); }
+    return allShares(bar).filter(function (x) { return picked.indexOf(x[0]) >= 0; });
   }
   /* The first folder selection: the level group */
   function defaultBarSel() {
@@ -249,11 +254,18 @@
     applyWidths(fit);
   }
   function renderBars() {
-    var bar = barName(), sh = shares(), title = RSM.sideName(state.side) + ' ' + barsTitle();
-    RSM.seg($('st-bcolor'), bars.dj ? 'dj' : 'lamp', function (v) { bars.dj = v === 'dj'; saveBars(); render(); });
+    var list = barList(), title = RSM.sideName(state.side) + ' ' + barsTitle();
+    var sets = {};
+    list.forEach(function (bar) { sets[bar] = shares(bar); });
+    /* Every line has as many share cells (empty ones after the fewer), so that the bars end at the same place */
+    var nCols = Math.max.apply(null, list.map(function (bar) { return sets[bar].length; }));
+    var pair = bars.color === 'pair', blocks = bars.color === 'split' ? list.map(function (bar) { return [bar]; }) : [list];
+    RSM.seg($('st-bcolor'), bars.color, function (v) { bars.color = v; saveBars(); render(); });
     RSM.seg($('st-blen'), bars.count ? 'count' : 'rate', function (v) { bars.count = v === 'count'; saveBars(); render(); });
-    $('st-bcols-list').innerHTML = allShares().map(function (x) {
-      return '<label><input type="checkbox" value="' + esc(x[0]) + '"' + (sh.indexOf(x) >= 0 ? ' checked' : '') + '> ' + esc(RSM.shareText(x)) + '</label>';
+    $('st-bcols-list').innerHTML = list.map(function (bar) {
+      return (list.length > 1 ? '<div class="sb-cols-head">' + tagOf(bar) + '</div>' : '') + allShares(bar).map(function (x) {
+        return '<label><input type="checkbox" data-bar="' + bar + '" value="' + esc(x[0]) + '"' + (sets[bar].indexOf(x) >= 0 ? ' checked' : '') + '> ' + esc(RSM.shareText(x)) + '</label>';
+      }).join('');
     }).join('');
     $('st-breverse').checked = bars.reverse;
     var items = barItems();
@@ -269,25 +281,41 @@
     $('st-caption').textContent = !bars.sel ? 'フォルダを選択してください' : title + (total ? ': ' + RSM.n0(total.rows.length) + ' 譜面' : '');
     if (!items.length) { $('st-bars').innerHTML = '<div class="bd-empty">譜面がありません</div>'; return; }
     var grip = function (c) { return '<span class="sb-grip" data-c="' + c + '" title="ドラッグで列の幅を変えます（ダブルクリックで元の幅）"></span>'; };
-    var h = '<div class="sb-row sb-head"><span class="sb-name">' + grip('name') + '</span><span class="sb-n">譜面数' + grip('n') + '</span><span class="sb-cell"></span>'
-      + sh.map(function (x, k) { return '<span class="sb-s">' + (k === 0 ? grip('s') : '') + RSM.wn(RSM.shareHead(x), x[0]) + '</span>'; }).join('') + '</div>';
-    items.forEach(function (it, i) {
-      var c = counted[i];
-      var name = it.key ? '<button type="button" class="sb-link" data-k="' + it.key + '" title="' + esc(it.label) + '（タップで譜面の種類ごとに表示）">'
-        + RSM.wn(it.label, RSM.shortMark(it.label)) + '</button>' : RSM.wn(it.label, RSM.shortMark(it.label));
-      h += '<div class="sb-row' + (it.total ? ' total' : '') + '"><span class="sb-name">' + name + '</span><span class="sb-n">' + RSM.n0(c.length) + '</span>'
-        + '<span class="sb-cell">' + (c.length
+    var pad = function (k) { var e = ''; for (; k < nCols; k++) { e += '<span class="sb-s"></span>'; } return e; };
+    var tag = function (bar) { return pair ? '<span class="sb-tag">' + tagOf(bar) + '</span>' : ''; };
+    /* One bar's line: (両方（行ごと）: its name,) the bar and its shares */
+    function line(bar, it, c) {
+      var sh = sets[bar];
+      return tag(bar) + '<span class="sb-cell">' + (c.length
           ? '<span class="bd-bar" style="width:' + (bars.count ? (c.length / max * 100).toFixed(2) : 100) + '%">'
             + RSM.bdSegments(bar, c, title + ' / ' + it.label, barSegs) + '</span>'
-          : '<span class="bd-empty">解禁済みの譜面がありません</span>') + '</span>'
+          : (bar === list[0] ? '<span class="bd-empty">解禁済みの譜面がありません</span>' : '')) + '</span>'
         + sh.map(function (x) {
           if (!c.length) { return '<span class="sb-s">-</span>'; }
           var rows = c.filter(x[1]), detail = x[0] === 'MAX' ? null : RSM.bdDetail(rows, bar);
           shareCells.push({ title: title + ' / ' + it.label + ' / ' + bar + ': ' + RSM.shareText(x) + (detail ? '（' + detail + '）' : ''), rows: rows });
           return '<span class="sb-s sb-sc" data-i="' + (shareCells.length - 1) + '" title="' + esc(it.label + '\n' + RSM.shareText(x) + ': ' + RSM.n0(rows.length) + ' / '
             + RSM.n0(c.length) + ' 譜面' + (detail ? '\nうち ' + detail : '') + '\nクリックで譜面の一覧') + '">' + RSM.bdPct(rows.length, c.length) + '</span>';
-        }).join('')
-        + '</div>';
+        }).join('') + pad(sh.length);
+    }
+    var h = '';
+    blocks.forEach(function (bs, bi) {
+      var heads = bs.map(function (bar, k) {
+        return tag(bar) + '<span class="sb-cell"></span>' + sets[bar].map(function (x, j) {
+          return '<span class="sb-s">' + (j === 0 && k === 0 ? grip('s') : '') + RSM.wn(RSM.shareHead(x), x[0]) + '</span>';
+        }).join('') + pad(sets[bar].length);
+      });
+      var nameHead = blocks.length > 1 ? '<b class="sb-block">' + tagOf(bs[0]) + '</b>' : '';
+      h += '<div class="sb-row sb-head' + (bi > 0 ? ' sb-next' : '') + '"><span class="sb-name">' + nameHead + grip('name') + '</span><span class="sb-n">譜面数' + grip('n') + '</span>'
+        + (bs.length > 1 ? '<span class="sb-lines">' + heads.map(function (x) { return '<span class="sb-line">' + x + '</span>'; }).join('') + '</span>' : heads[0]) + '</div>';
+      items.forEach(function (it, i) {
+        var c = counted[i];
+        var name = it.key ? '<button type="button" class="sb-link" data-k="' + it.key + '" title="' + esc(it.label) + '（タップで譜面の種類ごとに表示）">'
+          + RSM.wn(it.label, RSM.shortMark(it.label)) + '</button>' : RSM.wn(it.label, RSM.shortMark(it.label));
+        h += '<div class="sb-row' + (it.total ? ' total' : '') + (bs.length > 1 ? ' sb-pair' : '') + '"><span class="sb-name">' + name + '</span><span class="sb-n">' + RSM.n0(c.length) + '</span>'
+          + (bs.length > 1 ? '<span class="sb-lines">' + bs.map(function (bar) { return '<span class="sb-line">' + line(bar, it, c) + '</span>'; }).join('') + '</span>' : line(bs[0], it, c))
+          + '</div>';
+      });
     });
     $('st-bars').innerHTML = h;
     fitWidths();
@@ -339,8 +367,10 @@
     RSM.bdFit($('st-bars').querySelectorAll('.bd-seg'));
   });
   $('st-bcols-list').addEventListener('change', function () {
-    var picked = Array.prototype.map.call(this.querySelectorAll('input:checked'), function (x) { return x.value; });
-    if (bars.dj) { bars.cols.dj = picked; } else { bars.cols.lamp = picked; }
+    var pick = function (bar) {
+      return Array.prototype.map.call(document.querySelectorAll('#st-bcols-list input[data-bar="' + bar + '"]:checked'), function (x) { return x.value; });
+    };
+    barList().forEach(function (bar) { if (bar === DJ) { bars.cols.dj = pick(bar); } else { bars.cols.lamp = pick(bar); } });
     saveBars();
     render();
   });

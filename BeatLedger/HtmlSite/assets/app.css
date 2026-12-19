@@ -208,6 +208,19 @@ td.maxm { color: #e67800; }
 #st-bcols-list { position: absolute; z-index: 5; top: 100%; left: 0; margin-top: 2px; padding: 6px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 12px rgba(0,0,0,.15); white-space: nowrap; }
 #st-bcols-list label { display: block; padding: 2px 0; }
 .sb-s { position: relative; flex: none; width: var(--sb-s-w, auto); box-sizing: border-box; padding-left: 4px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 両方（行ごと）: the name and count beside two lines (クリア / DJ LV) of thinner bars; 両方（上下）: a gap before the second table */
+.sb-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 3px 0; }
+.sb-line { display: flex; align-items: center; gap: 8px; min-height: 21px; }
+.sb-head .sb-line { min-height: 17px; }
+.sb-row.sb-pair { align-items: flex-start; }
+.sb-pair > .sb-name, .sb-pair > .sb-n { line-height: 21px; padding-top: 3px; }
+.sb-pair .bd-bar { height: 16px; }
+.sb-pair .bd-seg { line-height: 16px; font-size: 11px; }
+.sb-tag { flex: none; width: 3.4em; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.sb-row.sb-next { margin-top: 18px; }
+.sb-block { color: var(--fg, inherit); font-size: 13px; }
+.sb-cols-head { font-weight: 700; margin: 4px 0 2px; color: var(--muted); }
+.sb-cols-head:first-child { margin-top: 0; }
 table { border-collapse: collapse; width: max-content; min-width: 100%; }
 th, td { border: 1px solid var(--line); padding: 3px 6px; white-space: nowrap; }
 th {
