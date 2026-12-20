@@ -1,27 +1,28 @@
 namespace BeatLedger
 {
     /// <summary>
-    /// A round orange "!" that explains something without taking a line: the text shows while the mouse is on it, and a click keeps it shown
-    /// until the next click anywhere (the mark too), Esc, leaving the tab or the window
+    /// A round orange "!" (or a blue "i" for a plain explanation) that explains something without taking a line: the text shows while the
+    /// mouse is on it, and a click keeps it shown until the next click anywhere (the mark too), Esc, leaving the tab or the window
     /// </summary>
     public sealed class HelpMark : Label
     {
-        readonly string text;
+        public static readonly Color InfoColor = Color.FromArgb(42, 111, 219);
+        string text;
         readonly ToolTip hoverTip = new() { AutoPopDelay = 30000, InitialDelay = 200 };
         readonly ToolTip pinnedTip = new();
         ClickAway filter;
         Form form;
 
-        public HelpMark(string text)
+        public HelpMark(string text, bool info = false)
         {
             this.text = text;
-            Text = "!";
+            Text = info ? "i" : "!";
             AutoSize = false;
             Size = new Size(18, 18);
             TextAlign = ContentAlignment.MiddleCenter;
             Font = new Font(Font.FontFamily, 9f, FontStyle.Bold);
             ForeColor = Color.White;
-            BackColor = Color.FromArgb(230, 140, 0);
+            BackColor = info ? InfoColor : Color.FromArgb(230, 140, 0);
             Cursor = Cursors.Hand;
             var circle = new System.Drawing.Drawing2D.GraphicsPath();
             circle.AddEllipse(0, 0, Width, Height);
@@ -43,6 +44,20 @@ namespace BeatLedger
         }
 
         bool Pinned => filter != null;
+
+        /// <summary>The text shown (changed while shown: shown again)</summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public string HelpText
+        {
+            get => text;
+            set
+            {
+                if (value == text) { return; }
+                text = value ?? "";
+                hoverTip.SetToolTip(this, text);
+                if (Pinned) { pinnedTip.Show(text, this, 0, Height + 2); }
+            }
+        }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {

@@ -24,9 +24,10 @@
         readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
         int? SelectedRival => player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
         /* As of a past day: the day (null = now) and the player whose history it is */
-        readonly DateTimePicker asOfPicker = new() { Format = DateTimePickerFormat.Short, Width = 110 };
+        readonly DateTimePicker asOfPicker = new() { Format = DateTimePickerFormat.Short, Width = 135 };
         readonly Button asOfNow = new() { Text = "現在", AutoSize = true };
-        readonly Label asOfNote = new() { AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText };
+        /// <summary>What 時点 does and what is counted now (orange while a past day is counted)</summary>
+        readonly HelpMark asOfNote = new("", info: true);
         DateTime? asOfDay;
         string historyPlayer;
         bool settingPicker;
@@ -111,14 +112,12 @@
             /* Also the counts of the tree and of the titles (as 未解禁を含める of the score list) */
             chkIncludeLocked.CheckedChanged += async (_, _) => { await ReloadTreeAsync(); await RenderTablesAsync(); await ShowSelectedFolderAsync(); await ShowBarsAsync(); };
 
-            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+            /* One line: 表示 [i] 時点 [i] 未解禁を含める [i]; the explanations in the "i" marks */
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = true };
+            static Control Mark(HelpMark m) { m.Margin = new Padding(2, 7, 14, 0); return m; }
             top.Controls.Add(new Label { Text = "表示:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
             top.Controls.Add(player);
-            top.Controls.Add(new Label
-            {
-                AutoSize = true, Padding = new Padding(8, 6, 0, 0), ForeColor = SystemColors.GrayText,
-                Text = "ライバルを選ぶとライバルの値で集計します（ライバルには未解禁が無いので、分母は全譜面と同じ）",
-            });
+            top.Controls.Add(Mark(new HelpMark("ライバルを選ぶと、ライバルの値で集計します。\nライバルには未解禁が無いので、分母は全譜面と同じです。", info: true)));
             player.Items.Add("自分");
             player.SelectedIndex = 0;
             player.SelectedIndexChanged += (_, _) => { if (db != null) { UpdateAsOfControls(); _ = LoadRowsAsync(); } };
@@ -145,15 +144,18 @@
                 UpdateAsOfControls();
                 if (db != null) { _ = LoadRowsAsync(); }
             };
-            var asOfBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
-            asOfBar.Controls.Add(new Label { Text = "時点:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
-            asOfBar.Controls.Add(asOfPicker);
-            asOfBar.Controls.Add(asOfNow);
-            asOfBar.Controls.Add(asOfNote);
+            top.Controls.Add(new Label { Text = "時点:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
+            top.Controls.Add(asOfPicker);
+            top.Controls.Add(asOfNow);
+            top.Controls.Add(Mark(asOfNote));
+            chkIncludeLocked.Dock = DockStyle.None;
+            chkIncludeLocked.Margin = new Padding(3, 5, 0, 0);
+            chkIncludeLocked.Padding = Padding.Empty;
+            top.Controls.Add(chkIncludeLocked);
+            top.Controls.Add(Mark(new HelpMark("外すと、未解禁（LOCKED・未購入）と選曲画面に出ない曲（NOT DISPLAYED）の譜面を、\n" +
+                "左のツリーのフォルダの件数・表の上の譜面数と、割合の分母から除きます（曲スコア一覧の「未解禁を含める」と同じ）。", info: true)));
 
             Controls.Add(tabs);
-            Controls.Add(chkIncludeLocked);
-            Controls.Add(asOfBar);
             Controls.Add(top);
             Controls.Add(note);
         }
@@ -230,11 +232,11 @@
             bool rival = SelectedRival != null;
             asOfPicker.Enabled = start != null && !rival;
             asOfNow.Enabled = asOfDay != null && !rival;
-            asOfNote.ForeColor = asOfDay != null && !rival ? Color.FromArgb(192, 80, 0) : SystemColors.GrayText;
-            asOfNote.Text = rival ? "ライバルは現在の値だけ（過去の記録はありません）"
-                : start == null ? "自己ベストの履歴がまだありません（Reflux API Server からスコアを同期すると記録が始まります）"
-                : asOfDay is DateTime d ? $"{d:yyyy/MM/dd} 終了時点の自己ベストで集計中（プレー回数は「-」、全国クリアレートは現在の値）"
-                : $"現在の自己ベスト。過去の日付を選ぶとその日の終了時点で集計します（{start.Value.ToLocalTime():yyyy/MM/dd} から）";
+            asOfNote.BackColor = asOfDay != null && !rival ? Color.FromArgb(192, 80, 0) : HelpMark.InfoColor;
+            asOfNote.HelpText = rival ? "ライバルは現在の値だけです（過去の記録はありません）。"
+                : start == null ? "自己ベストの履歴がまだありません（Reflux API Server からスコアを同期すると記録が始まります）。"
+                : asOfDay is DateTime d ? $"{d:yyyy/MM/dd} 終了時点の自己ベストで集計中です。\nプレー回数は「-」、全国クリアレートは現在の値です。「現在」で今の自己ベストに戻ります。"
+                : $"現在の自己ベストで集計しています。\n過去の日付を選ぶと、その日の終了時点の自己ベストで集計します（{start.Value.ToLocalTime():yyyy/MM/dd} から選べます）。";
         }
 
         async Task LoadRowsAsync()
