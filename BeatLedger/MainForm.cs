@@ -34,7 +34,7 @@ namespace BeatLedger
         readonly TextBox txtHost = new() { Width = 160 };
         readonly NumericUpDown numPort = new() { Minimum = 1, Maximum = 65535, Width = 70 };
         readonly TextBox txtKey = new() { Width = 120, UseSystemPasswordChar = true };
-        readonly Button btnConnect = new() { Text = "Reflux接続", AutoSize = true, Margin = new Padding(3, 3, 12, 3) };
+        readonly Button btnConnect = new() { Text = "API接続", AutoSize = true, Margin = new Padding(3, 3, 12, 3) };
         /* The menu bar (hidden with 表示 > メニューバーを表示; then Alt or ≡ shows it for one use) */
         readonly MenuStrip menuBar = new();
         readonly Button btnMenu = new() { Text = "≡", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 3, 6, 3), Visible = false };
@@ -173,7 +173,7 @@ namespace BeatLedger
 
         void BuildLayout()
         {
-            /* One row: (≡ while the menu bar is hidden) (the host, port and key while disconnected) Reflux接続 and the state */
+            /* One row: (≡ while the menu bar is hidden) (the host, port and key while disconnected) API接続 and the state */
             connInputs.Controls.AddRange(new Control[] { NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey });
             csvUi = new InfCsvUi(this, db, settings, run => WithDb(run), SetStatus, ReloadViews);
             foreach (var view in new[] { spCompare, dpCompare })
@@ -191,7 +191,7 @@ namespace BeatLedger
             statusPanel.Controls.AddRange(new Control[]
             {
                 btnMenu, connInputs, btnConnect,
-                NameLabel("Reflux接続"), lblApi,
+                NameLabel("Reflux API"), lblApi,
                 NameLabel("INFアタッチ"), lblAttach,
                 NameLabel("ゲーム"), lblGame,
                 NameLabel("プレー中"), lblCurrent,
@@ -628,7 +628,7 @@ namespace BeatLedger
             api?.Dispose();
             api = null;
             connInputs.Visible = true;
-            btnConnect.Text = "Reflux接続";
+            btnConnect.Text = "API接続";
             miRetry.Enabled = miResync.Enabled = false;
             miConnect.Text = "Reflux API に接続(&C)";
             connTip.SetToolTip(btnConnect, null);

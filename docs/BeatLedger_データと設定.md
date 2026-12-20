@@ -97,7 +97,7 @@ exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・�
 |---|---|---|
 | 起動・終了 | `OnDatabaseOpened` | DB を開いた直後（画面・コマンドラインとも、ほかより先）。プラグインの表を作る・作り直す |
 | | `OnClosing` | 画面を閉じるとき・コマンドラインの終わり（DB はまだ開いている） |
-| | `OnConnectionChanged` | 「Reflux接続」（true）・「切断」（false） |
+| | `OnConnectionChanged` | 「API接続」（true）・「切断」（false） |
 | | `CurrentInfinitasId` | Reflux API Server が今読んでいるプレイヤー |
 | 同期 | `SyncContext.NewPlays` | その同期で取ったプレー（`OnSync` の引数） |
 | 画面 | `AddTab` | Reflux設定の前にタブを足す（画面を作るときに1回だけ作る） |

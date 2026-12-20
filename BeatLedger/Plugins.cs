@@ -183,7 +183,7 @@ namespace BeatLedger.Plugins
         void OnDatabaseOpened(Action<SqliteConnection> handler);
         /// <summary>When the window closes or a command line run ends (the database is still open)</summary>
         void OnClosing(Action handler);
-        /// <summary>The Reflux接続 / 切断 button (true: connecting to the core starts; false: disconnected)</summary>
+        /// <summary>The API接続 / 切断 button (true: connecting to the core starts; false: disconnected)</summary>
         void OnConnectionChanged(Action<bool> handler);
         /// <summary>INFINITAS ID of the player the core reads now (null when not known yet)</summary>
         string CurrentInfinitasId { get; }
