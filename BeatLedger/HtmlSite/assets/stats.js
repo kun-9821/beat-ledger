@@ -415,7 +415,7 @@
     if (isBars) {
       table = null;
       renderBars();
-      RSM.setHash(['stats', state.side, 'bars', bars.sel]);
+      RSM.setHash(['stats', state.side, 'bars', bars.sel, optsPart(true)]);
       return;
     }
     table = tableFor();
@@ -423,12 +423,40 @@
       ? (state.sel ? RSM.folderLabel(state.sel) + ': ' + RSM.chartsOf(state.sel, state.side).length + ' 譜面' : 'フォルダを選択してください')
       : VIEWS[state.view][0]);
     renderTable();
-    RSM.setHash(['stats', state.side, state.view, folder ? state.sel : '']);
+    RSM.setHash(['stats', state.side, state.view, folder ? state.sel : '', optsPart(false)]);
   }
 
   /* The view buttons: shorter on a phone */
   Array.prototype.forEach.call($('st-view').querySelectorAll('button'), function (b) { b.innerHTML = RSM.wn(VIEWS[b.dataset.v][0], VIEWS[b.dataset.v][1]); });
   var DEFAULT_TRANSPOSE = { overall: false, level: false, series: true, folder: false };
+
+  /* The options in the address, as the last part "o=" + flags joined by "." (left out when all are the defaults): lk 割合の分母に未解禁,
+     tr / nt 縦横を入れ替える on / off when not the view's default; for 帯グラフ also dj / pair / split (the colors other than クリアランプ),
+     cnt 譜面数 (the length), rev 逆順. A link opens with them (the 帯グラフ ones are not remembered by the browser until changed there) */
+  function optsPart(isBars) {
+    var f = [];
+    if (state.locked) { f.push('lk'); }
+    if (isBars) {
+      if (bars.color !== 'lamp') { f.push(bars.color); }
+      if (bars.count) { f.push('cnt'); }
+      if (bars.reverse) { f.push('rev'); }
+    } else if (state.transpose[state.view] !== DEFAULT_TRANSPOSE[state.view]) {
+      f.push(state.transpose[state.view] ? 'tr' : 'nt');
+    }
+    return f.length ? 'o=' + f.join('.') : '';
+  }
+  function applyOpts(text, view) {
+    var f = (text || '').replace(/^o=/, '').split('.');
+    function has(x) { return f.indexOf(x) >= 0; }
+    state.locked = has('lk');
+    if (view === 'bars') {
+      bars.color = has('dj') ? 'dj' : has('pair') ? 'pair' : has('split') ? 'split' : 'lamp';
+      bars.count = has('cnt');
+      bars.reverse = has('rev');
+    } else if (DEFAULT_TRANSPOSE.hasOwnProperty(view)) {
+      state.transpose[view] = has('tr') ? true : has('nt') ? false : DEFAULT_TRANSPOSE[view];
+    }
+  }
   /* A phone: the two checks folded under ⚙, the folder tree under the folder's button (closed when a folder is picked) */
   $('st-more').addEventListener('click', function () { $('tab-stats').querySelector('.filters').classList.toggle('open'); });
   var FOLDERS_KEY = 'rsm.statsFolders';
@@ -469,6 +497,10 @@
     show: function (args) {
       if (RSM.sides().indexOf(args[0]) >= 0) { state.side = args[0]; }
       state.view = ['bars', 'overall', 'level', 'series', 'folder'].indexOf(args[1]) >= 0 ? args[1] : state.view;
+      /* The options (#stats/SP/series/o=lk.nt): only with an address that has the side (the tab's button keeps the ones set) */
+      var opts = args.filter(function (a) { return /^o=/.test(a); })[0];
+      if (args[0]) { applyOpts(opts, state.view); }
+      args = args.filter(function (a) { return !/^o=/.test(a); });
       var f = args[2] && RSM.findFolder(args[2]);
       if (f && state.view === 'bars') { bars.sel = args[2]; bars.open[f.group.id] = true; bars.opened = true; } else if (f) { state.sel = args[2]; state.open[f.group.id] = true; }
       render();

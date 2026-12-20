@@ -661,7 +661,8 @@
 
   document.addEventListener('keydown', function (e) {
     if ($('lightbox').hidden) { return; }
-    if (docked() && $('tab-pb').hidden) { return; }
+    /* Docked in a tab that is hidden (自己ベスト更新 or プレー履歴): not shown */
+    if (docked() && $('lightbox').closest('.tab') && $('lightbox').closest('.tab').hidden) { return; }
     if (e.key === 'Escape') { RSM.viewer.close(); }
     else if (e.key === 'ArrowLeft') { RSM.viewer.move(-1); }
     else if (e.key === 'ArrowRight') { RSM.viewer.move(1); }

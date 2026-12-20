@@ -94,6 +94,8 @@ body {
   font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--fg); padding: 3px 10px; border-radius: 4px; cursor: pointer;
 }
 .more.changed { background: var(--select); font-weight: 600; }
+/* The link to the view shown (曲スコア一覧・統計・AC比較): at the right end of the filters */
+.pagelink { margin-left: auto; order: 99; }
 
 .seg { display: inline-flex; flex-wrap: wrap; }
 .seg button {
@@ -329,11 +331,11 @@ table.stats td.x-inf:hover, table.stats td.x-ac:hover, table.stats td.x-same:hov
 tr.chosen td:not(.upd) { background: var(--select); }
 tr.chosen td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .chk { display: none; }
-#tab-pb.picking .chk { display: inline-block; width: 1.3em; }
+#tab-pb.picking .chk, #tab-plays.picking .chk { display: inline-block; width: 1.3em; }
 .chk::before { content: '☐'; }
 tr.chosen .chk::before { content: '☑'; }
-#tab-pb.picking #pb-list tbody tr { user-select: none; }
-#pb-pickmode.on { background: var(--select); font-weight: 600; }
+#tab-pb.picking #pb-list tbody tr, #tab-plays.picking #pl-list tbody tr { user-select: none; }
+#pb-pickmode.on, #pl-pickmode.on { background: var(--select); font-weight: 600; }
 .selbar {
   position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 15; max-width: calc(100% - 16px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; border-radius: 6px;
@@ -341,21 +343,22 @@ tr.chosen .chk::before { content: '☑'; }
 }
 .selbar[hidden], .viewbar[hidden] { display: none; }
 .selbar button { background: #333; color: #fff; border: 1px solid #555; border-radius: 3px; font: inherit; padding: 3px 10px; cursor: pointer; }
-#tab-pb.selecting .listwrap { padding-bottom: 56px; }
+#tab-pb.selecting .listwrap, #tab-plays.selecting .listwrap { padding-bottom: 56px; }
 .viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; background: var(--target); border-bottom: 1px solid var(--line); }
 #tab-pb.viewing .filters, #tab-pb.viewing #pb-tree, #tab-pb.viewing .selbar { display: none; }
 /* プレー履歴: one chart's plays (the score list's double click) without the filters and the tree */
-#tab-plays.viewing .filters, #tab-plays.viewing #pl-tree, #tab-plays.viewing .treesplit { display: none; }
+#tab-plays.viewing .filters, #tab-plays.viewing #pl-tree, #tab-plays.viewing .treesplit, #tab-plays.viewing .selbar { display: none; }
+#pl-list tbody tr[data-i], #pl-list tbody tr.day { cursor: pointer; }
 #pl-list tbody tr[data-i] td.c .pbl { font-size: 12px; }
 .lightbox.docked { position: static; flex: 0 0 50%; min-width: 0; z-index: auto; background: #1b1b1b; }
 /* 上下に並べる (the default, only while viewing the chosen updates; the full list keeps the tree on the left): the list above the result screen. The bar between them is dragged to size them (wide screens; a phone has the
    screen above the list) */
 .split { display: none; }
 @media (min-width: 761px) {
-  #tab-pb.stack.viewing .body { flex-direction: column; }
-  #tab-pb.stack.viewing .lightbox.docked { flex: 0 0 50%; min-height: 0; }
+  #tab-pb.stack.viewing .body, #tab-plays.stack.selview .body { flex-direction: column; }
+  #tab-pb.stack.viewing .lightbox.docked, #tab-plays.stack.selview .lightbox.docked { flex: 0 0 50%; min-height: 0; }
   .split.on { display: block; flex: 0 0 6px; background: var(--line); cursor: col-resize; touch-action: none; }
-  #tab-pb.stack.viewing .split.on { cursor: row-resize; }
+  #tab-pb.stack.viewing .split.on, #tab-plays.stack.selview .split.on { cursor: row-resize; }
   .split.on:hover, .split.drag { background: var(--accent); }
 }
 #tab-pb.viewing #pb-list tbody tr[data-i] { cursor: pointer; }
@@ -407,7 +410,7 @@ tr.chosen .chk::before { content: '☑'; }
   #pl-list { font-size: 13px; }
   #pl-list th, #pl-list td { padding-left: 3px; padding-right: 3px; }
   #pl-list td.title { max-width: max(6em, calc(100vw - 230px)); }
-  #pl-list th:nth-child(1), #pl-list td:nth-child(1) { display: none; }
+  #pl-list th:nth-child(2), #pl-list td:nth-child(2) { display: none; }
   #pl-list tbody tr.day td { display: table-cell; }
   #pl-list tbody tr[data-i] { cursor: pointer; }
   #tab-plays .filters { max-width: 100vw; gap: 6px 8px; }

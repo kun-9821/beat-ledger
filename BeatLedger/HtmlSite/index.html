@@ -100,6 +100,7 @@
     <select id="pl-period" class="narrow-only" aria-label="期間"></select>
     <label><span class="wide-only">種別 </span><select id="pl-side" aria-label="種別"><option value="">すべて</option><option>SP</option><option>DP</option><option value="DB" class="db-only">DB</option></select></label>
     <button type="button" id="pl-more" class="narrow-only more" aria-expanded="false">絞り込み ▼</button>
+    <button type="button" id="pl-pickmode" class="more" title="タップで行を選び、選んだ分だけのリンクを作ります（PC では Ctrl+クリック・Shift+クリックでも選べます）">選択</button>
     <div class="extra">
     <input id="pl-search" type="search" placeholder="曲名・コメントで絞り込み">
     <label><input type="checkbox" id="pl-img"> 画像のあるプレーだけ</label>
@@ -109,6 +110,8 @@
   </div>
   <div id="pl-viewbar" class="viewbar" hidden>
     <span id="pl-viewtext"></span>
+    <button type="button" id="pl-viewcopy" class="more" hidden><span class="wide-only">リンクをコピー</span><span class="narrow-only">リンクコピー</span></button>
+    <button type="button" id="pl-layout" class="more wide-only" hidden title="一覧とリザルト画像の並べ方を切り替えます">左右に並べる</button>
     <button type="button" id="pl-viewexit" class="more"><span class="wide-only">すべてのプレーに戻る</span><span class="narrow-only">全件に戻る</span></button>
   </div>
   <div class="body">
@@ -119,6 +122,12 @@
     </section>
   </div>
   <footer id="pl-summary" class="summary"></footer>
+  <div id="pl-selbar" class="selbar" hidden>
+    <span id="pl-selcount"></span>
+    <button type="button" id="pl-selcopy">リンクをコピー</button>
+    <button type="button" id="pl-selshow">選んだ分だけ表示</button>
+    <button type="button" id="pl-selclear">解除</button>
+  </div>
 </section>
 
 <section id="tab-stats" class="tab" hidden>
@@ -187,6 +196,7 @@
     AC の EX スコアが空欄の譜面は、そのバージョンでプレーしていない譜面（ランプだけが前作から引き継がれている）です。</footer>
 </section>
 
+<div id="pl-split" class="split" title="ドラッグで一覧と画像の大きさを変えます（ダブルクリックで元に戻す）"></div>
 <div id="pb-split" class="split" title="ドラッグで一覧と画像の大きさを変えます（ダブルクリックで元に戻す）"></div>
 <div id="lightbox" class="lightbox" hidden>
   <div class="lb-bar">

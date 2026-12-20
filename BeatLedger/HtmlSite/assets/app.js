@@ -53,6 +53,24 @@
     bar.addEventListener('dblclick', function () { w = 0; apply(0); try { localStorage.removeItem(key); } catch (e) { } });
   });
 
+  /* 曲スコア一覧・統計・AC比較: 🔗 at the right of the filters copies the link to the view shown (the address) */
+  ['scores', 'stats', 'ac'].forEach(function (t) {
+    var filters = $('tab-' + t) && $('tab-' + t).querySelector('.filters');
+    if (!filters) { return; }
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'more pagelink';
+    b.textContent = '🔗';
+    b.title = '今の表示へのリンクをコピー';
+    b.setAttribute('aria-label', '今の表示へのリンクをコピー');
+    b.addEventListener('click', function () {
+      RSM.copyText(location.href, function (ok) {
+        RSM.toast(ok ? 'この表示へのリンクをコピーしました' : 'コピーできませんでした。アドレス欄の URL がこの表示へのリンクです');
+      });
+    });
+    filters.appendChild(b);
+  });
+
   var current = null;
   function route() {
     var parts = decodeURIComponent(location.hash.slice(1)).split('/');

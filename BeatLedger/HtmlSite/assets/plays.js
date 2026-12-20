@@ -1,6 +1,7 @@
 /* プレー履歴 tab (when the export has it: data/plays.js, window.RSM_PLAYS; null when not exported, then the tab isn't shown).
    Every play of the player, newest first, by day (the site has no play times: within a day the newest first, by the order of the plays).
-   A chart's plays only with #plays/chart/<chart index> (the score list's double click) */
+   Like 自己ベスト更新: a link to a play or a day (🔗), and a link to the plays chosen (Ctrl / Shift+click, 選択 on a phone) shown with
+   their result screens beside the list. A chart's plays only with #plays/chart/<chart index> (the score list's double click) */
 (function () {
   'use strict';
   var RSM = window.RSM, $ = RSM.$, esc = RSM.esc;
@@ -15,7 +16,7 @@
   var GRADES = ['F', 'E', 'D', 'C', 'B', 'A', 'AA', 'AAA'];
   var LAMPS = ['NP', 'F', 'AC', 'EC', 'NC', 'HC', 'EX', 'FC', 'PFC'];
   var SHORT = { NP: 'NP', F: 'FAIL', AC: 'AC', EC: 'EC', NC: 'CL', HC: 'HC', EX: 'EXH', FC: 'FC', PFC: 'PFC' };
-  /* Rows shown at once at most (a long period has thousands of plays); the rest after 「さらに表示」 */
+  /* Rows shown at once at most (a long period has thousands of plays); the rest after 「残りも表示」 */
   var LIMIT = 2000;
   function at(a, i) { return a[i] === undefined ? null : a[i]; }
   function N(v) { return v == null ? '' : v; }
@@ -39,12 +40,37 @@
     r.dfs = r.db ? r.df + '（' + RSM.sideName(r.db) + '）' : r.df;
     r.cml = r.cm.replace(/\s*\n\s*/g, ' ');
     r.day = r.t.slice(0, 10);
+    r.dk = r.day.replace(/-/g, '');
     r.ym = r.t.slice(0, 7);
     r.y = r.t.slice(0, 4);
     /* The 自己ベスト更新 row of the play (its key as pb.js makes it) */
-    r.pbKey = r.pbn ? r.t.replace(/\D/g, '') + '_' + (r.song || '') + '_' + r.df + (r.pbn > 1 ? '_' + r.pbn : '') : null;
+    r.pbKey = r.pbn ? r.dk + '_' + (r.song || '') + '_' + r.df + (r.pbn > 1 ? '_' + r.pbn : '') : null;
     return r;
   });
+  /* The key of a play (#plays/2026-12/20261217_12008_DPL_p3): date, song id, chart and _p<m>, m counting the plays of that chart on that
+     day from the first (the 自己ベスト更新 ones too; as the names of the exported images of the plays) */
+  (function () {
+    var count = {};
+    for (var k = rows.length - 1; k >= 0; k--) {
+      var r = rows[k], base = r.dk + '_' + (r.song || '') + '_' + r.df;
+      r.m = count[base] = (count[base] || 0) + 1;
+      r.key = base + '_p' + r.m;
+    }
+  })();
+
+  /* The short id of a play for a link to several (#plays/sel/<id>,...): as 自己ベスト更新's (the day from 2020-01-01, the song id and the
+     chart in one number in base 36), with .2, .3 ... for the later plays of the same chart on the same day */
+  var DIFFS = ['SPB', 'SPN', 'SPH', 'SPA', 'SPL', 'DPB', 'DPN', 'DPH', 'DPA', 'DPL', 'DBB', 'DBN', 'DBH', 'DBA', 'DBL'];
+  var EPOCH = Date.UTC(2020, 0, 1);
+  function shortId(r) {
+    var days = Math.round((Date.UTC(Number(r.day.slice(0, 4)), Number(r.day.slice(5, 7)) - 1, Number(r.day.slice(8, 10))) - EPOCH) / 864e5);
+    var d = DIFFS.indexOf(r.df), song = Number(r.song);
+    if (days < 0 || d < 0 || !(song > 0)) { return r.key; }
+    return ((days * 100000 + song) * 20 + d).toString(36) + (r.m > 1 ? '.' + r.m : '');
+  }
+  var byKey = {}, byShort = {};
+  rows.forEach(function (r) { byKey[r.key] = r; byShort[shortId(r)] = r; });
+  function rowOf(token) { return /^\d{8}_/.test(token) ? byKey[token] : byShort[token.toLowerCase()]; }
 
   var phone = window.matchMedia('(max-width: 760px)');
   var NO_IMAGE = 'このプレーのリザルト画像はありません';
@@ -52,6 +78,8 @@
     return { h: h, cls: 'r', key: function (r) { return r[k] == null ? -1 : r[k]; }, html: function (r) { return esc(N(r[k])); } };
   }
   var COLS = [
+    { h: '', key: function (r) { return r.ord; },
+      html: function (r) { return '<span class="chk"></span><button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
@@ -74,11 +102,14 @@
     { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } }
   ];
 
-  /* chart: the chart (RSM.charts) whose plays are shown instead of the filtered ones (all periods) */
-  var state = { period: null, sort: -1, desc: true, open: {}, chart: null, all: false };
+  /* chart: the chart (RSM.charts) whose plays are shown instead of the filtered ones (all periods).
+     target: the key of the row picked (clicked, or given in the address), or of a day (20261217): its rows.
+     sel: the keys of the rows chosen (kept across the periods); view: the rows of a link to several (#plays/sel/...) */
+  var state = { period: null, sort: -1, desc: true, open: {}, chart: null, all: false, target: '', sel: {}, anchor: null, picking: false, view: null, viewIds: '' };
   var shown = [];
 
   function filtered() {
+    if (state.view) { return state.view.slice(); }
     var c = state.chart;
     if (c) {
       return rows.filter(function (r) { return c.sp != null ? r.db === c.side && r.chart === c.sp : !r.db && r.chart === c.i; });
@@ -92,7 +123,7 @@
     });
   }
   function inPeriod(r) {
-    if (state.chart) { return true; }
+    if (state.chart || state.view) { return true; }
     var p = state.period;
     return !p || (p.length === 4 ? r.y === p : r.ym === p);
   }
@@ -143,6 +174,11 @@
     }).join('') + '</tr>';
   }
 
+  function rowClass(r) {
+    var c = [r.key === state.target ? 'target' : r.dk === state.target ? 'target-day' : '', !state.view && state.sel[r.key] ? 'chosen' : ''].join(' ').trim();
+    return c ? ' class="' + c + '"' : '';
+  }
+
   /* The plays of the period by day (newest first); within a day in the order played, or by the column clicked */
   function renderList(list) {
     var rowsIn = list.filter(inPeriod);
@@ -154,7 +190,7 @@
     });
     dayOrder.sort().reverse();
     shown = [];
-    var h = '', count = 0, cut = false;
+    var h = '', count = 0, cut = false, links = !state.view && !state.chart;
     for (var k = 0; k < dayOrder.length; k++) {
       var d = dayOrder[k], g = days[d];
       if (!state.all && count >= LIMIT) { cut = true; break; }
@@ -169,11 +205,14 @@
       var charts = {}, pbs = 0;
       g.forEach(function (r) { charts[r.ti + '\t' + r.df] = 1; if (r.pbKey) { pbs++; } });
       var date = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
-      h += '<tr class="day"><td colspan="' + COLS.length + '">' + d.replace(/-/g, '/') + '（' + WD[date.getDay()] + '）　' + g.length + ' プレー（'
+      var dk = d.replace(/-/g, '');
+      h += '<tr class="day' + (dk === state.target ? ' target-day' : '') + '" data-d="' + dk + '"><td colspan="' + COLS.length + '">'
+        + (links ? '<button type="button" class="link" title="この日のプレーへのリンクをコピー">🔗</button> ' : '')
+        + d.replace(/-/g, '/') + '（' + WD[date.getDay()] + '）　' + g.length + ' プレー（'
         + Object.keys(charts).length + ' 譜面）' + (pbs ? '　自己ベスト更新 ' + pbs : '') + '</td></tr>';
       g.forEach(function (r) {
         shown.push(r);
-        h += '<tr data-i="' + r.i + '">' + COLS.map(function (c) {
+        h += '<tr data-i="' + r.i + '"' + rowClass(r) + '>' + COLS.map(function (c) {
           var cls = [c.cls || '', c.td ? c.td(r) : ''].join(' ').trim();
           return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + c.html(r) + '</td>';
         }).join('') + '</tr>';
@@ -194,15 +233,55 @@
       + '　（時刻は出さず、1日の中は新しいプレーから）';
   }
 
+  /* The address: one chart's plays, the plays chosen, or the period and the row or day picked */
+  function hashParts() {
+    return state.chart ? ['plays', 'chart', String(state.chart.i)] : state.view ? ['plays', 'sel', state.viewIds] : ['plays', state.period, state.target];
+  }
+
   function render() {
     var list = filtered();
-    if (!state.chart) { renderTree(list); }
+    if (!state.chart && !state.view) { renderTree(list); }
     renderHead();
     renderList(list);
-    RSM.setHash(state.chart ? ['plays', 'chart', String(state.chart.i)] : ['plays', state.period]);
+    RSM.setHash(hashParts());
   }
   function onPhoneChange() { if (!$('tab-plays').hidden) { render(); } }
   if (phone.addEventListener) { phone.addEventListener('change', onPhoneChange); } else if (phone.addListener) { phone.addListener(onPhoneChange); }
+
+  /* Picks a row or a day (key: the row's key, or the day's 20261217; '' for none): highlighted, and in the address */
+  function pick(key) {
+    state.target = key;
+    Array.prototype.forEach.call($('pl-list').tBodies[0].rows, function (tr) {
+      var r = tr.dataset.i ? rows[Number(tr.dataset.i)] : null;
+      tr.classList.toggle('target', !!r && !!key && r.key === key);
+      tr.classList.toggle('target-day', !!key && (r ? r.dk : tr.dataset.d) === key);
+    });
+    RSM.setHash(hashParts());
+  }
+
+  /* Choosing several rows for one link: Ctrl+click (Shift+click: the rows between), or a tap in 選択 mode */
+  function selKeys() { return rows.filter(function (r) { return state.sel[r.key]; }).map(function (r) { return r.key; }); }
+  function choose(list, on) {
+    list.forEach(function (r) { if (on) { state.sel[r.key] = true; } else { delete state.sel[r.key]; } });
+    Array.prototype.forEach.call($('pl-list').tBodies[0].rows, function (tr) {
+      if (tr.dataset.i) { tr.classList.toggle('chosen', !!state.sel[rows[Number(tr.dataset.i)].key]); }
+    });
+    updateSelBar();
+  }
+  function toggleRow(r, range) {
+    var a = range && state.anchor ? shown.indexOf(state.anchor) : -1, b = shown.indexOf(r);
+    if (a >= 0 && b >= 0) { choose(shown.slice(Math.min(a, b), Math.max(a, b) + 1), true); } else { choose([r], !state.sel[r.key]); }
+    state.anchor = r;
+  }
+  function updateSelBar() {
+    var n = selKeys().length;
+    $('pl-selbar').hidden = n === 0;
+    $('pl-selcount').textContent = n + ' 件選択中';
+    $('tab-plays').classList.toggle('selecting', n > 0);
+  }
+  function base() { return location.href.split('#')[0]; }
+  function idsOf(keys) { return keys.map(function (k) { return shortId(byKey[k]); }).join(','); }
+  function linkOf(ym, key) { return base() + '#plays/' + ym + '/' + key; }
 
   $('pl-tree').addEventListener('click', function (e) {
     var t = e.target.closest('button');
@@ -213,6 +292,7 @@
     } else if (t.dataset.p !== undefined) {
       state.period = t.dataset.p;
       state.all = false;
+      state.target = '';
       render();
     }
   });
@@ -220,6 +300,7 @@
     state.period = this.value;
     if (state.period) { state.open[state.period.slice(0, 4)] = true; }
     state.all = false;
+    state.target = '';
     render();
   });
   $('pl-more').addEventListener('click', function () {
@@ -241,21 +322,93 @@
   ['pl-side', 'pl-img', 'pl-noend', 'pl-pb'].forEach(function (id) { $(id).addEventListener('change', function () { state.all = false; render(); }); });
   $('pl-search').addEventListener('input', function () { state.all = false; render(); });
   $('pl-viewexit').addEventListener('click', function () { location.hash = '#plays'; });
+  $('pl-pickmode').addEventListener('click', function () {
+    state.picking = !state.picking;
+    this.classList.toggle('on', state.picking);
+    $('tab-plays').classList.toggle('picking', state.picking);
+  });
+  $('pl-selcopy').addEventListener('click', function () {
+    var keys = selKeys();
+    RSM.copyText(base() + '#plays/sel/' + idsOf(keys), function (ok) { RSM.toast(ok ? keys.length + ' 件へのリンクをコピーしました' : 'コピーできませんでした'); });
+  });
+  $('pl-selshow').addEventListener('click', function () { location.hash = '#plays/sel/' + idsOf(selKeys()); });
+  $('pl-selclear').addEventListener('click', function () { state.anchor = null; choose(rows, false); });
+  $('pl-viewcopy').addEventListener('click', function () {
+    RSM.copyText(base() + '#plays/sel/' + state.viewIds, function (ok) {
+      RSM.toast(ok ? state.view.length + ' 件へのリンクをコピーしました' : 'コピーできませんでした。アドレス欄の URL がこの表示へのリンクです');
+    });
+  });
 
-  /* Result screen images of the shown rows (in the order shown), in the page's image viewer */
+  /* Result screen images of the shown rows (in the order shown), in the page's image viewer. In the view of several the viewer is docked
+     beside the list (above it on a phone), as 自己ベスト更新's (the same choice of 上下 / 左右 and size, remembered by the browser) */
   var lb = { list: [], pos: 0 };
+  var lbHome = $('lightbox').parentNode, lbAfter = $('lightbox').nextSibling;
   var viewer = {
     move: function (d) {
       var p = lb.pos + d;
       if (p >= 0 && p < lb.list.length) { lb.pos = p; showImage(); }
     },
-    close: function () { $('lightbox').hidden = true; $('lbImg').removeAttribute('src'); }
+    close: function () { $('lightbox').hidden = true; $('lbImg').removeAttribute('src'); showSplit(); }
   };
+  function docked() { return $('lightbox').classList.contains('docked') && $('lightbox').parentNode === $('tab-plays').querySelector('.body'); }
+  function showSplit() { $('pl-split').classList.toggle('on', docked() && !$('lightbox').hidden); }
+  function dock(on) {
+    var el = $('lightbox');
+    if (on) {
+      var body = $('tab-plays').querySelector('.body');
+      body.appendChild($('pl-split'));
+      body.appendChild(el);
+      el.classList.add('docked');
+      applySize();
+    } else if (docked()) {
+      el.classList.remove('docked');
+      lbHome.insertBefore(el, lbAfter);
+      el.style.flexBasis = '';
+    }
+    showSplit();
+  }
+  var LAYOUT_KEY = 'rsm.pb.layout';
+  function stacked() { return $('tab-plays').classList.contains('stack'); }
+  function sizeKey() { return 'rsm.pb.size.' + (stacked() ? 'stack' : 'side'); }
+  function wide() { return window.matchMedia('(min-width: 761px)').matches; }
+  function applySize() {
+    var share = null;
+    try { share = Number(localStorage.getItem(sizeKey())) || null; } catch (e) { /* no storage */ }
+    $('lightbox').style.flexBasis = docked() && wide() && share ? (share * 100).toFixed(1) + '%' : '';
+  }
+  function setStack(on) {
+    $('tab-plays').classList.toggle('stack', on);
+    $('pl-layout').textContent = on ? '左右に並べる' : '上下に並べる';
+    if (docked()) { applySize(); }
+  }
+  $('pl-layout').addEventListener('click', function () {
+    setStack(!stacked());
+    try { localStorage.setItem(LAYOUT_KEY, stacked() ? 'stack' : 'side'); } catch (e) { /* only for this visit */ }
+  });
+  window.addEventListener('resize', function () { if (docked()) { applySize(); } });
+  (function () {
+    var split = $('pl-split'), dragging = false;
+    split.addEventListener('pointerdown', function (e) { dragging = true; split.setPointerCapture(e.pointerId); split.classList.add('drag'); e.preventDefault(); });
+    split.addEventListener('pointermove', function (e) {
+      if (!dragging) { return; }
+      var rect = split.parentNode.getBoundingClientRect();
+      var share = stacked() ? (rect.bottom - e.clientY) / rect.height : (rect.right - e.clientX) / rect.width;
+      share = Math.min(0.85, Math.max(0.15, share));
+      $('lightbox').style.flexBasis = (share * 100).toFixed(1) + '%';
+      try { localStorage.setItem(sizeKey(), share.toFixed(3)); } catch (err) { /* only for this visit */ }
+    });
+    function end() { dragging = false; split.classList.remove('drag'); }
+    split.addEventListener('pointerup', end);
+    split.addEventListener('pointercancel', end);
+    split.addEventListener('dblclick', function () { try { localStorage.removeItem(sizeKey()); } catch (e) { /* no storage */ } applySize(); });
+  })();
+
   function openImage(i) {
     lb.list = shown.filter(function (r) { return r.img; });
     lb.pos = Math.max(0, lb.list.findIndex(function (r) { return r.i === i; }));
     RSM.viewer = viewer;
     $('lightbox').hidden = false;
+    showSplit();
     showImage();
   }
   function showImage() {
@@ -277,45 +430,163 @@
     $('lbCaption').textContent = r.t.replace(/-/g, '/') + (r.op ? '　' + r.op : '') + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
     $('lbPrev').disabled = lb.pos === 0;
     $('lbNext').disabled = lb.pos >= lb.list.length - 1;
-    var tr = $('pl-list').querySelector('tr[data-i="' + r.i + '"]');
-    Array.prototype.forEach.call($('pl-list').querySelectorAll('tr.target'), function (x) { x.classList.remove('target'); });
-    if (tr) { tr.classList.add('target'); }
+    /* The row behind follows the image shown (highlighted, and the address is the link to it) */
+    if (state.chart) {
+      Array.prototype.forEach.call($('pl-list').querySelectorAll('tr.target'), function (x) { x.classList.remove('target'); });
+      var t = $('pl-list').querySelector('tr[data-i="' + r.i + '"]');
+      if (t) { t.classList.add('target'); }
+    } else { pick(r.key); }
+    if (docked()) {
+      var tr = $('pl-list').querySelector('tr.target');
+      if (tr) { tr.scrollIntoView({ block: 'nearest' }); }
+    }
   }
 
+  /* Shift+click chooses rows: no text selection then */
+  $('pl-list').tBodies[0].addEventListener('mousedown', function (e) { if (e.shiftKey) { e.preventDefault(); } });
   $('pl-list').tBodies[0].addEventListener('click', function (e) {
     if (e.target.id === 'pl-showall') { state.all = true; renderList(filtered()); return; }
     var b = e.target.closest('.shot');
     if (b) { openImage(Number(b.dataset.i)); return; }
+    var free = !state.view && !state.chart;
+    var day = e.target.closest('tr[data-d]');
+    if (day) {
+      if (!free) { return; }
+      var dk = day.dataset.d;
+      if ((e.ctrlKey || e.metaKey || state.picking) && !e.target.closest('.link')) {
+        /* The day's heading: all its rows chosen, or none when they all were */
+        var ofDay = shown.filter(function (x) { return x.dk === dk; });
+        choose(ofDay, !ofDay.every(function (x) { return state.sel[x.key]; }));
+      } else if (e.target.closest('.link')) {
+        pick(dk);
+        RSM.copyText(linkOf(dk.slice(0, 4) + '-' + dk.slice(4, 6), dk), function (ok) {
+          RSM.toast(ok ? 'リンクをコピーしました: ' + dk.slice(0, 4) + '/' + dk.slice(4, 6) + '/' + dk.slice(6) + ' のプレー' : 'コピーできませんでした。アドレス欄の URL がこの日へのリンクです');
+        });
+      } else if (!window.getSelection().toString()) {
+        pick(state.target === dk ? '' : dk);
+      }
+      return;
+    }
     var tr = e.target.closest('tr[data-i]');
     if (!tr) { return; }
     var r = rows[Number(tr.dataset.i)];
     if (e.target.closest('.pbl')) { location.hash = '#pb/' + r.ym + '/' + r.pbKey; return; }
-    if (phone.matches) {
-      /* A phone has no 表示 column: a tap on the row shows its result screen, or says there is none */
-      if (r.img) { openImage(r.i); } else { RSM.toast(NO_IMAGE); }
+    if (free && (e.ctrlKey || e.metaKey || e.shiftKey || state.picking) && !e.target.closest('.link')) { toggleRow(r, e.shiftKey); return; }
+    if (e.target.closest('.link')) {
+      if (free) { pick(r.key); }
+      RSM.copyText(linkOf(r.ym, r.key), function (ok) {
+        RSM.toast(ok ? 'リンクをコピーしました: ' + r.ti + ' [' + r.dfs + ']' : 'コピーできませんでした。アドレス欄の URL がこの行へのリンクです');
+      });
+      return;
+    }
+    if (window.getSelection().toString()) { return; }
+    if (state.view || phone.matches) {
+      /* The view of several, or a phone (no 表示 column): a row shows its result screen, or says there is none */
+      if (r.img) { openImage(r.i); } else { if (!state.chart) { pick(r.key); } RSM.toast(NO_IMAGE); }
+    } else if (!state.chart) {
+      /* A click picks the row, or unpicks it */
+      pick(state.target === r.key ? '' : r.key);
     }
   });
 
-  /* #plays, #plays/2026-12 (a month) or #plays/2026 (a year), #plays/chart/<chart index> (one chart's plays) */
+  /* Makes a row visible whatever the filters were: its month, every side, no search and no check */
+  function reveal(r) {
+    state.period = r.ym;
+    state.open[r.y] = true;
+    $('pl-side').value = '';
+    $('pl-search').value = '';
+    ['pl-img', 'pl-noend', 'pl-pb'].forEach(function (id) { $(id).checked = false; });
+    state.all = true;
+  }
+
+  /* The view of several (#plays/sel/<id>,...): only those rows, every filter off, the first result screen beside the list */
+  function enterView(ids) {
+    var seen = {}, list = [], missing = 0;
+    ids.split(',').filter(Boolean).forEach(function (t) {
+      var r = rowOf(t.trim());
+      if (!r) { missing++; } else if (!seen[r.key]) { seen[r.key] = true; list.push(r); }
+    });
+    state.view = list;
+    state.viewIds = list.map(shortId).join(',');
+    state.chart = null;
+    state.target = '';
+    $('tab-plays').classList.add('viewing', 'selview');
+    $('pl-viewbar').hidden = false;
+    $('pl-viewcopy').hidden = false;
+    $('pl-layout').hidden = false;
+    $('pl-viewtext').innerHTML = '<span class="wide-only">選んだ ' + list.length + ' プレーを表示中' + (missing ? '（見つからない ' + missing + ' 件）' : '') + '</span>' +
+      '<span class="narrow-only">選択 ' + list.length + ' 件' + (missing ? '（不明 ' + missing + '）' : '') + '</span>';
+    dock(true);
+    render();
+    updateSelBar();
+    var first = shown.filter(function (x) { return x.img; })[0];
+    if (first) { openImage(first.i); } else { viewer.close(); }
+  }
+  function leaveView() {
+    state.view = null;
+    state.viewIds = '';
+    $('tab-plays').classList.remove('selview');
+    if (RSM.viewer === viewer) { viewer.close(); }
+    dock(false);
+  }
+
+  var savedLayout = null;
+  try { savedLayout = localStorage.getItem(LAYOUT_KEY); } catch (e) { /* no storage */ }
+  setStack(savedLayout !== 'side');
+
+  /* #plays, #plays/2026-12 (a month) or #plays/2026 (a year), #plays/2026-12/20261217_12008_DPL_p3 (a play; also without the month),
+     #plays/2026-12/20261217 (a day), #plays/sel/<id>,... (the plays chosen), #plays/chart/<chart index> (one chart's plays) */
   RSM.tabs.plays = {
-    hide: function () { if (RSM.viewer === viewer && !$('lightbox').hidden) { viewer.close(); } },
+    hide: function () {
+      if (state.view) { leaveView(); } else if (RSM.viewer === viewer && !$('lightbox').hidden) { viewer.close(); }
+    },
     show: function (args) {
+      if (state.view && args[0] !== 'sel') { leaveView(); }
+      if (args[0] === 'sel') {
+        $('pl-viewbar').hidden = false;
+        enterView(args[1] || '');
+        return;
+      }
       var c = args[0] === 'chart' ? RSM.charts[Number(args[1])] : null;
       state.chart = c || null;
       $('tab-plays').classList.toggle('viewing', !!c);
       $('pl-viewbar').hidden = !c;
+      $('pl-viewcopy').hidden = true;
+      $('pl-layout').hidden = true;
+      updateSelBar();
+      state.all = false;
       if (c) {
         $('pl-viewtext').textContent = c.title + ' [' + (c.sp != null ? c.diff + '（' + RSM.sideName(c.side) + '）' : c.diff) + '] のプレー';
-      } else if (/^\d{4}(-\d{2})?$/.test(args[0] || '')) {
+        render();
+        return;
+      }
+      /* A play or a day without its month: the month from the date */
+      if (/^\d{8}(_|$)/.test(args[0] || '')) { args = [args[0].slice(0, 4) + '-' + args[0].slice(4, 6), args[0]]; }
+      if (/^\d{4}(-\d{2})?$/.test(args[0] || '')) {
         state.period = args[0];
         state.open[args[0].slice(0, 4)] = true;
+        state.target = '';
       } else if (state.period == null) {
         /* At first: the newest month */
         state.period = rows.length ? rows[0].ym : '';
         if (state.period) { state.open[state.period.slice(0, 4)] = true; }
       }
-      state.all = false;
+      var key = args[1] || '';
+      var r = /^\d{8}_/.test(key) ? byKey[key] : null;
+      var dayRows = /^\d{8}$/.test(key) ? rows.filter(function (x) { return x.dk === key; }) : [];
+      if (r) { reveal(r); state.target = r.key; } else if (dayRows.length) { reveal(dayRows[0]); state.target = key; }
       render();
+      var tr = r ? $('pl-list').querySelector('tr.target') : dayRows.length ? $('pl-list').querySelector('tr.day.target-day') : null;
+      if (tr) {
+        tr.scrollIntoView({ block: r ? 'center' : 'start' });
+        if (!r) {
+          var sc = tr.parentNode;
+          while (sc && sc !== document.body && sc.scrollHeight <= sc.clientHeight) { sc = sc.parentNode; }
+          if (sc) { sc.scrollTop -= $('pl-list').tHead.offsetHeight; }
+        }
+      }
+      /* A link to one play opens its result screen at once (the row stays highlighted behind it) */
+      if (r && r.img && shown.indexOf(r) >= 0) { openImage(r.i); }
     }
   };
   /* The score list's double click on a chart */

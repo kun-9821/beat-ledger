@@ -11,16 +11,17 @@
   var MARK_RANK = { 'PERFECT CLEAR': 7, 'FULLCOMBO CLEAR': 7, 'EXHARD CLEAR': 6, 'HARD CLEAR': 5, 'CLEAR': 4, 'EASY CLEAR': 3, 'ASSIST CLEAR': 2, 'FAILED': 1 };
   function at(a, i) { return a && a[i] !== undefined ? a[i] : null; }
 
+  /* key: its name in the address (#ac/33/SP/list/f12/SPA/ac-better), kept when the list changes */
   var PRESETS = [
-    { name: 'すべての譜面', f: function (r, inf) { return inf || r.inAc; } },
-    { name: 'INF・AC の両方にある譜面', f: function (r, inf) { return inf && r.inAc; } },
-    { name: 'クリアランプ: INF の方が良い', f: function (r, inf) { return inf && r.inAc && r.infRank > r.acRank; } },
-    { name: 'クリアランプ: AC の方が良い', f: function (r, inf) { return inf && r.inAc && r.acRank > r.infRank; } },
-    { name: 'クリアランプ: 同じ（未プレー同士を除く）', f: function (r, inf) { return inf && r.inAc && r.infRank === r.acRank && r.infRank > 0; } },
-    { name: 'EXスコア: INF の方が上', f: function (r, inf) { return inf && r.inAc && r.ex > 0 && r.acEx > 0 && r.ex > r.acEx; } },
-    { name: 'EXスコア: AC の方が上', f: function (r, inf) { return inf && r.inAc && r.ex > 0 && r.acEx > 0 && r.acEx > r.ex; } },
-    { name: 'INF だけにある譜面', f: function (r, inf) { return inf && !r.inAc; } },
-    { name: 'AC だけにある譜面', f: function (r, inf) { return r.inAc && !inf; } }
+    { key: 'all', name: 'すべての譜面', f: function (r, inf) { return inf || r.inAc; } },
+    { key: 'both', name: 'INF・AC の両方にある譜面', f: function (r, inf) { return inf && r.inAc; } },
+    { key: 'inf-better', name: 'クリアランプ: INF の方が良い', f: function (r, inf) { return inf && r.inAc && r.infRank > r.acRank; } },
+    { key: 'ac-better', name: 'クリアランプ: AC の方が良い', f: function (r, inf) { return inf && r.inAc && r.acRank > r.infRank; } },
+    { key: 'same', name: 'クリアランプ: 同じ（未プレー同士を除く）', f: function (r, inf) { return inf && r.inAc && r.infRank === r.acRank && r.infRank > 0; } },
+    { key: 'ex-inf', name: 'EXスコア: INF の方が上', f: function (r, inf) { return inf && r.inAc && r.ex > 0 && r.acEx > 0 && r.ex > r.acEx; } },
+    { key: 'ex-ac', name: 'EXスコア: AC の方が上', f: function (r, inf) { return inf && r.inAc && r.ex > 0 && r.acEx > 0 && r.acEx > r.ex; } },
+    { key: 'inf-only', name: 'INF だけにある譜面', f: function (r, inf) { return inf && !r.inAc; } },
+    { key: 'ac-only', name: 'AC だけにある譜面', f: function (r, inf) { return r.inAc && !inf; } }
   ];
 
   var phone = window.matchMedia('(max-width: 760px)');
@@ -298,7 +299,11 @@
     RSM.seg($('ac-scope'), state.scope, function (v) { state.scope = v; render(); });
     RSM.seg($('ac-view'), state.view, function (v) { state.view = v; render(); });
     var v = version(state.ver);
-    RSM.setHash(['ac', state.ver, state.side, state.view, state.sel]);
+    /* The chart scope (SPA, top, djp; all left out) and the filter (its key; all left out) after the folder */
+    var scopeName = state.scope === 'all' ? '' : state.scope === 'top' || state.scope === 'djp' ? state.scope
+      : (scopes(state.side).filter(function (x) { return x[0] === state.scope; })[0] || [])[1] || '';
+    var presetKey = state.preset ? PRESETS[state.preset].key : '';
+    RSM.setHash(['ac', state.ver, state.side, state.view, state.sel].concat(presetKey ? [scopeName || 'all', presetKey] : [scopeName]));
     if (!v) { showEmpty('AC のスコアはありません（クライアントの「AC比較」タブで CSV を取り込むと、ここに出ます）。'); return; }
     $('ac-ver').value = String(v.no);
     var file = v.files[state.side];
@@ -385,6 +390,15 @@
       var f = args[3] && RSM.findFolder(args[3]);
       state.sel = f ? args[3] : state.sel || defaultFolder();
       if (f) { state.open[f.group.id] = true; }
+      /* The chart scope and the filter: only with an address that has the version (the tab's button keeps the ones set) */
+      if (args[0]) {
+        var sc = args[4] || 'all';
+        var found = scopes(state.side).filter(function (x) { return x[0] === sc || x[1] === sc; })[0];
+        state.scope = found ? found[0] : 'all';
+        var p = PRESETS.map(function (x) { return x.key; }).indexOf(args[5] || 'all');
+        state.preset = p >= 0 ? p : 0;
+        $('ac-preset').value = String(state.preset);
+      }
       render();
     }
   };
