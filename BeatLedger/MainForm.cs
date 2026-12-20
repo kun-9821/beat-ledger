@@ -40,11 +40,13 @@ namespace BeatLedger
         readonly Button btnMenu = new() { Text = "≡", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 3, 6, 3), Visible = false };
         bool menuShownOnce;
         bool altAlone;
+        /* ヘルプ > データフォルダを変更...: applied after the window closed (DataFolderChange) */
+        DataFolderChange.Plan dataFolderPlan;
         /* The host, port and key: shown only while disconnected (they can't be changed while connected) */
         readonly FlowLayoutPanel connInputs = new() { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         readonly ToolTip connTip = new();
-        readonly ToolStripMenuItem miConnect = new("Reflux に接続(&C)");
-        readonly ToolStripMenuItem miRetry = new("INF再アタッチ(&A)") { Enabled = false };
+        readonly ToolStripMenuItem miConnect = new("Reflux API に接続(&C)");
+        readonly ToolStripMenuItem miRetry = new("INFINITAS再アタッチ(&A)") { Enabled = false };
         readonly ToolStripMenuItem miResync = new("全データ再取得(&R)") { Enabled = false };
         readonly ToolStripMenuItem miExportTab = new("このタブをExcelに書き出し(&E)...");
         readonly ToolStripMenuItem miExportAll = new("全タブをExcelに書き出し(&A)...");
@@ -158,6 +160,7 @@ namespace BeatLedger
                 Plugins.PluginHost.Closing();
                 api?.Dispose();
                 db.Dispose();
+                if (dataFolderPlan != null) { DataFolderChange.Apply(dataFolderPlan); }
                 /* Everything is saved (the layout at FormClosing, the database just now): end here, without disposing the controls.
                    With a UI Automation client attached, .NET 9 releases a provider per ListView item when the handles are
                    destroyed, which kept the process running for tens of seconds after the window was gone (thousands of rows) */
@@ -349,7 +352,7 @@ namespace BeatLedger
                 new ToolStripSeparator(), miMasters, new ToolStripSeparator(), miMenuBar,
             });
 
-            var reflux = new ToolStripMenuItem("Reflux(&R)");
+            var reflux = new ToolStripMenuItem("Reflux API(&R)");
             reflux.DropDownItems.AddRange(new ToolStripItem[] { miConnect, new ToolStripSeparator(), miRetry, miResync });
             miRetry.ToolTipText = "Reflux API Server に、INFINITAS へのつなぎ直し（曲データの読み直し）を頼みます";
             miResync.ToolTipText = "次の取得で、曲・スコアなどを変化の有無にかかわらず全部取り直します";
@@ -378,6 +381,11 @@ namespace BeatLedger
             help.DropDownItems.AddRange(new ToolStripItem[]
             {
                 new ToolStripMenuItem("データフォルダを開く(&D)", null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", $"\"{AppPaths.DataDirectory}\"")),
+                new ToolStripMenuItem("データフォルダを変更(&C)...", null, (_, _) =>
+                {
+                    var plan = DataFolderChange.Ask(this);
+                    if (plan != null) { dataFolderPlan = plan; Close(); }
+                }),
                 new ToolStripMenuItem("Beat Ledger について(&A)...", null, (_, _) => { using var d = new AboutDialog(Text); d.ShowDialog(this); }),
             });
 
@@ -622,7 +630,7 @@ namespace BeatLedger
             connInputs.Visible = true;
             btnConnect.Text = "Reflux接続";
             miRetry.Enabled = miResync.Enabled = false;
-            miConnect.Text = "Reflux に接続(&C)";
+            miConnect.Text = "Reflux API に接続(&C)";
             connTip.SetToolTip(btnConnect, null);
             UpdateStatusLabels(null, null);
             SetStatus("切断しました");

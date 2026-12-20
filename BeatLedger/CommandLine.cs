@@ -49,6 +49,13 @@ namespace BeatLedger
         public static int Run(string[] args)
         {
             AttachConsole(-1);
+            if (AppPaths.DataDirectory != null && AppPaths.PointerError != null)
+            {
+                /* Not the default folder instead: an export from an empty database would replace the site */
+                Console.Error.WriteLine($"データフォルダ {AppPaths.PointerTarget} が使えません（{AppPaths.PointerError}）。"
+                    + $"指定は {Path.Combine(AppPaths.HomeDirectory, AppPaths.PointerFileName)} にあります。");
+                return 1;
+            }
             var command = Plugins.PluginHost.Commands.FirstOrDefault(c => string.Equals(c.Name, args[0], StringComparison.OrdinalIgnoreCase)
                 && !OwnNames.Contains(args[0].ToLowerInvariant()));
             if (command != null)

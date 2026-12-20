@@ -5,6 +5,8 @@ namespace BeatLedger
     /// folder already has them (a portable copy). The first start without data takes over the data of the former Reflux
     /// INFINITAS Score Manager (client.json, reflux-client.db, music-alias.user.tsv, plugins\, screenshots\) by copying it from
     /// the exe's folder, %LOCALAPPDATA%\RefluxScoreManager or C:\RefluxScoreManager; the old folder is left as it was.
+    /// Another folder: datafolder.txt in the exe's folder or in %LOCALAPPDATA%\BeatLedger (HomeDirectory) holds its path,
+    /// written by the menu's データフォルダを変更... (DataFolderChange).
     /// </summary>
     public static class AppPaths
     {
@@ -25,14 +27,54 @@ namespace BeatLedger
         /// <summary>Why taking over failed (the new folder starts empty), null when it didn't</summary>
         public static string TakeOverError { get; private set; }
 
-        static bool HasData(string dir) => DataFiles.Any(f => File.Exists(Path.Combine(dir, f)));
+        public const string PointerFileName = "datafolder.txt";
+        /// <summary>Where the data is unless datafolder.txt says otherwise, and where datafolder.txt is: the exe's folder (a portable copy) or %LOCALAPPDATA%\BeatLedger</summary>
+        public static string HomeDirectory { get; private set; }
+        /// <summary>The folder datafolder.txt names (as written there when it cannot be resolved), null without datafolder.txt</summary>
+        public static string PointerTarget { get; private set; }
+        /// <summary>Why the folder datafolder.txt names cannot be used (the data is then in HomeDirectory), null when it can or there is none</summary>
+        public static string PointerError { get; private set; }
+
+        public static bool HasData(string dir) => DataFiles.Any(f => File.Exists(Path.Combine(dir, f)));
 
         static string Choose()
         {
-            if (HasData(ExeDirectory)) { return ExeDirectory; }
+            if (File.Exists(Path.Combine(ExeDirectory, PointerFileName)) || HasData(ExeDirectory))
+            {
+                HomeDirectory = ExeDirectory;
+                return FromPointer(ExeDirectory) ?? ExeDirectory;
+            }
             Directory.CreateDirectory(LocalAppDataDirectory);
+            HomeDirectory = LocalAppDataDirectory;
+            if (File.Exists(Path.Combine(LocalAppDataDirectory, PointerFileName)))
+            {
+                /* Not taking over the former Score Manager's data when the folder named is not there */
+                return FromPointer(LocalAppDataDirectory) ?? LocalAppDataDirectory;
+            }
             if (!HasData(LocalAppDataDirectory)) { TakeOver(LocalAppDataDirectory); }
             return LocalAppDataDirectory;
+        }
+
+        /// <summary>The folder datafolder.txt in home names (its first line; environment variables expanded, relative to home), null when none or unusable</summary>
+        static string FromPointer(string home)
+        {
+            var file = Path.Combine(home, PointerFileName);
+            if (!File.Exists(file)) { return null; }
+            try
+            {
+                var line = File.ReadAllLines(file).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0);
+                if (line == null) { return null; }
+                PointerTarget = line;
+                var dir = Path.GetFullPath(Path.Combine(home, Environment.ExpandEnvironmentVariables(line)));
+                PointerTarget = dir;
+                Directory.CreateDirectory(dir);
+                return dir;
+            }
+            catch (Exception e)
+            {
+                PointerError = e.Message;
+                return null;
+            }
         }
 
         #region The former Reflux INFINITAS Score Manager
@@ -74,7 +116,7 @@ namespace BeatLedger
         }
 
         /// <summary>Data folders only: no exe or dll (plugins\ of the old data folder holds settings, the plugin dlls sit next to the exe)</summary>
-        static void CopyFolder(string from, string to)
+        internal static void CopyFolder(string from, string to)
         {
             if (!Directory.Exists(from)) { return; }
             Directory.CreateDirectory(to);

@@ -32,7 +32,7 @@ beatmania IIDX は株式会社コナミデジタルエンタテインメント�
 
 - 必要な Reflux API Server: **1.16.6-custom.2 以降**（[Releases](https://github.com/kun-9821/reflux-api/releases)。古い版につなぐと、画面上部の状態欄に赤字で出ます）
 
-- データは `%LOCALAPPDATA%\BeatLedger`（`client.json`・`beat-ledger.db` など）
+- データは `%LOCALAPPDATA%\BeatLedger`（`client.json`・`beat-ledger.db` など）。ヘルプ →「データフォルダを変更...」で別のフォルダにもできる
 - `plugins\*.dll` を置くと、列・表・ボタンを足すプラグインを読み込みます（[docs/BeatLedger_データと設定.md](docs/BeatLedger_データと設定.md) の「プラグイン」）
 
 ## ビルド
