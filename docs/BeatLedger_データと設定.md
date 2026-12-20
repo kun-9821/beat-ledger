@@ -61,7 +61,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `StatsBarsByCount` | false | 統計の帯グラフの棒の長さを譜面数に合わせる（false はどの行も同じ長さ） |
 | `StatsBarsReverse` | false | 統計の帯グラフの行を下から並べる（合計の行は最後のまま） |
 | `StatsBarsLampColumns` | ASSIST・EASY・CLEAR・HARD・EXHARD の5つ | 統計の帯グラフ（クリアランプ）の右に出す割合（`["PLAYED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR"]` から） |
-| `StatsBarsDjColumns` | ["A", "AA", "AAA", "MAX-"] | 統計の帯グラフ（DJ LEVEL）の右に出す割合（`["PLAYED", "A", "AA", "AAA", "MAX-", "MAX"]` から） |
+| `StatsBarsDjColumns` | ["B", "A", "AA", "AAA", "MAX-"] | 統計の帯グラフ（DJ LEVEL）の右に出す割合（`["PLAYED", "B", "A", "AA", "AAA", "MAX-", "MAX"]` から。B を足す前の初期値 ["A", "AA", "AAA", "MAX-"] のままなら、一度だけ B を足す（`StatsBarsDjHasB`）） |
 | `StatsBarsNameWidth` / `StatsBarsCountWidth` / `StatsBarsShareWidth` | 0 | 統計の帯グラフの名前・譜面数・右の割合（1列）の列の幅（96 dpi の px、0 は文字に合わせる） |
 | `PbShowBest` | true | 自己ベスト更新で、更新しなかった欄に自己ベストを併記（HTML の初期状態も） |
 | `MaskRivalNames` | true | 画像の表示でライバルの DJ NAME を隠す |

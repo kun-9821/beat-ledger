@@ -165,7 +165,7 @@
   /* 帯グラフ (as the client's StatsBars): a group's folders as rows, or a folder's chart types (with each song's highest chart and the
      DJ POINT charts), each a stacked bar by clear lamp or DJ LEVEL (the breakdown's colors; 両方（行ごと）: both bars in each row,
      両方（上下）: the clear lamp table, then the DJ LEVEL one), the shares "or better" at the right
-     (those checked in 右の割合: ASSIST .. EXH / A .. MAX- by default, EASY・HARD / AA・AAA on a phone). Its own folder selection (bars.sel / open). The
+     (those checked in 右の割合: ASSIST .. EXH / B .. MAX- by default, EASY・HARD / AA・AAA on a phone). Its own folder selection (bars.sel / open). The
      options and the columns' widths (dragged on the header; a double click fits again) are remembered by the viewer's browser */
   var BARS_KEY = 'rsm.statsBars';
   var bars = (function () {
@@ -174,12 +174,14 @@
       var saved = JSON.parse(localStorage.getItem(BARS_KEY) || '{}') || {};
       b.color = ['lamp', 'dj', 'pair', 'split'].indexOf(saved.color) >= 0 ? saved.color : saved.dj ? 'dj' : 'lamp'; b.count = !!saved.count; b.reverse = !!saved.reverse;
       if (saved.cols) { b.cols.lamp = saved.cols.lamp || null; b.cols.dj = saved.cols.dj || null; }
+      /* B or better was added (shown by default): a choice equal to the former defaults (A .. MAX-) gets it once */
+      if (!saved.djB && b.cols.dj && b.cols.dj.join() === 'A,AA,AAA,MAX-') { b.cols.dj = ['B'].concat(b.cols.dj); }
       if (saved.w) { b.w = saved.w; }
     } catch (e) { /* the defaults */ }
     return b;
   })();
   function saveBars() {
-    try { localStorage.setItem(BARS_KEY, JSON.stringify({ color: bars.color, count: bars.count, reverse: bars.reverse, cols: bars.cols, w: bars.w })); } catch (e) { /* only for this visit */ }
+    try { localStorage.setItem(BARS_KEY, JSON.stringify({ color: bars.color, count: bars.count, reverse: bars.reverse, cols: bars.cols, w: bars.w, djB: true })); } catch (e) { /* only for this visit */ }
   }
   var barSegs = [], shareCells = [];
   var LAMP = 'クリアランプ', DJ = 'DJ LEVEL';
@@ -286,24 +288,25 @@
     /* One bar's line: (両方（行ごと）: its name,) the bar and its shares */
     function line(bar, it, c) {
       var sh = sets[bar];
+      /* A bar with fewer shares than the other: its columns at the right */
       return tag(bar) + '<span class="sb-cell">' + (c.length
           ? '<span class="bd-bar" style="width:' + (bars.count ? (c.length / max * 100).toFixed(2) : 100) + '%">'
             + RSM.bdSegments(bar, c, title + ' / ' + it.label, barSegs) + '</span>'
           : (bar === list[0] ? '<span class="bd-empty">解禁済みの譜面がありません</span>' : '')) + '</span>'
-        + sh.map(function (x) {
+        + pad(sh.length) + sh.map(function (x) {
           if (!c.length) { return '<span class="sb-s">-</span>'; }
           var rows = c.filter(x[1]), detail = x[0] === 'MAX' ? null : RSM.bdDetail(rows, bar);
           shareCells.push({ title: title + ' / ' + it.label + ' / ' + bar + ': ' + RSM.shareText(x) + (detail ? '（' + detail + '）' : ''), rows: rows });
           return '<span class="sb-s sb-sc" data-i="' + (shareCells.length - 1) + '" title="' + esc(it.label + '\n' + RSM.shareText(x) + ': ' + RSM.n0(rows.length) + ' / '
             + RSM.n0(c.length) + ' 譜面' + (detail ? '\nうち ' + detail : '') + '\nクリックで譜面の一覧') + '">' + RSM.bdPct(rows.length, c.length) + '</span>';
-        }).join('') + pad(sh.length);
+        }).join('');
     }
     var h = '';
     blocks.forEach(function (bs, bi) {
       var heads = bs.map(function (bar, k) {
-        return tag(bar) + '<span class="sb-cell"></span>' + sets[bar].map(function (x, j) {
+        return tag(bar) + '<span class="sb-cell"></span>' + pad(sets[bar].length) + sets[bar].map(function (x, j) {
           return '<span class="sb-s">' + (j === 0 && k === 0 ? grip('s') : '') + RSM.wn(RSM.shareHead(x), x[0]) + '</span>';
-        }).join('') + pad(sets[bar].length);
+        }).join('');
       });
       var nameHead = blocks.length > 1 ? '<b class="sb-block">' + tagOf(bs[0]) + '</b>' : '';
       h += '<div class="sb-row sb-head' + (bi > 0 ? ' sb-next' : '') + '"><span class="sb-name">' + nameHead + grip('name') + '</span><span class="sb-n">譜面数' + grip('n') + '</span>'

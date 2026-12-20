@@ -77,7 +77,7 @@
     ['FC', marksIn(['FULLCOMBO CLEAR', 'PERFECT CLEAR']), false, true]];
   RSM.BD_DJ_SHARES = [
     ['PLAYED', function (r) { return r.ex > 0; }, true, true],
-    ['A', levelsIn(['A', 'AA', 'AAA', 'MAX'])], ['AA', levelsIn(['AA', 'AAA', 'MAX'])], ['AAA', levelsIn(['AAA', 'MAX'])],
+    ['B', levelsIn(['B', 'A', 'AA', 'AAA', 'MAX'])], ['A', levelsIn(['A', 'AA', 'AAA', 'MAX'])], ['AA', levelsIn(['AA', 'AAA', 'MAX'])], ['AAA', levelsIn(['AAA', 'MAX'])],
     ['MAX-', function (r) { return r.dl === 'MAX' || RSM.maxMinus(r); }], ['MAX', levelsIn(['MAX']), true, true]];
   /* A share's column heading ("EASY以上", "PLAYED") and its text in a menu or tooltip ("EASY 以上") */
   RSM.shareHead = function (x) { return x[2] ? x[0] : x[0] + '以上'; };
@@ -103,6 +103,8 @@
   RSM.bdPct = function (n, total) {
     if (!total) { return '-'; }
     var p = n * 100 / total;
+    /* 99.7%: from 99 % one decimal, never 100 % unless it is all of them */
+    if (p >= 99 && n < total) { return (Math.floor(p * 10) / 10).toFixed(1) + '%'; }
     if (p >= 10) { return (n < total ? Math.min(Math.round(p), 99) : 100) + '%'; }
     return (n ? Math.max(Math.round(p * 10) / 10, 0.1) : 0) + '%';
   };

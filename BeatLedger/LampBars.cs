@@ -73,7 +73,7 @@ namespace BeatLedger
         static Func<ChartRow, bool> Marks(params string[] marks) => r => marks.Contains(r.ClearMark);
         static Func<ChartRow, bool> Levels(params string[] levels) => r => levels.Contains(r.DjLevel);
 
-        /// <summary>The shares right of the bars: PLAYED, ASSIST .. EXHARD, FC or better (PERFECT as FC); PLAYED, A .. MAX-, MAX</summary>
+        /// <summary>The shares right of the bars: PLAYED, ASSIST .. EXHARD, FC or better (PERFECT as FC); PLAYED, B .. MAX-, MAX</summary>
         public static readonly Share[] LampShares =
         {
             new("PLAYED", "PLAYED", Marks("FAILED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR"), false, false),
@@ -88,6 +88,7 @@ namespace BeatLedger
         {
             /* PLAYED: has a score (EX above 0) */
             new("PLAYED", "PLAYED", r => (r.ExScore ?? 0) > 0, false, false),
+            new("B", "B", Levels("B", "A", "AA", "AAA", "MAX")),
             new("A", "A", Levels("A", "AA", "AAA", "MAX")),
             new("AA", "AA", Levels("AA", "AAA", "MAX")),
             new("AAA", "AAA", Levels("AAA", "MAX")),
@@ -213,11 +214,12 @@ namespace BeatLedger
             return lines;
         }
 
-        /// <summary>Whole percents from 10 %, one decimal below; never 100 % unless it is all of them</summary>
+        /// <summary>Whole percents from 10 %, one decimal below 10 % and from 99 % (99.7 %: not all of them); never 100 % unless it is all of them</summary>
         public static string Percent(int n, int total)
         {
             if (total == 0) { return "-"; }
             double p = n * 100.0 / total;
+            if (p >= 99 && n < total) { return (Math.Floor(p * 10) / 10).ToString("0.0") + "%"; }
             if (p >= 10) { return (n < total ? Math.Min(Math.Round(p), 99) : 100).ToString("0") + "%"; }
             return (n > 0 ? Math.Max(Math.Round(p, 1), 0.1) : 0).ToString("0.#") + "%";
         }

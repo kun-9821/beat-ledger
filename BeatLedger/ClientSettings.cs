@@ -52,7 +52,9 @@ namespace BeatLedger
         /// <summary>統計's bars: the clear lamp shares ("or better") shown right of the bars, by LampBars.Share.Name</summary>
         public string[] StatsBarsLampColumns { get; set; } = { "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR" };
         /// <summary>統計's bars: the DJ LEVEL shares ("or better") shown right of the bars</summary>
-        public string[] StatsBarsDjColumns { get; set; } = { "A", "AA", "AAA", "MAX-" };
+        public string[] StatsBarsDjColumns { get; set; } = { "B", "A", "AA", "AAA", "MAX-" };
+        /// <summary>B or better was added to the DJ LEVEL shares: a file with the former defaults (A .. MAX-) gets it once</summary>
+        public bool StatsBarsDjHasB { get; set; }
         /// <summary>統計's bars: the widths of the name, count and share columns set by dragging (px at 96 dpi), 0 to fit the texts</summary>
         public int StatsBarsNameWidth { get; set; }
         public int StatsBarsCountWidth { get; set; }
@@ -115,7 +117,16 @@ namespace BeatLedger
             {
                 if (File.Exists(FilePath))
                 {
-                    return JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FilePath)) ?? new ClientSettings();
+                    var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FilePath)) ?? new ClientSettings();
+                    if (!s.StatsBarsDjHasB)
+                    {
+                        if (s.StatsBarsDjColumns != null && s.StatsBarsDjColumns.SequenceEqual(new[] { "A", "AA", "AAA", "MAX-" }))
+                        {
+                            s.StatsBarsDjColumns = new[] { "B", "A", "AA", "AAA", "MAX-" };
+                        }
+                        s.StatsBarsDjHasB = true;
+                    }
+                    return s;
                 }
             }
             catch

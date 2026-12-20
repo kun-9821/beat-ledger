@@ -4,7 +4,7 @@ namespace BeatLedger
 {
     /// <summary>
     /// 統計 → 帯グラフ: one stacked bar per row (a group's folders, or a folder's chart types), colored by clear lamp or by DJ LEVEL
-    /// (LampBars, as 曲スコア一覧's breakdown), and the shares "or better" at the right (ASSIST .. EXHARD, or A .. MAX-). 両方（行ごと）
+    /// (LampBars, as 曲スコア一覧's breakdown), and the shares "or better" at the right (ASSIST .. EXHARD, or B .. MAX-). 両方（行ごと）
     /// gives each row both bars (クリア above DJ LV), 両方（上下） the table of clear lamps and below it the one of DJ LEVELs. The bars
     /// are as long (shares) or as long as their numbers of charts. Hovering a segment or a share tells its count, a click lists its
     /// charts; a click on a folder's name shows that folder by chart type. The columns' dividers can be dragged (a double click
@@ -119,7 +119,7 @@ namespace BeatLedger
             canvas.Refresh2();
         }
 
-        /// <summary>The shares shown right of a bar: those checked in 右の割合 (ASSIST .. EXH / A .. MAX- by default), in the fixed order</summary>
+        /// <summary>The shares shown right of a bar: those checked in 右の割合 (ASSIST .. EXH / B .. MAX- by default), in the fixed order</summary>
         Share[] Columns(string bar)
         {
             var picked = bar == DjBar ? settings?.StatsBarsDjColumns : settings?.StatsBarsLampColumns;
@@ -341,9 +341,11 @@ namespace BeatLedger
                         var line = bars.Length == 1 ? new Rectangle(0, y, 0, hh) : new Rectangle(0, y + Px(3) + HeadLine * k, 0, HeadLine);
                         if (bars.Length > 1) { TextRenderer.DrawText(g, TagOf(bars[k]), Font, new Rectangle(tagL, line.Y, tagW, line.Height), gray, flags); }
                         var heads = shareSets[bars[k]];
+                        /* A bar with fewer shares than the other: its columns at the right */
+                        int skip = shareCount - heads.Length;
                         for (int j = 0; j < heads.Length; j++)
                         {
-                            TextRenderer.DrawText(g, heads[j].Head, Font, new Rectangle(sharesLeft + shareW * j, line.Y, shareW, line.Height), gray, flags | TextFormatFlags.Right);
+                            TextRenderer.DrawText(g, heads[j].Head, Font, new Rectangle(sharesLeft + shareW * (j + skip), line.Y, shareW, line.Height), gray, flags | TextFormatFlags.Right);
                         }
                     }
                     foreach (var x in new[] { nameRight + ColumnGap / 2, countRight + ColumnGap / 2 }.Concat(shareCount > 0 ? new[] { sharesLeft - ColumnGap / 2 } : Array.Empty<int>()))
@@ -385,9 +387,10 @@ namespace BeatLedger
                             PaintBars(g, segs, hover != null && segs.Contains(hover) ? hover : null, barFont ?? Font, BackColor, Px(4));
                             segments.AddRange(segs);
                             var shares = shareSets[bar];
+                            int skip = shareCount - shares.Length;
                             for (int j = 0; j < shares.Length; j++)
                             {
-                                var rect = new Rectangle(sharesLeft + shareW * j, ly + 1, shareW, LineHeight - 1);
+                                var rect = new Rectangle(sharesLeft + shareW * (j + skip), ly + 1, shareW, LineHeight - 1);
                                 if (hoverCell != null && hoverCell.Item == item && hoverCell.Share == shares[j])
                                 {
                                     using var back = new SolidBrush(Color.FromArgb(207, 226, 255));
