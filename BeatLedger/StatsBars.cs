@@ -162,7 +162,9 @@ namespace BeatLedger
             includeLocked = locked;
             emptyText = empty;
             var total = items.FirstOrDefault(i => i.IsTotal);
-            caption.Text = items.Count == 0 ? emptyText ?? "" : total != null ? $"{title}: {total.Rows.Count:N0} 譜面" : title;
+            /* The charts counted: without LOCKED / NOT DISPLAYED unless 未解禁を含める (a rival has none) */
+            int count = total == null ? 0 : locked || isRival ? total.Rows.Count : total.Rows.Count(r => r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED");
+            caption.Text = items.Count == 0 ? emptyText ?? "" : total != null ? $"{title}: {count:N0} 譜面" : title;
             scroll.AutoScrollPosition = Point.Empty;
             canvas.Refresh2();
         }

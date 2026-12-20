@@ -48,9 +48,11 @@
             yield return bySeries.ExportSheet(prefix + "シリーズ別", at);
             yield return byFolder.ExportSheet(prefix + "フォルダ×譜面種別", at == null ? folderTitle.Text : $"{folderTitle.Text}（{at}）");
         }
+        /// <summary>The charts counted (tree, titles, the shares' denominator): LOCKED / NOT DISPLAYED only when checked (as the score list's)</summary>
+        const string UnlockedCondition = "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";
         readonly CheckBox chkIncludeLocked = new()
         {
-            Text = "割合の分母に未解禁の譜面を含める（OFF: 解禁済み譜面のみ）",
+            Text = "未解禁を含める",
             AutoSize = true,
             Dock = DockStyle.Top,
             Padding = new Padding(4, 3, 0, 3),
@@ -106,7 +108,8 @@
                        "曲の DJ POINT は同じ曲の譜面のうち最高のもの。「曲ごとの最高譜面のみ」の Total がゲーム内の DJ POINT（SP/DP 別）に相当。",
             };
 
-            chkIncludeLocked.CheckedChanged += async (_, _) => { await RenderTablesAsync(); await ShowSelectedFolderAsync(); await ShowBarsAsync(); };
+            /* Also the counts of the tree and of the titles (as 未解禁を含める of the score list) */
+            chkIncludeLocked.CheckedChanged += async (_, _) => { await ReloadTreeAsync(); await RenderTablesAsync(); await ShowSelectedFolderAsync(); await ShowBarsAsync(); };
 
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
             top.Controls.Add(new Label { Text = "表示:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
@@ -288,7 +291,9 @@
             List<FolderGroupInfo> groups;
             try
             {
-                groups = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, asOf: asOf));
+                /* The counts without LOCKED / NOT DISPLAYED unless 未解禁を含める (a rival has none) */
+                var condition = rival == null && !chkIncludeLocked.Checked ? UnlockedCondition : null;
+                groups = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, condition, asOf: asOf));
             }
             catch (Exception e)
             {
@@ -454,7 +459,8 @@
                 return;
             }
             if (generation != folderGeneration || IsDisposed) { return; }
-            folderTitle.Text = node.Tag is FolderInfo fi ? $"{node.Parent.Text} / {fi.Name}: {rows.Count} 譜面" : $"{TreeSections.GroupTitle(node)}: {rows.Count} 譜面";
+            int count = locked || rival != null ? rows.Count : rows.Count(r => r.ClearMark != "LOCKED" && r.ClearMark != "NOT DISPLAYED");
+            folderTitle.Text = node.Tag is FolderInfo fi ? $"{node.Parent.Text} / {fi.Name}: {count} 譜面" : $"{TreeSections.GroupTitle(node)}: {count} 譜面";
             byFolder.SetTable(Mark(table));
         }
     }

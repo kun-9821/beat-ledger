@@ -278,7 +278,7 @@
     barSegs = [];
     shareCells = [];
     var total = items.filter(function (it) { return it.total; })[0];
-    $('st-caption').textContent = !bars.sel ? 'フォルダを選択してください' : title + (total ? ': ' + RSM.n0(total.rows.length) + ' 譜面' : '');
+    $('st-caption').textContent = !bars.sel ? 'フォルダを選択してください' : title + (total ? ': ' + RSM.n0(countOf(total.rows)) + ' 譜面' : '');
     if (!items.length) { $('st-bars').innerHTML = '<div class="bd-empty">譜面がありません</div>'; return; }
     var grip = function (c) { return '<span class="sb-grip" data-c="' + c + '" title="ドラッグで列の幅を変えます（ダブルクリックで元の幅）"></span>'; };
     var pad = function (k) { var e = ''; for (; k < nCols; k++) { e += '<span class="sb-s"></span>'; } return e; };
@@ -396,7 +396,7 @@
       var bf = bars.sel && RSM.findFolder(bars.sel);
       if (!bf || (bf.group.side && bf.group.side !== state.side)) { bars.sel = defaultBarSel(); bf = RSM.findFolder(bars.sel); }
       if (bf && !bars.opened) { bars.open[bf.group.id] = true; bars.opened = true; }
-      RSM.folderTree($('st-tree'), state.side, bars, function (k) { bars.sel = k; if (phone.matches) { setFolders(false); } render(); });
+      RSM.folderTree($('st-tree'), state.side, bars, function (k) { bars.sel = k; if (phone.matches) { setFolders(false); } render(); }, folderCount);
     }
     if (folder) {
       if (!state.sel) {
@@ -404,12 +404,12 @@
         var g = RSM.groups.filter(function (x) { return x.name === 'シリーズ別'; })[0] || RSM.groups[0];
         if (g && g.folders.length) { state.sel = 'f' + g.folders[0].id; state.open[g.id] = true; }
       }
-      RSM.folderTree($('st-tree'), state.side, state, function (k) { state.sel = k; if (phone.matches) { setFolders(false); } render(); });
+      RSM.folderTree($('st-tree'), state.side, state, function (k) { state.sel = k; if (phone.matches) { setFolders(false); } render(); }, folderCount);
     }
     $('tab-stats').classList.toggle('folder-view', folder || isBars);
     var f = (folder || isBars) && tree.sel && RSM.findFolder(tree.sel);
     $('st-folders').innerHTML = '📁 ' + (!tree.sel ? 'フォルダを選ぶ' : f && f.folder ? esc(f.group.name) + ' / ' + RSM.wn(f.folder.name, RSM.shortMark(f.folder.name))
-      : isBars && f ? esc(f.group.name) : esc(RSM.folderLabel(tree.sel))) + (tree.sel && !(isBars && f && !f.folder) ? '（' + RSM.chartsOf(tree.sel, state.side).length + '）' : '')
+      : isBars && f ? esc(f.group.name) : esc(RSM.folderLabel(tree.sel))) + (tree.sel && !(isBars && f && !f.folder) ? '（' + countOf(RSM.chartsOf(tree.sel, state.side)) + '）' : '')
       + ' <span class="tw">' + (foldersOpen ? '▲' : '▼') + '</span>';
     $('st-more').classList.toggle('changed', state.locked || state.transpose[state.view] !== DEFAULT_TRANSPOSE[state.view]);
     if (isBars) {
@@ -420,7 +420,7 @@
     }
     table = tableFor();
     $('st-caption').textContent = RSM.sideName(state.side) + ' ' + (folder
-      ? (state.sel ? RSM.folderLabel(state.sel) + ': ' + RSM.chartsOf(state.sel, state.side).length + ' 譜面' : 'フォルダを選択してください')
+      ? (state.sel ? RSM.folderLabel(state.sel) + ': ' + countOf(RSM.chartsOf(state.sel, state.side)) + ' 譜面' : 'フォルダを選択してください')
       : VIEWS[state.view][0]);
     renderTable();
     RSM.setHash(['stats', state.side, state.view, folder ? state.sel : '', optsPart(false)]);
@@ -430,7 +430,12 @@
   Array.prototype.forEach.call($('st-view').querySelectorAll('button'), function (b) { b.innerHTML = RSM.wn(VIEWS[b.dataset.v][0], VIEWS[b.dataset.v][1]); });
   var DEFAULT_TRANSPOSE = { overall: false, level: false, series: true, folder: false };
 
-  /* The options in the address, as the last part "o=" + flags joined by "." (left out when all are the defaults): lk 割合の分母に未解禁,
+  /* The charts counted in the tree and the titles: without LOCKED / NOT DISPLAYED unless 未解禁を含める (as the
+     score list's) */
+  function countOf(rows) { return state.locked ? rows.length : rows.filter(RSM.unlocked).length; }
+  function folderCount(f) { return countOf(RSM.chartsOf('f' + f.id, state.side)); }
+
+  /* The options in the address, as the last part "o=" + flags joined by "." (left out when all are the defaults): lk 未解禁を含める,
      tr / nt 縦横を入れ替える on / off when not the view's default; for 帯グラフ also dj / pair / split (the colors other than クリアランプ),
      cnt 譜面数 (the length), rev 逆順. A link opens with them (the 帯グラフ ones are not remembered by the browser until changed there) */
   function optsPart(isBars) {
