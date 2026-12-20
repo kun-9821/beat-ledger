@@ -431,7 +431,9 @@ tr.chosen .chk::before { content: '☑'; }
   #tab-scores .seg button { padding: 3px 7px; }
   #tab-scores #sl-search { display: none; }
   #tab-scores.finding #sl-search { display: block; width: 100%; }
-  #tab-scores .folderbtn { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The folder's button on its own line with 🔗 at its right */
+  #tab-scores .folderbtn, #tab-stats .folderbtn, #tab-ac .folderbtn { flex: 1 1 calc(100% - 52px); min-width: 0; }
+  #tab-scores .folderbtn { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tab-scores .folderbtn .tw { float: right; color: var(--muted); font-size: 11px; line-height: 20px; }
   #tab-scores .lampopts, #tab-scores .lockedopt { display: none; font-size: 13px; }
   #tab-scores.folders-open .lampopts, #tab-scores.folders-open .lockedopt { display: inline; }
@@ -445,7 +447,7 @@ tr.chosen .chk::before { content: '☑'; }
   #tab-stats .seg button { padding: 3px 7px; }
   #tab-stats .extra { display: none; flex-wrap: wrap; gap: 6px 14px; align-items: center; width: 100%; }
   #tab-stats .filters.open .extra { display: flex; }
-  #tab-stats .folderbtn { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tab-stats .folderbtn { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tab-stats .folderbtn .tw { float: right; color: var(--muted); font-size: 11px; line-height: 20px; }
   #tab-stats:not(.folder-view) .folderbtn { display: none; }
   #tab-stats .tree { display: none; }
@@ -457,8 +459,11 @@ tr.chosen .chk::before { content: '☑'; }
   table.stats tr.sec td { font-size: 12px; }
   /* 帯グラフ on a phone: a narrower name, no count column, short shares; as wide as the screen */
   .sbars, .sb-opts { max-width: calc(100vw - 16px); }
-  .sb-opts { font-size: 12px; gap: 6px 10px; }
-  .sb-opts .seg button { padding: 3px 7px; }
+  /* The options on one line: the colors, the length, 逆順 and 右の割合 */
+  .sb-opts { font-size: 12px; gap: 5px; }
+  #tab-stats .sb-opts .seg button { padding: 3px 5px; }
+  .sb-opts input[type=checkbox] { margin: 0 2px 0 0; vertical-align: -2px; }
+  .sb-cols summary { padding: 2px 5px; }
   .sbars { font-size: 12px; }
   .sb-row { gap: 5px; min-height: 26px; }
   .sb-name { width: 4.6em; }
@@ -483,7 +488,7 @@ tr.chosen .chk::before { content: '☑'; }
   #tab-ac .extra label { white-space: normal; }
   #tab-ac .subsummary { padding: 4px 10px; font-size: 12px; }
   #ac-record-short.narrow-only { display: block; }
-  #tab-ac .folderbtn { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tab-ac .folderbtn { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tab-ac .folderbtn .tw { float: right; color: var(--muted); font-size: 11px; line-height: 20px; }
   #tab-ac .tree { display: none; }
   #tab-ac.folders-open .tree { display: block; max-height: 50vh; }

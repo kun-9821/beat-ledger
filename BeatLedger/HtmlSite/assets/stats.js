@@ -17,7 +17,12 @@
   function count(rs, f) { var n = 0; rs.forEach(function (r) { if (f(r)) { n++; } }); return n; }
   function sum(rs, f) { var s = 0; rs.forEach(function (r) { s += f(r) || 0; }); return s; }
   function fmt(v) { return v == null ? '-' : RSM.f2(v); }
-  function rate(n, total) { return total === 0 ? '-' : (n / total * 100).toFixed(2) + '%'; }
+  function rate(n, total) { return total === 0 ? '-' : pct(n / total * 100); }
+  /* 52.68%; a phone has one decimal (52.7%, 100% / 0% when exact, 99.9% short of all) to keep the columns narrow */
+  function pct(p) {
+    if (!phone.matches) { return p.toFixed(2) + '%'; }
+    return (p === 100 || p === 0 ? String(p) : p > 99.9 ? '99.9' : p.toFixed(1)) + '%';
+  }
   function unlocked(rs) { return count(rs, RSM.unlocked); }
 
   /* categories: [[name, charts]], all: the Total column. Rows: { label, section, values, filter, sectionName } */
@@ -60,7 +65,7 @@
     }, function (r) { return r.pc > 0; }, 'プレー回数');
     if (!db) Row('全国クリアレートの平均（値のある譜面）', function (rs) {
       var v = rs.filter(function (r) { return r.rate != null; });
-      return v.length ? (sum(v, function (r) { return r.rate; }) / v.length).toFixed(2) + '%' : '-';
+      return v.length ? pct(sum(v, function (r) { return r.rate; }) / v.length) : '-';
     }, function (r) { return r.rate != null; }, '全国CR平均');
 
     Section('mark', 'クリアマーク');
