@@ -69,7 +69,8 @@ namespace BeatLedger
         protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); FitHeight(); Relayout(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
 
-        static readonly string[] Heads = { "全体: クリア", "全体: スコア", "フォルダ: クリア", "フォルダ: スコア" };
+        /* Score before clear: rivals are compared by the EX score first in IIDX */
+        static readonly string[] Heads = { "全体: スコア", "全体: クリア", "フォルダ: スコア", "フォルダ: クリア" };
 
         Font bold;
         Font Bold => bold != null && bold.Size == Font.Size ? bold : bold = new Font(Font, FontStyle.Bold);
@@ -99,7 +100,7 @@ namespace BeatLedger
             int space = TextRenderer.MeasureText(" ", Font, Size.Empty, Flags).Width + Px(2);
             for (int col = 0; col < 4; col++)
             {
-                bool inFolder = col >= 2, score = col % 2 == 1;
+                bool inFolder = col >= 2, score = col % 2 == 0;
                 int left = nameWidth + col * cellWidth;
                 /* The bars of a column start at the same place: after the widest counts */
                 int textWidth = 0;
@@ -304,7 +305,7 @@ namespace BeatLedger
                 var cells = new List<string> { rv.Name };
                 foreach (var inFolder in new[] { false, true })
                 {
-                    foreach (var score in new[] { false, true })
+                    foreach (var score in new[] { true, false })
                     {
                         var t = TallyOf(rv, inFolder)?.Of(score);
                         cells.Add(t == null ? "" : t.Text);
