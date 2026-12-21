@@ -43,6 +43,8 @@ namespace BeatLedger
         public bool ScoreBreakdownOneRow { get; set; }
         /// <summary>ライバル比較: the breakdown bars (mine and the rival compared with) above the list are open</summary>
         public bool RivalBreakdownOpen { get; set; } = true;
+        /// <summary>ライバル比較: the win / lose table (every rival's counts and bars) is open</summary>
+        public bool RivalStandingsOpen { get; set; } = true;
         /// <summary>ライバル比較: the clear lamp and DJ LEVEL bars side by side (each with mine above the rival's)</summary>
         public bool RivalBreakdownOneRow { get; set; } = true;
         /// <summary>ライバル比較: the folder tree's bars are the EX score's wins / losses (false: the clear lamp's)</summary>

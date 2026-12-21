@@ -55,6 +55,7 @@
             if (compare)
             {
                 breakdown.Apply(value.RivalBreakdownOpen, value.RivalBreakdownOneRow);
+                standings.SetOpen(value.RivalStandingsOpen);
                 treeScore = value.RivalTreeBarScore;
                 treeAxisButtons.SelectedIndex = treeScore ? 0 : 1;
                 ApplyFilter(RivalCompare.Filter.Load(value), save: false);
@@ -497,6 +498,7 @@
                 standings = new RivalStandings();
                 standings.RivalClicked += rv => { if (rivalBox.SelectedItem != rv) { rivalBox.SelectedItem = rv; } };
                 standings.OutcomeClicked += OutcomeClicked;
+                standings.OpenChanged += v => SaveSettings(s => s.RivalStandingsOpen = v);
             }
 
             summary = new Label { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };

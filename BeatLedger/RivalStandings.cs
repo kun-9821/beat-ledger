@@ -28,6 +28,20 @@ namespace BeatLedger
         public event Action<RivalInfo> RivalClicked;
         /// <summary>A count or a segment was clicked: the rival, 全体 (false) or the folder, the EX score (false: the clear lamp) and the outcome</summary>
         public event Action<RivalInfo, bool, bool, Vs> OutcomeClicked;
+        /// <summary>The table was opened or closed by the user (saved to client.json)</summary>
+        public event Action<bool> OpenChanged;
+
+        /* Closed: the heading row only, with the counts of the rival compared with */
+        bool open = true;
+        bool overHeading;
+
+        /// <summary>The saved state (no event)</summary>
+        public void SetOpen(bool value)
+        {
+            open = value;
+            FitHeight();
+            Relayout();
+        }
 
         public RivalStandings()
         {
@@ -62,7 +76,7 @@ namespace BeatLedger
         int RowHeight => Font.Height + Px(10);
         int HeaderHeight => Font.Height + Px(8);
 
-        void FitHeight() => Height = HeaderHeight + RowHeight * Math.Max(1, rivals.Count) + Px(3);
+        void FitHeight() => Height = open ? HeaderHeight + RowHeight * Math.Max(1, rivals.Count) + Px(3) : HeaderHeight + Px(1);
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); FitHeight(); Relayout(); }
         protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); FitHeight(); Relayout(); }
@@ -94,7 +108,7 @@ namespace BeatLedger
             hits.Clear();
             hover = null;
             Invalidate();
-            if (rivals.Count == 0) { return; }
+            if (rivals.Count == 0 || !open) { return; }
             int nameWidth = NameWidth();
             int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4)) / 4);
             int space = TextRenderer.MeasureText(" ", Font, Size.Empty, Flags).Width + Px(2);
@@ -160,14 +174,28 @@ namespace BeatLedger
             int nameWidth = NameWidth();
             int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4)) / 4);
             using (var head = new SolidBrush(Color.FromArgb(240, 242, 246))) { g.FillRectangle(head, 0, 0, Width, HeaderHeight); }
-            TextRenderer.DrawText(g, "ライバル", Font, new Rectangle(Px(6), 0, nameWidth, HeaderHeight), SystemColors.GrayText, Flags);
+            using var line = new Pen(Color.FromArgb(215, 218, 224));
+            if (!open)
+            {
+                /* Closed: "▶ 勝敗表" and the whole side's counts against the rival compared with */
+                var heading = "▶ 勝敗表";
+                TextRenderer.DrawText(g, heading, Font, new Rectangle(Px(6), 0, Width, HeaderHeight), ForeColor, Flags);
+                int x = Px(6) + TextRenderer.MeasureText(g, heading, Font, Size.Empty, Flags).Width + Px(12);
+                if (selected != null && TallyOf(selected, false) is Tallies ts)
+                {
+                    var note = $"{selected.Name} と比べて 全体: スコア {ts.Score.Text}　クリア {ts.Clear.Text}";
+                    TextRenderer.DrawText(g, note, Font, new Rectangle(x, 0, Width - x, HeaderHeight), SystemColors.GrayText, Flags | TextFormatFlags.EndEllipsis);
+                }
+                g.DrawLine(line, 0, Height - 1, Width, Height - 1);
+                return;
+            }
+            TextRenderer.DrawText(g, "▼ ライバル", Font, new Rectangle(Px(6), 0, nameWidth, HeaderHeight), SystemColors.GrayText, Flags);
             for (int col = 0; col < 4; col++)
             {
                 var text = Heads[col] + (col >= 2 && !string.IsNullOrEmpty(folderTitle) ? $"（{folderTitle}）" : "");
                 TextRenderer.DrawText(g, text, Font, new Rectangle(nameWidth + col * cellWidth + Px(8), 0, cellWidth - Px(10), HeaderHeight),
                     SystemColors.GrayText, Flags | TextFormatFlags.EndEllipsis);
             }
-            using var line = new Pen(Color.FromArgb(215, 218, 224));
             if (rivals.Count == 0)
             {
                 TextRenderer.DrawText(g, "ライバルがいません（ゲームのライバルは同期で入ります。他の人の公式CSVは「ファイル」→「公式CSV」から取り込めます）",
@@ -240,8 +268,15 @@ namespace BeatLedger
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            var h = At(e.Location);
-            Cursor = h != null ? Cursors.Hand : Cursors.Default;
+            bool heading = e.Y < HeaderHeight;
+            if (heading != overHeading)
+            {
+                overHeading = heading;
+                if (heading) { tip.Show(open ? "クリックで勝敗表を閉じます" : "クリックで勝敗表を開きます", this, e.X + Px(12), HeaderHeight + Px(2)); }
+                else { tip.Hide(this); }
+            }
+            var h = heading ? null : At(e.Location);
+            Cursor = h != null || heading ? Cursors.Hand : Cursors.Default;
             if (h == hover) { return; }
             hover = h;
             Invalidate();
@@ -271,12 +306,21 @@ namespace BeatLedger
         {
             base.OnMouseLeave(e);
             if (hover != null) { hover = null; Invalidate(); }
+            overHeading = false;
             tip.Hide(this);
         }
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Left && e.Y < HeaderHeight)
+            {
+                tip.Hide(this);
+                overHeading = false;
+                SetOpen(!open);
+                OpenChanged?.Invoke(open);
+                return;
+            }
             if (e.Button != MouseButtons.Left || At(e.Location) is not Hit h) { return; }
             tip.Hide(this);
             if (h.Vs is Vs vs)

@@ -56,6 +56,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `ScoreBreakdownOpen` | true | 曲スコア一覧の「クリアランプ・DJ LEVEL の内訳」を開いておく |
 | `ScoreBreakdownIncludeLocked` | false | 曲スコア一覧に未解禁（LOCKED・NOT DISPLAYED）の譜面も出す（一覧・フォルダの件数・内訳） |
 | `ScoreBreakdownOneRow` | false | 曲スコア一覧の内訳のクリアランプと DJ LEVEL を左右に並べて1段で出す |
+| `RivalStandingsOpen` | true | ライバル比較の勝敗表を開いておく（閉じると見出しの1行だけ） |
 | `RivalBreakdownOpen` | true | ライバル比較の「クリアランプ・DJ LEVEL の内訳」（自分と比べる相手）を開いておく |
 | `RivalBreakdownOneRow` | true | ライバル比較の内訳のクリアランプと DJ LEVEL を左右に並べる（それぞれ自分と比べる相手の2段） |
 | `RivalTreeBarScore` | true | ライバル比較のツリーの帯を EX スコアの勝敗にする（false はクリアランプの勝敗） |
