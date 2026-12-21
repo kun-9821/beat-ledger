@@ -46,7 +46,12 @@ namespace BeatLedger
         /// <summary>ライバル比較: the clear lamp and DJ LEVEL bars side by side (each with mine above the rival's)</summary>
         public bool RivalBreakdownOneRow { get; set; } = true;
         /// <summary>ライバル比較: the folder tree's bars are the EX score's wins / losses (false: the clear lamp's)</summary>
-        public bool RivalTreeBarScore { get; set; }
+        public bool RivalTreeBarScore { get; set; } = true;
+        /// <summary>ライバル比較's filter: the charts (all / both / theirs), the EX score and clear lamp outcomes (null, win, lose, draw), either of them (or)</summary>
+        public string RivalFilterTarget { get; set; } = "both";
+        public string RivalFilterScore { get; set; }
+        public string RivalFilterClear { get; set; }
+        public bool RivalFilterOr { get; set; }
         /// <summary>統計's bars: colored by DJ LEVEL (false: by clear lamp)</summary>
         public bool StatsBarsDjLevel { get; set; }
         /// <summary>統計's bars: lamp / dj / pair (both bars in each row) / split (the clear lamp table, then the DJ LEVEL one); null: by StatsBarsDjLevel</summary>

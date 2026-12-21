@@ -58,7 +58,10 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `ScoreBreakdownOneRow` | false | 曲スコア一覧の内訳のクリアランプと DJ LEVEL を左右に並べて1段で出す |
 | `RivalBreakdownOpen` | true | ライバル比較の「クリアランプ・DJ LEVEL の内訳」（自分と比べる相手）を開いておく |
 | `RivalBreakdownOneRow` | true | ライバル比較の内訳のクリアランプと DJ LEVEL を左右に並べる（それぞれ自分と比べる相手の2段） |
-| `RivalTreeBarScore` | false | ライバル比較のツリーの帯を EX スコアの勝敗にする（false はクリアランプの勝敗） |
+| `RivalTreeBarScore` | true | ライバル比較のツリーの帯を EX スコアの勝敗にする（false はクリアランプの勝敗） |
+| `RivalFilterTarget` | `both` | ライバル比較の絞り込みの対象: `all`（全譜面）・`both`（両方プレー済み）・`theirs`（相手だけプレー済み） |
+| `RivalFilterScore` / `RivalFilterClear` | なし | ライバル比較の絞り込みのスコア・クリアの勝敗: `win`・`lose`・`draw`（無ければ「すべて」） |
+| `RivalFilterOr` | false | ライバル比較でスコアとクリアの両方を絞り込んだとき「または」にする（false は「かつ」） |
 | `StatsBarsColor` | なし | 統計の帯グラフの色: `lamp`（クリアランプ）・`dj`（DJ LEVEL）・`pair`（両方（行ごと））・`split`（両方（上下））。無いときは `StatsBarsDjLevel` に従う |
 | `StatsBarsDjLevel` | false | 以前の版の設定（統計の帯グラフを DJ LEVEL で塗る）。`StatsBarsColor` が無いときだけ使う |
 | `StatsBarsByCount` | false | 統計の帯グラフの棒の長さを譜面数に合わせる（false はどの行も同じ長さ） |

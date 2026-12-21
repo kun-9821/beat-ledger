@@ -111,6 +111,27 @@ namespace BeatLedger
         public sealed record Filter(Target Target, Vs? Clear, Vs? Score, bool Or)
         {
             public static readonly Filter None = new(Target.All, null, null, false);
+            /// <summary>The first filter (and the one clearing the charts only the rival played): the charts both played</summary>
+            public static readonly Filter Default = new(Target.Both, null, null, false);
+
+            static readonly string[] TargetKeys = { "all", "both", "theirs" };
+            static readonly Dictionary<Vs, string> VsKeys = new() { [Vs.Win] = "win", [Vs.Lose] = "lose", [Vs.Draw] = "draw" };
+            static Vs? VsOf(string key) => VsKeys.FirstOrDefault(kv => kv.Value == key) is { Value: not null } kv ? kv.Key : null;
+
+            /// <summary>The filter saved in client.json (Default for what it doesn't know)</summary>
+            public static Filter Load(ClientSettings s)
+            {
+                int target = Array.IndexOf(TargetKeys, s.RivalFilterTarget);
+                return new(target < 0 ? Target.Both : (Target)target, VsOf(s.RivalFilterClear), VsOf(s.RivalFilterScore), s.RivalFilterOr);
+            }
+
+            public void Save(ClientSettings s)
+            {
+                s.RivalFilterTarget = TargetKeys[(int)Target];
+                s.RivalFilterClear = Clear is Vs c ? VsKeys[c] : null;
+                s.RivalFilterScore = Score is Vs v ? VsKeys[v] : null;
+                s.RivalFilterOr = Or;
+            }
             public bool IsNone => Target == Target.All && Clear == null && Score == null;
             public Vs? Of(bool score) => score ? Score : Clear;
 
@@ -121,8 +142,8 @@ namespace BeatLedger
                 {
                     if (Target == Target.TheirsOnly) { return "相手だけプレー済み"; }
                     var parts = new List<string>();
-                    if (Clear is Vs c) { parts.Add("クリア" + Name(c)); }
                     if (Score is Vs s) { parts.Add("スコア" + Name(s)); }
+                    if (Clear is Vs c) { parts.Add("クリア" + Name(c)); }
                     if (parts.Count == 0) { return Target == Target.Both ? "両方プレー済み" : null; }
                     return string.Join(Or ? " または " : " かつ ", parts);
                 }

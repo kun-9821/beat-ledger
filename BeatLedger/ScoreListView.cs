@@ -16,7 +16,7 @@
         readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
         /* Compare mode: the rival compared with, the filter and its buttons, the win / lose / draw table, the tree's bars */
         readonly ComboBox rivalBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
-        RivalCompare.Filter rivalFilter = RivalCompare.Filter.None;
+        RivalCompare.Filter rivalFilter = RivalCompare.Filter.Default;
         SegmentedButtons targetButtons, clearButtons, scoreButtons, joinButtons, treeAxisButtons;
         bool settingFilter, changingRival;
         readonly RivalStandings standings;
@@ -56,7 +56,8 @@
             {
                 breakdown.Apply(value.RivalBreakdownOpen, value.RivalBreakdownOneRow);
                 treeScore = value.RivalTreeBarScore;
-                treeAxisButtons.SelectedIndex = treeScore ? 1 : 0;
+                treeAxisButtons.SelectedIndex = treeScore ? 0 : 1;
+                ApplyFilter(RivalCompare.Filter.Load(value), save: false);
                 return;
             }
             breakdown?.Apply(value.ScoreBreakdownOpen, value.ScoreBreakdownOneRow);
@@ -323,7 +324,7 @@
         }
 
         /// <summary>A new filter: the buttons, the table's and the tree's marks, then the tree's counts and the list</summary>
-        void ApplyFilter(RivalCompare.Filter value)
+        void ApplyFilter(RivalCompare.Filter value, bool save = true)
         {
             rivalFilter = value;
             settingFilter = true;
@@ -339,6 +340,7 @@
             clearButtons.Enabled = scoreButtons.Enabled = outcomes;
             joinButtons.Enabled = outcomes && value.Clear != null && value.Score != null;
             treeBars.Target = value.Target;
+            if (save) { SaveSettings(value.Save); }
             standings.SetState(CompareRival, value);
             tree.Invalidate();
             if (db != null) { _ = RebuildTreeAsync(); }
@@ -364,14 +366,14 @@
             RivalCompare.Filter next;
             if (vs == RivalCompare.Vs.TheirsOnly)
             {
-                next = sameRival && f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Filter.None : new(RivalCompare.Target.TheirsOnly, null, null, false);
+                next = sameRival && f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Filter.Default : new(RivalCompare.Target.TheirsOnly, null, null, false);
             }
             else
             {
                 bool same = sameRival && f.Target != RivalCompare.Target.TheirsOnly && f.Of(score) == vs && f.Of(!score) == null;
                 var target = f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Target.All : f.Target;
                 next = same ? new(target, null, null, false) : new(target, score ? null : vs, score ? vs : null, false);
-                if (!same && treeScore != score) { treeAxisButtons.SelectedIndex = score ? 1 : 0; SetTreeAxis(score); }
+                if (!same && treeScore != score) { treeAxisButtons.SelectedIndex = score ? 0 : 1; SetTreeAxis(score); }
             }
             if (!sameRival)
             {
@@ -547,25 +549,25 @@
                 clearButtons = new SegmentedButtons(tip, outcomes);
                 scoreButtons = new SegmentedButtons(tip, outcomes);
                 joinButtons = new SegmentedButtons(tip,
-                    ("かつ", "クリアとスコアの両方が選んだとおりの譜面"),
-                    ("または", "クリアとスコアのどちらかが選んだとおりの譜面（例: クリア負け または スコア負け）"));
+                    ("かつ", "スコアとクリアの両方が選んだとおりの譜面"),
+                    ("または", "スコアとクリアのどちらかが選んだとおりの譜面（例: スコア負け または クリア負け）"));
                 treeAxisButtons = new SegmentedButtons(tip,
-                    ("クリア", "左のフォルダの帯を、比べる相手とのクリアランプの勝敗にします"),
-                    ("スコア", "左のフォルダの帯を、比べる相手との EX スコアの勝敗にします"));
+                    ("スコア", "左のフォルダの帯を、比べる相手との EX スコアの勝敗にします"),
+                    ("クリア", "左のフォルダの帯を、比べる相手とのクリアランプの勝敗にします"));
                 joinButtons.Margin = new Padding(6, 0, 0, 0);
                 tip.SetToolTip(clearButtons, "比べる相手とのクリアランプの勝ち・負け・引き分け");
                 tip.SetToolTip(scoreButtons, "比べる相手との EX スコアの勝ち・負け・引き分け");
                 filterBar.Controls.AddRange(new Control[]
                 {
-                    Caption("絞り込み:", 0), targetButtons, Caption("クリア"), clearButtons, joinButtons,
-                    Caption("スコア", 4), scoreButtons, Caption("ツリーの帯:", 20), treeAxisButtons,
+                    Caption("絞り込み:", 0), targetButtons, Caption("スコア"), scoreButtons, joinButtons,
+                    Caption("クリア", 4), clearButtons, Caption("ツリーの帯:", 20), treeAxisButtons,
                 });
                 foreach (var b in new[] { targetButtons, clearButtons, scoreButtons, joinButtons })
                 {
                     b.Changed += () => { if (!settingFilter) { ApplyFilter(FilterOfButtons()); } };
                 }
-                treeAxisButtons.Changed += () => SetTreeAxis(treeAxisButtons.SelectedIndex == 1);
-                ApplyFilter(RivalCompare.Filter.None);
+                treeAxisButtons.Changed += () => SetTreeAxis(treeAxisButtons.SelectedIndex == 0);
+                ApplyFilter(RivalCompare.Filter.Default, save: false);
                 Controls.Add(standings);
                 Controls.Add(filterBar);
             }
