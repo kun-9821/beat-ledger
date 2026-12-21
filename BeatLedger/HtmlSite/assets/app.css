@@ -55,14 +55,14 @@ body {
 .dan.rank { background: #3468c4; color: #fff; }
 .dan.kyu { background: #3e9456; color: #fff; }
 .meta { color: var(--muted); font-size: 12px; }
-.db-toggle { margin-left: auto; font-size: 12px; white-space: nowrap; }
+/* DOUBLE BATTLE at the right end of the tabs' row (the header keeps only the ⓘ at its right end) */
+.db-toggle { margin-left: auto; align-self: center; padding: 0 0 2px 10px; font-size: 12px; white-space: nowrap; }
 /* The ⓘ at the right end of the header: about this page */
 .infobtn {
   margin-left: auto; align-self: center; flex: none; width: 20px; height: 20px; padding: 0; border: 1.5px solid var(--muted); border-radius: 50%;
   background: none; color: var(--muted); font: italic 700 13px/17px Georgia, "Times New Roman", serif; text-align: center; cursor: pointer;
 }
 .infobtn:hover { color: var(--link, #2a6fdb); border-color: var(--link, #2a6fdb); }
-.db-toggle:not([hidden]) ~ .infobtn { margin-left: 0; }
 .about-name { font-size: 16px; font-weight: 700; margin: 0 0 4px; }
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--link, #2a6fdb); text-decoration: underline; cursor: pointer; }
 .tree .sec { color: var(--muted); font-size: 12px; padding: 6px 0 2px 4px; white-space: nowrap; }
