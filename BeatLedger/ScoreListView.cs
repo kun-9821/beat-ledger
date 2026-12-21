@@ -14,11 +14,18 @@
         readonly ListView list;
         readonly Label summary;
         readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
-        /* Compare mode: the rival the filter compares with, the filter, and the win / lose / draw table */
+        /* Compare mode: the rival compared with, the filter and its buttons, the win / lose / draw table, the tree's bars */
         readonly ComboBox rivalBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
-        readonly ComboBox outcomeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-        readonly ListView standings;
-        Dictionary<int, (Tally clear, Tally score)> sideTally = new();
+        RivalCompare.Filter rivalFilter = RivalCompare.Filter.None;
+        SegmentedButtons targetButtons, clearButtons, scoreButtons, joinButtons, treeAxisButtons;
+        bool settingFilter, changingRival;
+        readonly RivalStandings standings;
+        readonly RivalTreeBars treeBars;
+        /* The tree's bars: the EX score (false: the clear lamp) */
+        bool treeScore;
+        Dictionary<int, RivalCompare.Tallies> sideTally = new();
+        /* Folder id → rival index → counts (every chart of the folder in the chart scope) */
+        Dictionary<int, Dictionary<int, RivalCompare.Tallies>> folderTallies = new();
         ScoreDatabase db;
         int sortColumn = -1;
         bool sortDescending;
@@ -45,6 +52,13 @@
             chkDjLevel.Checked = value.FolderDjLevelLamp;
             chkAnimate.Checked = value.FolderLampAnimation;
             chkLocked.Checked = value.ScoreBreakdownIncludeLocked;
+            if (compare)
+            {
+                breakdown.Apply(value.RivalBreakdownOpen, value.RivalBreakdownOneRow);
+                treeScore = value.RivalTreeBarScore;
+                treeAxisButtons.SelectedIndex = treeScore ? 1 : 0;
+                return;
+            }
             breakdown?.Apply(value.ScoreBreakdownOpen, value.ScoreBreakdownOneRow);
         }
 
@@ -194,6 +208,9 @@
             cols.Add(C("自分", 85, HorizontalAlignment.Right,
                 r => Played(r) ? $"{r.ExScore} {ShortMark.GetValueOrDefault(r.ClearMark, "")}".Trim() : r.PackNotPurchased && r.ClearMark == "LOCKED" ? ChartRow.NotPurchasedMark : ShortMark.GetValueOrDefault(r.ClearMark, ""),
                 r => Played(r) ? r.ExScore ?? -1 : -1));
+            cols.Add(C(GapHeader, 110, HorizontalAlignment.Right,
+                r => CompareRival is RivalInfo cr && RivalCompare.Gap(r, cr.Index) is int g ? g.ToString("+0;-0;0") : "",
+                r => CompareRival is RivalInfo cr && RivalCompare.Gap(r, cr.Index) is int g ? g : int.MinValue));
             foreach (var rv in rivals)
             {
                 int idx = rv.Index;
@@ -220,77 +237,13 @@
         int? SelectedRival => !compare && player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
 
         #region Win / lose against a rival (compare mode)
-        /// <summary>Filter of the compare mode: Score = null for no filter, else clear lamp (false) / EX score (true) with the outcome (Sign null: compared at all)</summary>
-        record Outcome(string Name, bool? Score, int? Sign)
-        {
-            public override string ToString() => Name;
-        }
-
-        static readonly Outcome[] Outcomes =
-        {
-            new("すべての譜面", null, null),
-            new("比較対象（両方プレー済み）", false, null),
-            new("クリア: 勝ち", false, 1),
-            new("クリア: 負け", false, -1),
-            new("クリア: 引き分け", false, 0),
-            new("スコア: 勝ち", true, 1),
-            new("スコア: 負け", true, -1),
-            new("スコア: 引き分け", true, 0),
-        };
-
-        /// <summary>Wins, losses and draws</summary>
-        readonly record struct Tally(int Win, int Lose, int Draw)
-        {
-            public Tally Add(int sign) => sign > 0 ? this with { Win = Win + 1 } : sign < 0 ? this with { Lose = Lose + 1 } : this with { Draw = Draw + 1 };
-            public string Text => $"{Win}勝 {Lose}敗 {Draw}分";
-        }
-
-        /// <summary>My lamp rank 0 (NO PLAY, LOCKED, NOT DISPLAYED) .. 7 (FULL COMBO, PERFECT), same as ScoreDatabase.LampRank</summary>
-        static int MyRank(ChartRow r)
-        {
-            int i = Array.IndexOf(Names.ClearMarks, r.ClearMark); /* NOT DISPLAYED, LOCKED, NO PLAY, FAILED .. PERFECT CLEAR */
-            return i < 3 ? 0 : Math.Min(i - 2, 7);
-        }
-
-        static int RivalRank(string lamp) => lamp switch
-        {
-            "F" => 1, "AC" => 2, "EC" => 3, "NC" => 4, "HC" => 5, "EX" => 6, "FC" => 7, "PFC" => 7, _ => 0,
-        };
-
-        /// <summary>Signs of my clear lamp and EX score against a rival (1 win, -1 lose, 0 draw), null when either side has not played</summary>
-        static (int clear, int score)? Versus(ChartRow r, int rival)
-        {
-            int mine = MyRank(r);
-            if (mine == 0 || r.Rivals == null || !r.Rivals.TryGetValue(rival, out var s)) { return null; }
-            int theirs = RivalRank(s.lamp);
-            if (theirs == 0) { return null; }
-            return (Math.Sign(mine - theirs), Math.Sign((r.ExScore ?? 0) - s.ex));
-        }
-
-        Dictionary<int, (Tally clear, Tally score)> Count(IEnumerable<ChartRow> rows)
-        {
-            var map = rivals.ToDictionary(rv => rv.Index, _ => (clear: new Tally(), score: new Tally()));
-            foreach (var r in rows)
-            {
-                foreach (var rv in rivals)
-                {
-                    if (Versus(r, rv.Index) is not var (c, sc)) { continue; }
-                    var t = map[rv.Index];
-                    map[rv.Index] = (t.clear.Add(c), t.score.Add(sc));
-                }
-            }
-            return map;
-        }
-
-        Outcome SelectedOutcome => outcomeBox.SelectedItem as Outcome ?? Outcomes[0];
+        /// <summary>The rival the filter, the tree's bars, the rival's breakdown and the score gaps compare with</summary>
+        RivalInfo CompareRival => compare ? rivalBox.SelectedItem as RivalInfo : null;
 
         /// <summary>SQL condition of the filter on v_chart, null for none</summary>
-        string OutcomeFilter =>
-            compare && rivalBox.SelectedItem is RivalInfo rv && SelectedOutcome.Score is bool score
-                ? ScoreDatabase.RivalOutcomeCondition(rv.Index, score, SelectedOutcome.Sign)
-                : null;
+        string OutcomeFilter => CompareRival is RivalInfo rv ? RivalCompare.Condition(rivalFilter, rv.Index) : null;
 
-        string OutcomeLabel => OutcomeFilter == null ? "" : $"{((RivalInfo)rivalBox.SelectedItem).Name} と比べて {SelectedOutcome.Name}";
+        string OutcomeLabel => OutcomeFilter == null ? "" : $"{CompareRival.Name} と比べて {rivalFilter.Text}";
 
         static string And(string a, string b) => a == null ? b : b == null ? a : $"({a}) AND ({b})";
 
@@ -300,17 +253,28 @@
             foreach (var r in rows) { r.Rivals = scores.GetValueOrDefault((r.SongId, r.Difficulty)); }
         }
 
-        /// <summary>Wins / losses of every chart of the side in the chart scope (regardless of the outcome filter)</summary>
+        /// <summary>
+        /// Wins / losses of every chart of the side in the chart scope (regardless of the outcome filter), and of each folder
+        /// against every rival (the tree's bars), from one read of the charts and one scan of the folders
+        /// </summary>
         async Task CountSideAsync()
         {
             var condition = ScopeCondition;
-            sideTally = await db.ReadAsync(() =>
+            var all = rivals;
+            (sideTally, folderTallies) = await db.ReadAsync(() =>
             {
-                var all = db.GetCharts(playSide, condition);
-                AttachRivals(all);
-                return Count(all);
+                var rows = db.GetCharts(playSide, condition);
+                AttachRivals(rows);
+                var byKey = rows.ToDictionary(r => (r.SongId, r.Difficulty));
+                var folders = db.GetFolderTree(playSide, counted: false).SelectMany(g => g.Folders).ToList();
+                var members = db.GetFolderMembers(playSide, folders, condition);
+                var perFolder = members.ToDictionary(kv => kv.Key,
+                    kv => RivalCompare.Count(kv.Value.Select(k => byKey.GetValueOrDefault(k)).Where(r => r != null), all));
+                return (RivalCompare.Count(rows, all), perFolder);
             });
-            FillStandings(null);
+            FillStandings(null, null);
+            UpdateTreeTips();
+            tree.Invalidate();
         }
 
         async Task ScopeChangedAsync()
@@ -329,36 +293,158 @@
         Task listTask = Task.CompletedTask;
 
         /// <summary>Win / lose table: every chart of the side, and the selected folder (both in the chart scope, regardless of the filter)</summary>
-        void FillStandings(Dictionary<int, (Tally clear, Tally score)> folder)
+        void FillStandings(Dictionary<int, RivalCompare.Tallies> folder, string folderTitle)
         {
-            standings.BeginUpdate();
-            standings.Items.Clear();
-            foreach (var rv in rivals)
-            {
-                var item = new ListViewItem(rv.Name) { Tag = rv };
-                var all = sideTally.GetValueOrDefault(rv.Index);
-                item.SubItems.Add(all.clear.Text);
-                item.SubItems.Add(all.score.Text);
-                (Tally clear, Tally score)? f = folder != null && folder.TryGetValue(rv.Index, out var v) ? v : null;
-                item.SubItems.Add(f?.clear.Text ?? "");
-                item.SubItems.Add(f?.score.Text ?? "");
-                standings.Items.Add(item);
-                item.Selected = rivalBox.SelectedItem == rv;
-            }
-            standings.EndUpdate();
-            FitStandings();
+            standings.SetData(rivals, sideTally, folder, folderTitle);
+            standings.SetState(CompareRival, rivalFilter);
         }
 
-        void FitStandings()
+        /// <summary>The tally of a tree node against the rival compared with (the tree's bars), null for none</summary>
+        RivalCompare.Tally TreeTally(TreeNode node)
         {
-            int height = 110;
-            if (standings.IsHandleCreated && standings.Items.Count > 0)
+            if (CompareRival is not RivalInfo rv || node.Tag is not FolderInfo f) { return null; }
+            var map = node.Name == "all" ? sideTally : folderTallies.GetValueOrDefault(f.FolderId);
+            return map != null && map.TryGetValue(rv.Index, out var t) ? t.Of(treeScore) : null;
+        }
+
+        /// <summary>The folders' tooltips: the counts against the rival compared with</summary>
+        void UpdateTreeTips()
+        {
+            if (!compare) { return; }
+            void Tip(TreeNodeCollection nodes)
             {
-                /* Right after the handle is created the native control may not have the items yet */
-                try { height = standings.GetItemRect(standings.Items.Count - 1).Bottom + 6; }
-                catch (ArgumentException) { }
+                foreach (TreeNode n in nodes)
+                {
+                    n.ToolTipText = TreeTally(n) is RivalCompare.Tally t ? RivalTreeBars.TipText(CompareRival.Name, treeScore, t) : "";
+                    Tip(n.Nodes);
+                }
             }
-            standings.Height = height;
+            Tip(tree.Nodes);
+        }
+
+        /// <summary>A new filter: the buttons, the table's and the tree's marks, then the tree's counts and the list</summary>
+        void ApplyFilter(RivalCompare.Filter value)
+        {
+            rivalFilter = value;
+            settingFilter = true;
+            try
+            {
+                targetButtons.SelectedIndex = (int)value.Target;
+                clearButtons.SelectedIndex = OutcomeIndex(value.Clear);
+                scoreButtons.SelectedIndex = OutcomeIndex(value.Score);
+                joinButtons.SelectedIndex = value.Or ? 1 : 0;
+            }
+            finally { settingFilter = false; }
+            bool outcomes = value.Target != RivalCompare.Target.TheirsOnly;
+            clearButtons.Enabled = scoreButtons.Enabled = outcomes;
+            joinButtons.Enabled = outcomes && value.Clear != null && value.Score != null;
+            treeBars.Target = value.Target;
+            standings.SetState(CompareRival, value);
+            tree.Invalidate();
+            if (db != null) { _ = RebuildTreeAsync(); }
+        }
+
+        /* The outcome buttons: すべて, 勝ち, 負け, 分け */
+        static readonly RivalCompare.Vs?[] OutcomeButtons = { null, RivalCompare.Vs.Win, RivalCompare.Vs.Lose, RivalCompare.Vs.Draw };
+        static int OutcomeIndex(RivalCompare.Vs? v) => Array.IndexOf(OutcomeButtons, v);
+
+        /// <summary>The filter the buttons show (a choice of the user)</summary>
+        RivalCompare.Filter FilterOfButtons() => new(
+            (RivalCompare.Target)targetButtons.SelectedIndex, OutcomeButtons[clearButtons.SelectedIndex], OutcomeButtons[scoreButtons.SelectedIndex],
+            joinButtons.SelectedIndex == 1);
+
+        /// <summary>
+        /// A count or a segment of the table: its rival becomes the one compared with and the list is filtered by it, in the whole
+        /// side (the 全曲 folder) or the folder; the same again clears that filter
+        /// </summary>
+        void OutcomeClicked(RivalInfo rv, bool inFolder, bool score, RivalCompare.Vs vs)
+        {
+            bool sameRival = CompareRival == rv;
+            var f = rivalFilter;
+            RivalCompare.Filter next;
+            if (vs == RivalCompare.Vs.TheirsOnly)
+            {
+                next = sameRival && f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Filter.None : new(RivalCompare.Target.TheirsOnly, null, null, false);
+            }
+            else
+            {
+                bool same = sameRival && f.Target != RivalCompare.Target.TheirsOnly && f.Of(score) == vs && f.Of(!score) == null;
+                var target = f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Target.All : f.Target;
+                next = same ? new(target, null, null, false) : new(target, score ? null : vs, score ? vs : null, false);
+                if (!same && treeScore != score) { treeAxisButtons.SelectedIndex = score ? 1 : 0; SetTreeAxis(score); }
+            }
+            if (!sameRival)
+            {
+                changingRival = true;
+                try { rivalBox.SelectedItem = rv; }
+                finally { changingRival = false; }
+                RivalChanged(reload: false);
+            }
+            if (!inFolder && tree.Nodes.Find("all", true).FirstOrDefault() is TreeNode allNode && tree.SelectedNode != allNode) { tree.SelectedNode = allNode; }
+            ApplyFilter(next);
+        }
+
+        void SetTreeAxis(bool score)
+        {
+            treeScore = score;
+            SaveSettings(s => s.RivalTreeBarScore = score);
+            UpdateTreeTips();
+            tree.Invalidate();
+        }
+
+        /// <summary>Another rival to compare with: the marks, and (reload) the tree's counts with a filter, else the list</summary>
+        void RivalChanged(bool reload = true)
+        {
+            standings.SetState(CompareRival, rivalFilter);
+            UpdateTreeTips();
+            UpdateGapHeader();
+            tree.Invalidate();
+            if (!reload || db == null) { return; }
+            if (OutcomeFilter != null) { _ = RebuildTreeAsync(); }
+            else { listTask = ShowSelectedFolderAsync(); }
+        }
+
+        /* ライバル比較's list: the EX score gap to the rival compared with, a bar from the middle (right: ahead, left: behind) */
+        const string GapHeader = "相手との差";
+        /// <summary>The gap that fills half the cell: one DJ LEVEL (a ninth of the maximum EX score), 100 when the notes are unknown</summary>
+        static double GapScale(ChartRow r) => r.Notes > 0 ? r.Notes * 2 / 9.0 : 100;
+
+        /// <summary>The gap column's heading names the rival (the column itself keeps GapHeader)</summary>
+        void UpdateGapHeader()
+        {
+            int i = Array.FindIndex(columns ?? Array.Empty<Column>(), c => c.Header == GapHeader);
+            if (i < 0 || i >= list.Columns.Count) { return; }
+            list.Columns[i].Text = CompareRival is RivalInfo rv ? $"差（{rv.Name}）" : GapHeader;
+        }
+
+        bool DrawGap(DrawListViewSubItemEventArgs e)
+        {
+            if (!compare || e.ColumnIndex >= columns.Length || columns[e.ColumnIndex].Header != GapHeader || e.Item?.Tag is not ChartRow r) { return false; }
+            var b = e.Bounds;
+            bool selected = e.Item.Selected;
+            var back = selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : e.Item.BackColor;
+            using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
+            if (CompareRival is not RivalInfo rv || RivalCompare.Gap(r, rv.Index) is not int gap) { return true; }
+            var text = gap.ToString("+0;-0;0");
+            const TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            int px(int v) => (int)Math.Round(v * list.DeviceDpi / 96f);
+            int textWidth = TextRenderer.MeasureText(e.Graphics, "-000", list.Font, Size.Empty, flags).Width + px(4);
+            var area = new Rectangle(b.Left + px(3), b.Top + px(3), b.Width - textWidth - px(6), b.Height - px(6));
+            if (area.Width >= px(16))
+            {
+                int middle = area.Left + area.Width / 2;
+                int length = (int)Math.Round(area.Width / 2.0 * Math.Min(Math.Abs(gap) / GapScale(r), 1));
+                if (gap != 0 && length == 0) { length = 1; }
+                using (var fill = new SolidBrush(gap > 0 ? RivalCompare.WinFill : RivalCompare.LoseFill))
+                {
+                    e.Graphics.FillRectangle(fill, gap > 0 ? middle : middle - length, area.Top, length, area.Height);
+                }
+                using var axis = new Pen(selected && list.Focused ? SystemColors.HighlightText : Color.FromArgb(170, 175, 185));
+                e.Graphics.DrawLine(axis, middle, area.Top - px(1), middle, area.Bottom);
+            }
+            var fore = selected && list.Focused ? SystemColors.HighlightText : gap > 0 ? Color.FromArgb(25, 90, 190) : gap < 0 ? Color.FromArgb(190, 40, 40) : list.ForeColor;
+            TextRenderer.DrawText(e.Graphics, text, list.Font, new Rectangle(b.Left, b.Top, b.Width - px(4), b.Height), fore, flags);
+            return true;
         }
         #endregion
 
@@ -367,12 +453,16 @@
             this.playSide = playSide;
             this.compare = compare;
 
-            tree = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true, ShowNodeToolTips = !compare };
+            tree = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true, ShowNodeToolTips = true };
             tree.AfterSelect += (_, _) => listTask = ShowSelectedFolderAsync();
             if (!compare)
             {
                 lamps = new FolderLamps(tree);
                 Disposed += (_, _) => lamps.Dispose();
+            }
+            else
+            {
+                treeBars = new RivalTreeBars(tree, TreeTally);
             }
 
             list = new ListView
@@ -393,42 +483,30 @@
                 dialog.ShowDialog(FindForm());
             }
             EnableDoubleBuffer(list);
-            listLamps = new ListLamps(list);
+            listLamps = new ListLamps(list) { DrawCell = DrawGap };
             Disposed += (_, _) => listLamps.Dispose();
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.ChartMenuItems,
                 () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as ChartRow : null, FindForm);
             SetColumns(compare ? CompareColumns() : OwnColumns);
 
-            standings = new ListView
+            if (compare)
             {
-                Dock = DockStyle.Top, View = View.Details, FullRowSelect = true, GridLines = true, HideSelection = false,
-                MultiSelect = false, HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            };
-            standings.Columns.Add("ライバル", 160);
-            standings.Columns.Add("全体: クリア", 140, HorizontalAlignment.Right);
-            standings.Columns.Add("全体: スコア", 140, HorizontalAlignment.Right);
-            standings.Columns.Add("フォルダ: クリア", 140, HorizontalAlignment.Right);
-            standings.Columns.Add("フォルダ: スコア", 140, HorizontalAlignment.Right);
-            standings.HandleCreated += (_, _) => standings.BeginInvoke(FitStandings);
-            standings.ItemSelectionChanged += (_, e) =>
-            {
-                if (e.IsSelected && e.Item.Tag is RivalInfo rv && rivalBox.SelectedItem != rv) { rivalBox.SelectedItem = rv; }
-            };
-            TableCopy.Attach(standings);
+                standings = new RivalStandings();
+                standings.RivalClicked += rv => { if (rivalBox.SelectedItem != rv) { rivalBox.SelectedItem = rv; } };
+                standings.OutcomeClicked += OutcomeClicked;
+            }
 
             summary = new Label { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
 
             var right = new Panel { Dock = DockStyle.Fill };
             right.Controls.Add(list);
             right.Controls.Add(summary);
-            if (!compare)
-            {
-                breakdown = new FolderBreakdown();
-                breakdown.OpenChanged += v => SaveSettings(s => s.ScoreBreakdownOpen = v);
-                breakdown.OneRowChanged += v => SaveSettings(s => s.ScoreBreakdownOneRow = v);
-                right.Controls.Add(breakdown);
-            }
+            breakdown = new FolderBreakdown();
+            breakdown.OpenChanged += v => SaveSettings(s => { if (compare) { s.RivalBreakdownOpen = v; } else { s.ScoreBreakdownOpen = v; } });
+            breakdown.OneRowChanged += v => SaveSettings(s => { if (compare) { s.RivalBreakdownOneRow = v; } else { s.ScoreBreakdownOneRow = v; } });
+            if (compare) { breakdown.Apply(true, true); }
+            right.Controls.Add(breakdown);
 
             var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
             split.Panel1.Controls.Add(tree);
@@ -443,29 +521,53 @@
                 var tip = new ToolTip { AutoPopDelay = 30000 };
                 AddScopeButtons(top, tip, new Padding(0, 6, 0, 0));
                 rivalBox.Width = 180;
-                outcomeBox.Width = 170;
                 top.Controls.Add(new Label { Text = "比べる相手:", AutoSize = true, Padding = new Padding(12, 6, 0, 0) });
                 top.Controls.Add(rivalBox);
-                top.Controls.Add(new Label { Text = "絞り込み:", AutoSize = true, Padding = new Padding(8, 6, 0, 0) });
-                top.Controls.Add(outcomeBox);
-                tip.SetToolTip(outcomeBox, "比べる相手との勝ち・負け・引き分けで絞り込みます。フォルダの件数も絞り込みのとおりに数えます");
                 var help = new Label { Text = "ⓘ 表の見かた", AutoSize = true, ForeColor = SystemColors.HotTrack, Padding = new Padding(12, 6, 0, 0), Cursor = Cursors.Help };
                 tip.SetToolTip(help,
                     "自分と、この画面（SP/DP）のライバル全員の EX スコア・ランプを1譜面1行で並べます。フォルダの件数・抽出・譜面のボタン（最上位・DJP対象）は自分のデータで決めます。\n" +
-                    "ライバルのランプはゲームの保存どおりで、PERFECT は FULLCOMBO（FC）になります。\n" +
+                    "ライバルのランプはゲームの保存どおりで、PERFECT は FULLCOMBO（FC）になります。PERFECT は FC と同じに比べます。\n" +
+                    "勝敗は両方プレー済みの譜面だけで数えます（自分の未解禁・非表示は NO PLAY と同じ）。相手だけプレー済みの譜面は別に数え、ほかの譜面は「比較外」です。\n" +
                     "勝敗表は、全体（譜面のボタンの範囲）と選んだフォルダの、全ライバルとのクリア・スコアの勝敗です（絞り込みには関係なく、譜面のボタンには従う）。\n" +
-                    "どちらかが NO PLAY（自分の未解禁・非表示を含む）の譜面は勝敗に数えません。PERFECT は FC と同じに比べます。\n" +
-                    "勝敗表の行をクリックすると、その人が比べる相手になります。");
+                    "帯は 勝ち（青）・引き分け（灰）・負け（赤）・相手だけプレー済み（薄い赤）・比較外（薄い灰）の割合です。\n" +
+                    "勝敗表の数字か帯をクリックすると、その人が比べる相手になり、その譜面に絞り込みます（全体の数字なら「全曲」のフォルダへ。もう一度で解除）。名前のクリックで比べる相手だけ変えます。\n" +
+                    "左のフォルダの帯は、比べる相手とのクリアかスコアの勝敗です（「ツリーの帯」で切り替え）。\n" +
+                    "一覧の上は、表示している譜面の自分と比べる相手のクリアランプ・DJ LEVEL の内訳です。一覧の「差」は比べる相手との EX スコアの差（右に青: 勝ち、左に赤: 負け。帯は DJ LEVEL 1つ分（最大 EX スコアの 1/9）の差で端まで）。");
                 top.Controls.Add(help);
-                outcomeBox.Items.AddRange(Outcomes);
-                outcomeBox.SelectedIndex = 0;
-                outcomeBox.SelectedIndexChanged += (_, _) => { if (db != null) { _ = RebuildTreeAsync(); } };
-                rivalBox.SelectedIndexChanged += (_, _) =>
+                rivalBox.SelectedIndexChanged += (_, _) => { if (!changingRival) { RivalChanged(); } };
+
+                /* The filter: which charts, then the clear lamp and the EX score outcomes (both: かつ / または), in one click each */
+                var filterBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 0, 2, 2) };
+                Label Caption(string text, int left = 12) => new() { Text = text, AutoSize = true, Padding = new Padding(left, 6, 2, 0) };
+                targetButtons = new SegmentedButtons(tip,
+                    ("全譜面", "絞り込まない（勝敗の帯は、比較外・相手だけプレー済みの譜面も含めた割合）"),
+                    ("両方プレー済み", "自分と比べる相手の両方がプレーした譜面だけ（勝敗の帯も両方プレー済みの譜面の割合）"),
+                    ("相手だけプレー済み", "比べる相手はプレーしていて、自分は NO PLAY（未解禁・非表示を含む）の譜面"));
+                (string, string)[] outcomes = { ("すべて", null), ("勝ち", null), ("負け", null), ("分け", null) };
+                clearButtons = new SegmentedButtons(tip, outcomes);
+                scoreButtons = new SegmentedButtons(tip, outcomes);
+                joinButtons = new SegmentedButtons(tip,
+                    ("かつ", "クリアとスコアの両方が選んだとおりの譜面"),
+                    ("または", "クリアとスコアのどちらかが選んだとおりの譜面（例: クリア負け または スコア負け）"));
+                treeAxisButtons = new SegmentedButtons(tip,
+                    ("クリア", "左のフォルダの帯を、比べる相手とのクリアランプの勝敗にします"),
+                    ("スコア", "左のフォルダの帯を、比べる相手との EX スコアの勝敗にします"));
+                joinButtons.Margin = new Padding(6, 0, 0, 0);
+                tip.SetToolTip(clearButtons, "比べる相手とのクリアランプの勝ち・負け・引き分け");
+                tip.SetToolTip(scoreButtons, "比べる相手との EX スコアの勝ち・負け・引き分け");
+                filterBar.Controls.AddRange(new Control[]
                 {
-                    foreach (ListViewItem item in standings.Items) { item.Selected = item.Tag == rivalBox.SelectedItem; }
-                    if (db != null && SelectedOutcome.Score != null) { _ = RebuildTreeAsync(); }
-                };
+                    Caption("絞り込み:", 0), targetButtons, Caption("クリア"), clearButtons, joinButtons,
+                    Caption("スコア", 4), scoreButtons, Caption("ツリーの帯:", 20), treeAxisButtons,
+                });
+                foreach (var b in new[] { targetButtons, clearButtons, scoreButtons, joinButtons })
+                {
+                    b.Changed += () => { if (!settingFilter) { ApplyFilter(FilterOfButtons()); } };
+                }
+                treeAxisButtons.Changed += () => SetTreeAxis(treeAxisButtons.SelectedIndex == 1);
+                ApplyFilter(RivalCompare.Filter.None);
                 Controls.Add(standings);
+                Controls.Add(filterBar);
             }
             else
             {
@@ -514,9 +616,6 @@
         }
 
         readonly FlowLayoutPanel topBar = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
-
-        /// <summary>Adds a control at the end of the options row (the CSVライバル button of ライバル比較)</summary>
-        public void AddOption(Control c) => topBar.Controls.Add(c);
 
         void SaveSettings(Action<ClientSettings> change)
         {
@@ -580,7 +679,7 @@
             int generation = ++treeGeneration;
             var rival = SelectedRival;
             var condition = And(And(OutcomeFilter, ScopeCondition), LockedCondition);
-            bool withLamps = lamps != null;
+            bool withLamps = lamps != null, withAll = withLamps || compare;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             if (tree.Nodes.Count == 0)
             {
@@ -592,7 +691,7 @@
                     if (generation != treeGeneration || IsDisposed) { return; }
                     if (tree.Nodes.Count == 0)
                     {
-                        FillTree(withLamps ? new FolderInfo { FolderId = 0, Name = "全曲", Condition = "1 = 1" } : null, names, counted: false, new HashSet<string>());
+                        FillTree(withAll ? new FolderInfo { FolderId = 0, Name = "全曲", Condition = "1 = 1" } : null, names, counted: false, new HashSet<string>());
                     }
                 }
                 catch (Exception) { /* the counting below reports it */ }
@@ -602,7 +701,7 @@
             try
             {
                 (all, groups) = await db.ReadAsync(() => (
-                    withLamps ? db.GetAllFolder("全曲", playSide, rival, condition, lamps: true) : null,
+                    withAll ? db.GetAllFolder("全曲", playSide, rival, condition, lamps: withLamps) : null,
                     db.GetFolderTree(playSide, rival, condition, lamps: withLamps)));
             }
             catch (Exception e)
@@ -632,7 +731,7 @@
                 list.Items.Clear();
                 breakdown?.SetRows(null, null, false);
                 summary.Text = "左のフォルダを選択してください";
-                if (compare) { FillStandings(null); }
+                if (compare) { FillStandings(null, null); }
             }
         }
 
@@ -665,6 +764,7 @@
             }, top.ToArray());
             foreach (TreeNode n in tree.Nodes) { if (expanded.Contains(n.Name)) { n.Expand(); } }
             lamps?.End();
+            UpdateTreeTips();
             tree.EndUpdate();
         }
 
@@ -699,7 +799,7 @@
                 list.Items.Clear();
                 breakdown?.SetRows(null, null, false);
                 summary.Text = "左のフォルダを選択してください";
-                if (compare) { FillStandings(null); }
+                if (compare) { FillStandings(null, null); }
                 return;
             }
             else if (node != null)
@@ -712,7 +812,7 @@
                 return;
             }
             var scopeCondition = And(ScopeCondition, LockedCondition);
-            Dictionary<int, (Tally clear, Tally score)> folderTally = null;
+            Dictionary<int, RivalCompare.Tallies> folderTally = null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
@@ -727,7 +827,7 @@
                         folderAll = db.GetCharts(playSide, And(folderCondition, scopeCondition));
                         AttachRivals(folderAll);
                     }
-                    return (found, Count(folderAll));
+                    return (found, RivalCompare.Count(folderAll, rivals));
                 });
             }
             catch (Exception e)
@@ -735,10 +835,9 @@
                 if (generation == listGeneration) { summary.Text = $"読み込みに失敗しました: {e.Message}"; }
                 return;
             }
-            if (generation != listGeneration || IsDisposed) { return; }
             StartupTiming.Add($"  {playSide}:一覧の読み込み", watch.ElapsedMilliseconds);
             watch.Restart();
-            if (compare) { FillStandings(folderTally); }
+            if (compare) { FillStandings(folderTally, title); }
 
             var scroll = list.TopItem?.Index ?? 0;
             list.BeginUpdate();
@@ -750,7 +849,16 @@
             if (scroll > 0 && scroll < list.Items.Count) { list.TopItem = list.Items[scroll]; }
             var who = player.SelectedItem is RivalInfo rv ? $"［{rv.Name}］" : "";
             var scopeText = scope == "all" ? "" : $"［{ScopeText}］";
-            breakdown?.SetRows(rows, $"{who}{title}{scopeText}", rival != null);
+            if (compare)
+            {
+                var cr = CompareRival;
+                breakdown.SetPair(rows, cr == null ? null : rows.Select(r => RivalCompare.RivalRow(r, cr.Index)).ToList(), cr?.Name, $"{title}{scopeText}");
+                UpdateGapHeader();
+            }
+            else
+            {
+                breakdown.SetRows(rows, $"{who}{title}{scopeText}", rival != null);
+            }
             StartupTiming.Add($"  {playSide}:一覧の表示 {rows.Count}件", watch.ElapsedMilliseconds);
             summary.Text = $"{who}{title}{scopeText}: {rows.Count} 譜面" + DjPointText(rows) + (filter != null ? $"（{OutcomeLabel}）" : "") + (DoubleBattle.IsDb(playSide) ? "" : Plugins.PluginHost.Summary(rows));
         }

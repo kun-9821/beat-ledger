@@ -52,6 +52,9 @@ namespace BeatLedger
         /// <summary>A clear mark or DJ LEVEL to show: LOCKED of a pack not bought reads 未購入 (the value stays LOCKED for the counts)</summary>
         public string Shown(string mark) => mark == "LOCKED" && PackNotPurchased ? NotPurchasedMark : mark;
         public const string NotPurchasedMark = "未購入";
+
+        /// <summary>A shallow copy (ライバル比較: the rival's score in a copy of my row)</summary>
+        public ChartRow Copy() => (ChartRow)MemberwiseClone();
     }
 
     /// <summary>One chart of the v_ac_chart view: INFINITAS on the left, the arcade score CSV on the right</summary>
@@ -922,17 +925,27 @@ LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficul
         /// Condition on v_chart: my result against one rival on the chart. Charts where either side is NO PLAY (or LOCKED / NOT DISPLAYED for me)
         /// are never compared, like in the game. PERFECT counts as FULL COMBO (rival lamps have no PERFECT).
         /// </summary>
-        /// <param name="score">false: clear lamp, true: EX score</param>
-        /// <param name="sign">1 win, -1 lose, 0 draw, null: compared at all (both played)</param>
-        public static string RivalOutcomeCondition(int rival, bool score, int? sign)
+        /// <param name="clear">Comparison of my clear lamp with the rival's: "&gt; " win, "&lt; " lose, "= " draw, null: any</param>
+        /// <param name="score">The same for the EX score</param>
+        /// <param name="or">Both given: either of them (false: both)</param>
+        public static string RivalOutcomeCondition(int rival, string clear, string score, bool or)
         {
-            var mine = $"(CASE WHEN v_chart.clear_mark IN ('LOCKED', 'NOT DISPLAYED') THEN 0 ELSE {LampRank("v_chart.lamp")} END)";
-            var theirs = $"({LampRank("rs.lamp")})";
-            var (a, b) = score ? ("v_chart.ex_score", "rs.ex_score") : (mine, theirs);
-            var cmp = sign switch { null => "", > 0 => $" AND {a} > {b}", < 0 => $" AND {a} < {b}", _ => $" AND {a} = {b}" };
-            return $"{mine} > 0 AND EXISTS (SELECT 1 FROM rival_score rs WHERE rs.side = v_chart.play_side AND rs.idx = {rival}" +
-                   $" AND rs.song_id = v_chart.song_id AND rs.difficulty = v_chart.difficulty AND {theirs} > 0{cmp})";
+            var parts = new List<string>();
+            if (clear != null) { parts.Add($"{MyLampRank} {clear}{RivalLampRank}"); }
+            if (score != null) { parts.Add($"COALESCE(v_chart.ex_score, 0) {score}rs.ex_score"); }
+            var cmp = parts.Count == 0 ? "" : " AND (" + string.Join(or ? " OR " : " AND ", parts) + ")";
+            return $"{MyLampRank} > 0 AND {RivalPlayed(rival, cmp)}";
         }
+
+        /// <summary>Condition on v_chart: the rival played the chart and I didn't (NO PLAY, LOCKED or NOT DISPLAYED for me)</summary>
+        public static string RivalTheirsOnlyCondition(int rival) => $"{MyLampRank} = 0 AND {RivalPlayed(rival, "")}";
+
+        static readonly string MyLampRank = $"(CASE WHEN v_chart.clear_mark IN ('LOCKED', 'NOT DISPLAYED') THEN 0 ELSE {LampRank("v_chart.lamp")} END)";
+        static readonly string RivalLampRank = $"({LampRank("rs.lamp")})";
+
+        static string RivalPlayed(int rival, string more) =>
+            $"EXISTS (SELECT 1 FROM rival_score rs WHERE rs.side = v_chart.play_side AND rs.idx = {rival}" +
+            $" AND rs.song_id = v_chart.song_id AND rs.difficulty = v_chart.difficulty AND {RivalLampRank} > 0{more})";
 
         /// <summary>Lamp code → rank for comparing INFINITAS with the arcade (PERFECT counts as FULL COMBO: the arcade CSV has no PERFECT)</summary>
         static string LampRank(string column) =>
@@ -1469,6 +1482,39 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 {
                     if (r.GetInt32(2 + i) == 1) { result[ok[i].FolderId].Add((r.GetString(0), r.GetString(1))); }
                 }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// The charts (song id, difficulty) of each folder of one side that meet a condition (ライバル比較's bars in the tree), from one
+        /// scan of v_chart; one query per folder when the scan fails, a broken folder getting none
+        /// </summary>
+        public Dictionary<int, List<(string song, string diff)>> GetFolderMembers(string playSide, IReadOnlyList<FolderInfo> folders, string condition)
+        {
+            var result = folders.ToDictionary(f => f.FolderId, _ => new List<(string, string)>());
+            if (folders.Count == 0) { return result; }
+            var where = "play_side = $side" + (condition != null ? $" AND ({condition})" : "");
+            void Scan(IReadOnlyList<FolderInfo> some)
+            {
+                var flags = string.Join(", ", some.Select(f => $"CASE WHEN ({f.Condition}) THEN 1 ELSE 0 END"));
+                using var cmd = Command($"SELECT song_id, difficulty, {flags} FROM v_chart WHERE {where}");
+                Bind(cmd, ("$side", playSide));
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    for (int i = 0; i < some.Count; i++)
+                    {
+                        if (r.GetInt32(2 + i) == 1) { result[some[i].FolderId].Add((r.GetString(0), r.GetString(1))); }
+                    }
+                }
+            }
+            try { Scan(folders); return result; }
+            catch (SqliteException) { foreach (var list in result.Values) { list.Clear(); } }
+            foreach (var f in folders)
+            {
+                try { Scan(new[] { f }); }
+                catch (SqliteException) { result[f.FolderId].Clear(); }
             }
             return result;
         }

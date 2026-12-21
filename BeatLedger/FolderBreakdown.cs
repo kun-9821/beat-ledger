@@ -61,9 +61,32 @@ namespace BeatLedger
             rows = value ?? new List<ChartRow>();
             title = folderTitle ?? "";
             rival = isRival;
+            rivalRows = null;
+            FitHeight();
             Layout2();
             Invalidate();
         }
+
+        /// <summary>
+        /// ライバル比較: my bars and, under each, the same charts with a rival's scores (RivalCompare.RivalRow); rivalRows null: mine only
+        /// </summary>
+        public void SetPair(List<ChartRow> mine, List<ChartRow> theirs, string name, string folderTitle)
+        {
+            rows = mine ?? new List<ChartRow>();
+            rivalRows = theirs;
+            rivalName = name ?? "";
+            title = folderTitle ?? "";
+            rival = false;
+            FitHeight();
+            Layout2();
+            Invalidate();
+        }
+
+        /* ライバル比較: the rival's rows (null: not a pair), and their segments (their chart lists are a rival's) */
+        List<ChartRow> rivalRows;
+        string rivalName = "";
+        readonly HashSet<Segment> rivalSegments = new();
+        bool Pair => rivalRows != null;
 
         int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
         int HeaderHeight => Math.Max(Px(22), Font.Height + Px(8));
@@ -73,7 +96,7 @@ namespace BeatLedger
 
         void FitHeight()
         {
-            int bars = chkOneRow.Checked ? 1 : 2;
+            int bars = (chkOneRow.Checked ? 1 : 2) * (Pair ? 2 : 1);
             Height = open ? HeaderHeight + (Gap + BarHeight) * bars + Px(8) : HeaderHeight;
             chkOneRow.Visible = open;
             PlaceChecks();
@@ -117,26 +140,35 @@ namespace BeatLedger
         {
             segments.Clear();
             labels.Clear();
+            rivalSegments.Clear();
             if (!open) { return; }
-            var counted = rows;
-            int y = HeaderHeight + Gap, left = Px(8), right = Width - Px(8);
+            int y = HeaderHeight + Gap, left = Px(8), right = Width - Px(8), step = BarHeight + Gap;
             if (chkOneRow.Checked)
             {
-                /* Side by side: each half has its name and its bar */
+                /* Side by side: each half has its name and its bar (a pair: mine above the rival's) */
                 int middle = (left + right) / 2;
-                Bar(LampBar, left, middle - Px(8), y);
-                Bar(DjBar, middle + Px(8), right, y);
+                Bars(LampBar, left, middle - Px(8), y);
+                Bars(DjBar, middle + Px(8), right, y);
             }
             else
             {
-                Bar(LampBar, left, right, y);
-                Bar(DjBar, left, right, y + BarHeight + Gap);
+                Bars(LampBar, left, right, y);
+                Bars(DjBar, left, right, y + step * (Pair ? 2 : 1));
             }
 
-            void Bar(string name, int x0, int x1, int top)
+            void Bars(string name, int x0, int x1, int top)
             {
-                labels.Add((name, new Rectangle(x0, top, LabelWidth - Px(4), BarHeight)));
-                segments.AddRange(LayOutBar(name, counted, x0 + LabelWidth, x1, top, BarHeight));
+                if (!Pair) { Bar(name, name, rows, false, x0, x1, top); return; }
+                Bar("自分", name, rows, false, x0, x1, top);
+                Bar(rivalName, name, rivalRows, true, x0, x1, top + step);
+            }
+
+            void Bar(string label, string name, List<ChartRow> counted, bool ofRival, int x0, int x1, int top)
+            {
+                labels.Add((label, new Rectangle(x0, top, LabelWidth - Px(4), BarHeight)));
+                var laid = LayOutBar(name, counted, x0 + LabelWidth, x1, top, BarHeight);
+                segments.AddRange(laid);
+                if (ofRival) { rivalSegments.UnionWith(laid); }
             }
         }
 
@@ -145,7 +177,7 @@ namespace BeatLedger
             var g = e.Graphics;
             g.Clear(BackColor);
             int head = HeaderHeight;
-            var headerText = (open ? "▼" : "▶") + " クリアランプ・DJ LEVEL の内訳";
+            var headerText = (open ? "▼" : "▶") + " クリアランプ・DJ LEVEL の内訳" + (Pair ? $"（自分と {rivalName}）" : "");
             TextRenderer.DrawText(g, headerText, Font, new Rectangle(Px(6), 0, Width, head), ForeColor,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             int textRight = Px(6) + TextRenderer.MeasureText(g, headerText, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
@@ -189,6 +221,7 @@ namespace BeatLedger
             Invalidate();
             if (s == null) { tip.Hide(this); return; }
             var lines = TipLines(s);
+            if (Pair) { lines.Insert(0, rivalSegments.Contains(s) ? rivalName : "自分"); }
             lines.Add("クリックで譜面の一覧");
             tip.Show(string.Join("\n", lines), this, e.X + Px(12), s.Rect.Bottom + Px(4));
         }
@@ -207,7 +240,9 @@ namespace BeatLedger
             if (e.Y < HeaderHeight) { SetOpen(!open, true); return; }
             if (At(e.Location) is not Segment s) { return; }
             tip.Hide(this);
-            using var dialog = new ChartListDialog($"{title} / {TitleOf(s)}", s.Rows, rival);
+            bool ofRival = rival || rivalSegments.Contains(s);
+            var who = rivalSegments.Contains(s) ? $"［{rivalName}］" : Pair ? "［自分］" : "";
+            using var dialog = new ChartListDialog($"{who}{title} / {TitleOf(s)}", s.Rows, ofRival);
             dialog.ShowDialog(FindForm());
         }
     }

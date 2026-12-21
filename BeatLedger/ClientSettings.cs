@@ -41,6 +41,12 @@ namespace BeatLedger
         public bool ScoreBreakdownIncludeLocked { get; set; }
         /// <summary>曲スコア一覧: the clear lamp and DJ LEVEL bars side by side in one row</summary>
         public bool ScoreBreakdownOneRow { get; set; }
+        /// <summary>ライバル比較: the breakdown bars (mine and the rival compared with) above the list are open</summary>
+        public bool RivalBreakdownOpen { get; set; } = true;
+        /// <summary>ライバル比較: the clear lamp and DJ LEVEL bars side by side (each with mine above the rival's)</summary>
+        public bool RivalBreakdownOneRow { get; set; } = true;
+        /// <summary>ライバル比較: the folder tree's bars are the EX score's wins / losses (false: the clear lamp's)</summary>
+        public bool RivalTreeBarScore { get; set; }
         /// <summary>統計's bars: colored by DJ LEVEL (false: by clear lamp)</summary>
         public bool StatsBarsDjLevel { get; set; }
         /// <summary>統計's bars: lamp / dj / pair (both bars in each row) / split (the clear lamp table, then the DJ LEVEL one); null: by StatsBarsDjLevel</summary>

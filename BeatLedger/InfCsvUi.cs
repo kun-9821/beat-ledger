@@ -27,30 +27,34 @@ namespace BeatLedger
 
         Task Db(Action work) => withDb(() => Task.Run<object>(() => { work(); return null; }));
 
-        /// <summary>The 公式CSV submenu of the ファイル menu</summary>
+        /// <summary>
+        /// The 公式CSV submenu of the ファイル menu: my own CSV, other players' as CSV rivals (the delete items list the CSV rivals,
+        /// rebuilt when opened), the export
+        /// </summary>
         public ContextMenuStrip OwnMenu()
         {
-            var menu = new ContextMenuStrip();
+            var menu = new ContextMenuStrip { ShowItemToolTips = true };
             menu.Items.Add("自分の公式CSVを取り込む（過去のプレー履歴と統計の「時点」を埋める）...", null, async (_, _) => await ImportOwn());
             menu.Items.Add("公式CSVで埋めた履歴・プレーを消す...", null, async (_, _) => await DeleteOwn());
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("公式風CSVを書き出す...", null, async (_, _) => await Export());
-            return menu;
-        }
-
-        /// <summary>The menu of the CSVライバル button of ライバル比較 (rebuilt when opened: the delete items list the CSV rivals)</summary>
-        public ContextMenuStrip RivalMenu()
-        {
-            var menu = new ContextMenuStrip();
+            var import = new ToolStripMenuItem("他の人の公式CSVを取り込む（CSVライバル）...", null, async (_, _) => await ImportRivals())
+            {
+                ToolTipText = "他の人の公式サイトの INFINITAS のスコア CSV を、ゲームのライバル（最大5人）とは別のライバルとして取り込みます。\n" +
+                              "ライバル比較に並び、ミスカウント・プレー回数も入ります。曲スコア一覧・統計の「表示」でも選べます。ゲームからの同期では消えません",
+            };
+            menu.Items.Add(import);
+            var delete = new ToolStripMenuItem("CSVライバルを削除");
+            delete.DropDownItems.Add("..."); /* filled when opened */
+            menu.Items.Add(delete);
             menu.Opening += (_, _) =>
             {
-                menu.Items.Clear();
-                menu.Items.Add("他の人の公式CSVを取り込む（CSVライバル）...", null, async (_, _) => await ImportRivals());
+                delete.DropDownItems.Clear();
                 var csvRivals = new[] { "SP", "DP" }.SelectMany(side => db.GetRivals(side).Where(r => r.Csv).Select(r => (side, r))).ToList();
-                if (csvRivals.Count > 0) { menu.Items.Add(new ToolStripSeparator()); }
+                delete.Enabled = csvRivals.Count > 0;
+                if (csvRivals.Count == 0) { delete.DropDownItems.Add("..."); return; }
                 foreach (var (side, r) in csvRivals)
                 {
-                    menu.Items.Add($"削除: {side} {r}", null, async (_, _) =>
+                    delete.DropDownItems.Add($"{side} {r}...", null, async (_, _) =>
                     {
                         if (MessageBox.Show(owner, $"CSVライバル「{r.Name}」（{side}）を消しますか？\n取り込んだファイルはそのまま残ります。", "CSVライバルの削除",
                                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) { return; }
@@ -60,7 +64,8 @@ namespace BeatLedger
                     });
                 }
             };
-            menu.Items.Add("..."); /* Opening needs an item to open at all */
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("公式風CSVを書き出す...", null, async (_, _) => await Export());
             return menu;
         }
 

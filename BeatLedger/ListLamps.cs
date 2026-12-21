@@ -119,10 +119,14 @@ namespace BeatLedger
             return true;
         }
 
+        /// <summary>Draws another cell of the list itself (true: drawn), e.g. ライバル比較's bars of the score gaps</summary>
+        public Func<DrawListViewSubItemEventArgs, bool> DrawCell { get; set; }
+
         void DrawSubItem(object sender, DrawListViewSubItemEventArgs e)
         {
             if (e.ColumnIndex != 0 || !HasColumn || e.Item?.Tag is not ChartRow r)
             {
+                if (DrawCell?.Invoke(e) == true) { return; }
                 if (!DrawMax(e)) { e.DrawDefault = true; }
                 return;
             }

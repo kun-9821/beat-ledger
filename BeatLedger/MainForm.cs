@@ -176,15 +176,6 @@ namespace BeatLedger
             /* One row: (≡ while the menu bar is hidden) (the host, port and key while disconnected) API接続 and the state */
             connInputs.Controls.AddRange(new Control[] { NameLabel("接続先"), txtHost, NameLabel(":"), numPort, NameLabel("APIキー"), txtKey });
             csvUi = new InfCsvUi(this, db, settings, run => WithDb(run), SetStatus, ReloadViews);
-            foreach (var view in new[] { spCompare, dpCompare })
-            {
-                var b = new Button { Text = "CSVライバル ▼", AutoSize = true, Margin = new Padding(12, 2, 0, 2) };
-                var menu = csvUi.RivalMenu();
-                b.Click += (_, _) => menu.Show(b, 0, b.Height);
-                new ToolTip().SetToolTip(b, "他の人の公式サイトの INFINITAS のスコア CSV を、ゲームのライバル（最大5人）とは別のライバルとして取り込みます。\n" +
-                    "ミスカウント・プレー回数も入り、曲スコア一覧・統計の「表示」でも選べます。ゲームからの同期では消えません");
-                view.AddOption(b);
-            }
             BuildMenu();
 
             var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 3, 6, 3), WrapContents = true };
@@ -206,6 +197,8 @@ namespace BeatLedger
             spView.UseSettings(settings);
             dpView.UseSettings(settings);
             foreach (var v in dbViews) { v.UseSettings(settings); }
+            spCompare.UseSettings(settings);
+            dpCompare.UseSettings(settings);
             spStats.UseSettings(settings);
             dpStats.UseSettings(settings);
             foreach (var v in dbStats) { v.UseSettings(settings); }
@@ -293,8 +286,8 @@ namespace BeatLedger
             miCsv.ToolTipText =
                 "KONAMI の公式サイトの INFINITAS のスコア CSV:\n" +
                 "・自分の CSV を取り込むと、統計の「時点」で履歴の始まりより前の日付も見られます（最終スコア更新時刻から）\n" +
-                "・自分とゲームのライバルのスコアを、公式に似せた形式（公式風CSV）で書き出せます（コマンドライン: BeatLedger.exe --export-csv）\n" +
-                "他の人の CSV は「ライバル比較」タブの「CSVライバル」から取り込みます";
+                "・他の人の CSV を CSVライバルとして取り込むと、ライバル比較に並びます（ゲームのライバルとは別。削除もここから）\n" +
+                "・自分とゲームのライバルのスコアを、公式に似せた形式（公式風CSV）で書き出せます（コマンドライン: BeatLedger.exe --export-csv）";
             var file = new ToolStripMenuItem("ファイル(&F)");
             file.DropDownItems.AddRange(new ToolStripItem[]
             {
