@@ -27,6 +27,15 @@
     });
   }
 
+  /* DOUBLE BATTLE's checkbox: in the header before the ⓘ, on a phone at the right end of the tabs' row (the header has the dan chips) */
+  var narrow = window.matchMedia('(max-width: 760px)');
+  function placeDb() {
+    var t = $('db-toggle');
+    if (narrow.matches) { $('tabs').appendChild(t); } else { $('about').parentNode.insertBefore(t, $('about')); }
+  }
+  placeDb();
+  if (narrow.addEventListener) { narrow.addEventListener('change', placeDb); } else if (narrow.addListener) { narrow.addListener(placeDb); }
+
   /* The bar between the folder/period tree and the list: dragged to change the tree's width, kept per tab in the viewer's browser
      (wide screens only; a double click goes back to the first width) */
   ['sl-tree', 'pb-tree', 'pl-tree', 'ac-tree'].forEach(function (id) {
