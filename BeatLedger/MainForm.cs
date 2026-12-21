@@ -88,6 +88,7 @@ namespace BeatLedger
         TargetTab targets;
         MastersView mastersView;
         StatusDto lastStatus;
+        readonly PlayerBadge playerBadge = new();
         bool exporting;
         DateTime screenshotsCheckedAt = DateTime.MinValue;
         int syncedSessionPlays = -1;
@@ -121,6 +122,7 @@ namespace BeatLedger
             txtKey.Text = settings.ApiKey;
 
             BuildLayout();
+            ShowPlayer();
             BuildViewList();
             StartupTiming.Mark("画面の部品");
             /* Window position and size, splitters and column widths as when last closed (DOUBLE BATTLE pages may not be in the window yet) */
@@ -168,6 +170,25 @@ namespace BeatLedger
             };
         }
 
+        /// <summary>
+        /// The player of the kept scores (the core's, or the last one) in the badge at the right of the status row and in the title:
+        /// DJ NAME, SP / DP dan and prefecture as remembered in client.json
+        /// </summary>
+        void ShowPlayer()
+        {
+            var id = CurrentPlayer.InfinitasId;
+            var name = id == null ? null : settings.DjNames.GetValueOrDefault(id);
+            var p = id == null ? null : settings.Profiles.GetValueOrDefault(id);
+            playerBadge.Set(name, id, p);
+            var title = $"Beat Ledger {Application.ProductVersion.Split('+')[0]}";
+            if (!string.IsNullOrEmpty(name))
+            {
+                var dans = new[] { Dan.Label("SP", p?.GradeSp), Dan.Label("DP", p?.GradeDp) }.Where(x => x != null).ToList();
+                title += $" ― DJ {name}" + (dans.Count > 0 ? $"（{string.Join(" / ", dans)}）" : "");
+            }
+            if (Text != title) { Text = title; }
+        }
+
         static Label ValueLabel() => new() { AutoSize = true, Margin = new Padding(3, 8, 18, 4) };
         static Label NameLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 4), ForeColor = SystemColors.GrayText };
 
@@ -178,7 +199,7 @@ namespace BeatLedger
             csvUi = new InfCsvUi(this, db, settings, run => WithDb(run), SetStatus, ReloadViews);
             BuildMenu();
 
-            var statusPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 3, 6, 3), WrapContents = true };
+            var statusPanel = new FlowLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, AutoSize = true, Padding = new Padding(6, 3, 6, 3), WrapContents = true, Margin = new Padding(0) };
             statusPanel.Controls.AddRange(new Control[]
             {
                 btnMenu, connInputs, btnConnect,
@@ -254,8 +275,16 @@ namespace BeatLedger
             strip.Items.Add(busyLabel);
             strip.Items.Add(busyBar);
 
+            /* The status row, and the player's badge at its right end */
+            var statusRow = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+            statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            statusRow.Controls.Add(statusPanel, 0, 0);
+            playerBadge.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            playerBadge.Margin = new Padding(12, 5, 8, 3);
+            statusRow.Controls.Add(playerBadge, 1, 0);
             Controls.Add(mainTabs);
-            Controls.Add(statusPanel);
+            Controls.Add(statusRow);
             Controls.Add(menuBar);
             Controls.Add(strip);
             UpdateStatusLabels(null, null);
@@ -726,7 +755,7 @@ namespace BeatLedger
                 syncedFavoritesRevision = status.FavoritesRevision;
                 await WriteDb(() => db.SetSynced("favorites", DateTime.UtcNow));
             }
-            if (settings.RememberDjName(status.InfinitasId, status.DjName))
+            if (settings.RememberDjName(status.InfinitasId, status.DjName) | settings.RememberProfile(status))
             {
                 try { settings.Save(); } catch { /* remembered until the client is closed */ }
             }
@@ -735,6 +764,7 @@ namespace BeatLedger
                 CurrentPlayer.InfinitasId = status.InfinitasId;
                 changed = true; changedBy.Add("player");
             }
+            ShowPlayer();
             if (status.AttachState != null && (status.InstanceId != syncedPlaysInstance || status.SessionPlays != syncedSessionPlays))
             {
                 /* Plays are only added; fetch what is newer than the newest stored one. The core serves them from plays.jsonl,

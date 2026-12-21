@@ -98,9 +98,13 @@ namespace BeatLedger
         int NameWidth()
         {
             int w = TextRenderer.MeasureText("ライバル", Font).Width;
-            foreach (var rv in rivals) { w = Math.Max(w, TextRenderer.MeasureText(rv.Name, Bold).Width); }
-            return Math.Min(Math.Max(w + Px(16), Px(110)), Px(220));
+            foreach (var rv in rivals) { w = Math.Max(w, TextRenderer.MeasureText(rv.Name, Bold).Width + DanWidth(rv)); }
+            return Math.Min(Math.Max(w + Px(16), Px(110)), Px(260));
         }
+
+        /// <summary>The rival's dan chip (the play side's), null when unknown or none</summary>
+        static string DanText(RivalInfo rv) => rv.Grade is int g && g >= 0 ? Dan.Name(g) : null;
+        int DanWidth(RivalInfo rv) => DanText(rv) is string d ? TextRenderer.MeasureText(d, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(8) + Px(6) : 0;
 
         /// <summary>The places of the names, the counts and the segments</summary>
         void Relayout()
@@ -214,8 +218,14 @@ namespace BeatLedger
                     using var accent = new SolidBrush(SystemColors.Highlight);
                     g.FillRectangle(accent, 0, top, Px(3), RowHeight);
                 }
-                TextRenderer.DrawText(g, rv.Name, rv == selected ? Bold : Font, new Rectangle(Px(8), top, nameWidth - Px(10), RowHeight),
+                int danWidth = DanWidth(rv);
+                TextRenderer.DrawText(g, rv.Name, rv == selected ? Bold : Font, new Rectangle(Px(8), top, nameWidth - Px(10) - danWidth, RowHeight),
                     ForeColor, Flags | TextFormatFlags.EndEllipsis);
+                if (DanText(rv) is string dan)
+                {
+                    int chipH = Math.Min(RowHeight - Px(6), Font.Height + Px(2));
+                    Dan.DrawChip(g, Font, dan, rv.Grade, nameWidth - Px(4) - (danWidth - Px(6)), top + (RowHeight - chipH) / 2, chipH, Px(4));
+                }
                 g.DrawLine(line, 0, top, Width, top);
             }
             for (int col = 1; col < 4; col++)
@@ -343,10 +353,10 @@ namespace BeatLedger
         void Copy()
         {
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine(string.Join("\t", new[] { "ライバル" }.Concat(Heads)));
+            sb.AppendLine(string.Join("\t", new[] { "ライバル", "段位" }.Concat(Heads)));
             foreach (var rv in rivals)
             {
-                var cells = new List<string> { rv.Name };
+                var cells = new List<string> { rv.Name, DanText(rv) ?? "" };
                 foreach (var inFolder in new[] { false, true })
                 {
                     foreach (var score in new[] { true, false })

@@ -10,7 +10,7 @@
 
 - **1人分・自分のスコアだけ**。ライバルの情報は入れない。リザルト画像のライバルの DJ NAME は隠す（`client.json` の `PbHtmlMaskRivalNames`、初期値オン）
 - **プレーの時刻は出さない**（日付と並び順だけ）。データ・リンク・画像のファイル名・「最終プレー」もすべて日付まで
-- INFINITAS ID と DJ NAME は出す
+- INFINITAS ID・DJ NAME・SP / DP の段位・都道府県は出す
 - **file:// でも開ける**（データは JSON ではなく `window.X = …` の JS ファイル）
 - **変化が無ければファイルも変わらない**（書き出した日時を入れない）。毎日 git に commit しても、何も無い日は差分が出ない
 - 容量を抑える: データは表示文字列を持たずにコード値で持ち、名前はファイルの先頭の対応表に1回だけ書く
@@ -98,7 +98,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 
 ### meta.js（`window.RSM_META`）
 
-`{ title, app（書き出した Beat Ledger と版。例: Beat Ledger 0.11.0）, djName, player（C-xxxx-xxxx-xxxx）, lastPlay（yyyy/MM/dd） }`
+`{ title, app（書き出した Beat Ledger と版。例: Beat Ledger 0.11.0）, djName, player（C-xxxx-xxxx-xxxx）, lastPlay（yyyy/MM/dd）, dans（[["SP", 段位の番号, "皆伝"], …]。段位の無い面は省き、どちらも無ければ省く）, pref（都道府県の名前。不明なら省く） }`
 
 ### charts.js（`window.RSM_CHARTS`）
 
@@ -170,7 +170,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 
 ### 共通
 
-- 見出し: 「INFINITAS スコア」・DJ NAME・INFINITAS ID・最終プレー（日付）。`<title>` にも DJ NAME と ID
+- 見出し: 「INFINITAS スコア」・DJ NAME・SP / DP の段位の札（皆伝は金・中伝は銀・初段〜十段は青・級は緑。DJ NAME のすぐ右に並べ、スマホで行に入りきらなければ2つまとめて次の行へ）・都道府県（小さく灰色。画面の幅が 760px 以下では出さない）・INFINITAS ID・最終プレー（日付）。`<title>` にも DJ NAME・段位（「SP皆伝 DP皆伝」）・ID
 - 難易度表（tables.js）があれば見出しに「難易度表について」: 表ごとの名前（サイトへのリンク）・対象・内容・取り込んだ日付「yyyy-MM-dd 時点の値」と、各サイトの作者・協力者への謝辞のダイアログ
 - フォルダのツリー: 難易度表のグループがある面では、灰色の見出し「── INFINITAS ──」（一番上）と「── 外部難易度表 ──」（表のグループの前）を入れる（GUI と同じ）。表のグループはその面（SP / DP）だけ
 - タブ: 曲スコア一覧・自己ベスト更新・プレー履歴（書き出したときだけ）・統計・AC比較。最初に開くのは自己ベスト更新。画面の幅が 760px 以下では、5つのタブが1行に収まるようにタブの名前を「スコア」「自己ベスト」「履歴」と短くする

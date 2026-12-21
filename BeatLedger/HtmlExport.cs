@@ -137,10 +137,16 @@ namespace BeatLedger
             }
             if (index == null) { throw new InvalidOperationException("埋め込みリソース HtmlSite/index.html がありません"); }
             var djName = settings.DjNames.GetValueOrDefault(playerId);
-            var title = $"INFINITAS スコア {(djName != null ? "DJ " + djName + " " : "")}{Names.FormatInfinitasId(playerId)}";
+            var profile = settings.Profiles.GetValueOrDefault(playerId);
+            var dans = new[] { ("SP", profile?.GradeSp), ("DP", profile?.GradeDp) }.Where(d => d.Item2 >= 0).ToList();
+            var title = $"INFINITAS スコア {(djName != null ? "DJ " + djName + " " : "")}"
+                + (dans.Count > 0 ? string.Join(" ", dans.Select(d => Dan.Label(d.Item1, d.Item2))) + " " : "") + Names.FormatInfinitasId(playerId);
             var meta = new
             {
                 title = "INFINITAS スコア", app = "Beat Ledger " + typeof(HtmlExport).Assembly.GetName().Version?.ToString(3), djName, player = Names.FormatInfinitasId(playerId), lastPlay = lastPlay?.ToLocalTime().ToString("yyyy/MM/dd"),
+                /* Dan grades: [side, grade_id, name] (none and unknown left out), the prefecture's name */
+                dans = dans.Count > 0 ? dans.Select(d => new object[] { d.Item1, d.Item2, Dan.Name(d.Item2) }).ToList() : null,
+                pref = Dan.Pref(profile?.PrefId),
             };
             files["data/meta.js"] = "window.RSM_META = " + JsonSerializer.Serialize(meta, Json) + ";\n";
             /* {{path}} → path?v=<hash of the content>, {{title}} → the title */

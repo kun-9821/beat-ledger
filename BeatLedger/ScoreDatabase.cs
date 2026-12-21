@@ -217,9 +217,12 @@ namespace BeatLedger
         public bool Csv { get; set; }
         /// <summary>CSV rival: the newest date in the file (yyyy-MM-dd HH:mm)</summary>
         public string DataAt { get; set; }
+        /// <summary>The game's rival: the dan grade of the play side of the list (grade_id, -1 = none), null when unknown (CSV rivals)</summary>
+        public int? Grade { get; set; }
         /// <summary>The name as shown: CSV rivals get "［CSV］"</summary>
         public string Name => Csv ? $"{DjName}［CSV］" : DjName;
-        public override string ToString() => Csv ? $"{Name}（{Names.FormatInfinitasId(InfinitasId)}、{DataAt?.Split(' ')[0] ?? "日付不明"} 時点）" : $"{DjName}（{InfinitasId}）";
+        public override string ToString() => Csv ? $"{Name}（{Names.FormatInfinitasId(InfinitasId)}、{DataAt?.Split(' ')[0] ?? "日付不明"} 時点）"
+            : $"{DjName}（{(Grade is int g && g >= 0 ? Dan.Name(g) + "・" : "")}{InfinitasId}）";
     }
 
     public class FolderInfo
@@ -1927,7 +1930,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         public List<RivalInfo> GetRivals(string playSide)
         {
-            using var cmd = Command("SELECT idx, infinitas_id, dj_name, source, data_at FROM rival WHERE side = $side ORDER BY idx");
+            using var cmd = Command("SELECT idx, infinitas_id, dj_name, source, data_at, CASE WHEN $side = 'DP' THEN grade_dp ELSE grade_sp END FROM rival WHERE side = $side ORDER BY idx");
             Bind(cmd, ("$side", playSide));
             using var r = cmd.ExecuteReader();
             var list = new List<RivalInfo>();
@@ -1937,6 +1940,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 {
                     Index = r.GetInt32(0), InfinitasId = r.GetString(1), DjName = r.GetString(2),
                     Csv = !r.IsDBNull(3) && r.GetString(3) == "csv", DataAt = r.IsDBNull(4) ? null : r.GetString(4),
+                    Grade = r.IsDBNull(5) || (!r.IsDBNull(3) && r.GetString(3) == "csv") ? null : r.GetInt32(5),
                 });
             }
             return list;

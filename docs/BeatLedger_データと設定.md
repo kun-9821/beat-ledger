@@ -85,6 +85,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `Targets` | （GUI 仕様の 3.4） | 狙い目の閾値（初期値は [GUI 仕様の 3.4 狙い目](BeatLedger_GUI仕様.md)） |
 | `TargetAcVersion` | null | 狙い目の AC再現で比べる AC のバージョン（null は AC歴代自己ベスト＝取り込んだ全バージョンの一番良いもの） |
 | `DjNames` | {} | INFINITAS ID → DJ NAME（Reflux API Server から覚えたもの） |
+| `Profiles` | {} | INFINITAS ID → `{ PrefId, GradeSp, GradeDp }`（都道府県の番号と SP / DP の段位の番号。Reflux API Server から覚えたもの。プレイヤーの札と HTML の見出し用） |
 | `Window` | null | 閉じたときのウィンドウの位置・大きさ（仮想画面の座標なのでディスプレイも。最大化していたときは元の大きさと `Maximized`）。null は初期の大きさで中央 |
 | `Splitters` | {} | 各タブの仕切りの位置（画面上の場所 → 位置） |
 | `ColumnWidths` | {} | 各表の列の幅（画面上の場所 → 見出し → 幅。初期値から変えたものだけ） |

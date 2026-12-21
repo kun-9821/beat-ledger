@@ -25,6 +25,10 @@ namespace BeatLedger
         public string InfinitasId { get; set; }
         /// <summary>DJ NAME of the logged-in player (null until the core read it)</summary>
         public string DjName { get; set; }
+        /// <summary>The player's prefecture and SP / DP dan grades (null until read, and from cores before custom.4)</summary>
+        public int? PrefId { get; set; }
+        public int? GradeSp { get; set; }
+        public int? GradeDp { get; set; }
         public bool PlayStateDetection { get; set; }
         public string GameState { get; set; }
         public CurrentChartDto CurrentChart { get; set; }

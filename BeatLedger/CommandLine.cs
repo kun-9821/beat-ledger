@@ -205,7 +205,7 @@ namespace BeatLedger
         static async Task<string> Sync(ApiClient api, ScoreDatabase db, ClientSettings settings)
         {
             var status = await api.GetStatusAsync();
-            if (settings.RememberDjName(status.InfinitasId, status.DjName))
+            if (settings.RememberDjName(status.InfinitasId, status.DjName) | settings.RememberProfile(status))
             {
                 try { settings.Save(); } catch { /* used for this export anyway */ }
             }

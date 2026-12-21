@@ -47,6 +47,13 @@ body {
 .head h1 { font-size: 20px; margin: 0; }
 .dj { font-size: 17px; font-weight: 700; }
 .dj:empty { display: none; }
+.dans { display: inline-flex; gap: 5px; align-self: center; }
+.dans:empty { display: none; }
+.dan { font-size: 12px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 3px; white-space: nowrap; }
+.dan.kaiden { background: #eac448; color: #463000; }
+.dan.chuden { background: #c4cad2; color: #282c34; }
+.dan.rank { background: #3468c4; color: #fff; }
+.dan.kyu { background: #3e9456; color: #fff; }
 .meta { color: var(--muted); font-size: 12px; }
 .db-toggle { margin-left: auto; font-size: 12px; white-space: nowrap; }
 /* The ⓘ at the right end of the header: about this page */
@@ -389,6 +396,7 @@ tr.chosen .chk::before { content: '☑'; }
   .head { padding-top: 6px; }
   .head h1 { font-size: 17px; }
   .dj { font-size: 14px; }
+  .dan { font-size: 11px; padding: 2px 5px; }
   .head { gap: 4px 6px; padding-right: 10px; }
   .meta { font-size: 11px; }
   /* The header on one line: the ⓘ a little smaller, and 難易度表について inside its dialog */

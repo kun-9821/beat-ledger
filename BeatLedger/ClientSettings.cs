@@ -106,6 +106,8 @@ namespace BeatLedger
         public bool CsvExportRivals { get; set; } = true;
         /// <summary>DJ NAME by INFINITAS ID, as last read by the core (for the HTML export when the game isn't running)</summary>
         public Dictionary<string, string> DjNames { get; set; } = new();
+        /// <summary>Prefecture and dan grades by INFINITAS ID, as last read by the core (the badge and the HTML export when the game isn't running)</summary>
+        public Dictionary<string, PlayerProfile> Profiles { get; set; } = new();
         /// <summary>Main window bounds when last closed (the normal bounds when maximized), null for the default size at the center</summary>
         public WindowBounds Window { get; set; }
         /// <summary>Splitter positions of the tabs when last closed, by UiLayout key (SP / DP share one)</summary>
@@ -118,6 +120,18 @@ namespace BeatLedger
         {
             if (string.IsNullOrEmpty(infinitasId) || string.IsNullOrEmpty(djName) || DjNames.GetValueOrDefault(infinitasId) == djName) { return false; }
             DjNames[infinitasId] = djName;
+            return true;
+        }
+
+        /// <summary>Remembers the core's player's prefecture and dan grades (values the core couldn't read keep what was known). True when it changed</summary>
+        public bool RememberProfile(StatusDto status)
+        {
+            var id = status.InfinitasId;
+            if (string.IsNullOrEmpty(id) || (status.PrefId == null && status.GradeSp == null && status.GradeDp == null)) { return false; }
+            var old = Profiles.GetValueOrDefault(id);
+            var p = new PlayerProfile { PrefId = status.PrefId ?? old?.PrefId, GradeSp = status.GradeSp ?? old?.GradeSp, GradeDp = status.GradeDp ?? old?.GradeDp };
+            if (old != null && old.PrefId == p.PrefId && old.GradeSp == p.GradeSp && old.GradeDp == p.GradeDp) { return false; }
+            Profiles[id] = p;
             return true;
         }
 

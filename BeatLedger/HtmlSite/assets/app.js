@@ -11,7 +11,12 @@
   var title = M.title || 'INFINITAS スコア';
   $('title').innerHTML = RSM.esc(title).replace(/ スコア$/, '<span class="wide-only"> スコア</span>');
   $('dj').textContent = M.djName ? 'DJ ' + M.djName : '';
-  var wideMeta = [M.player, M.lastPlay ? '最終プレー ' + M.lastPlay : ''].filter(Boolean).join('　/　');
+  /* The dan grades as chips next to the name (a phone wraps them below together when the line is full) */
+  $('dans').innerHTML = (M.dans || []).map(function (d) {
+    var tier = d[1] === 18 ? 'kaiden' : d[1] === 17 ? 'chuden' : d[1] >= 7 ? 'rank' : 'kyu';
+    return '<span class="dan ' + tier + '" title="' + RSM.esc(d[0] + ' 段位: ' + d[2]) + '">' + RSM.esc(d[0] + d[2]) + '</span>';
+  }).join('');
+  var wideMeta = [M.pref, M.player, M.lastPlay ? '最終プレー ' + M.lastPlay : ''].filter(Boolean).join('　/　');
   var narrowMeta = [M.djName ? '' : M.player, M.lastPlay ? M.lastPlay + '時点' : ''].filter(Boolean).join('　');
   $('meta').innerHTML = '<span class="wide-only">' + RSM.esc(wideMeta) + '</span><span class="narrow-only">' + RSM.esc(narrowMeta) + '</span>';
   if (M.djName && M.player) {
