@@ -44,6 +44,8 @@
         /* Normal mode: list (and count in the folders) LOCKED / NOT DISPLAYED charts too */
         readonly CheckBox chkLocked = new() { Text = "未解禁を含める", AutoSize = true, Padding = new Padding(16, 4, 0, 0) };
         ClientSettings settings;
+        /* 光らせる is one setting for every list (曲スコア一覧 SP/DP/DB, ライバル比較): a change on one check is applied to all */
+        static event Action<bool> AnimationChanged;
 
         /// <summary>Settings of the folder lamps (the checks are saved to client.json)</summary>
         public void UseSettings(ClientSettings value)
@@ -51,10 +53,11 @@
             settings = value;
             chkDjLevel.Checked = value.FolderDjLevelLamp;
             chkAnimate.Checked = value.FolderLampAnimation;
+            if (lamps != null) { lamps.Animate = value.FolderLampAnimation; }
+            listLamps.Animate = value.FolderLampAnimation;
             chkLocked.Checked = value.ScoreBreakdownIncludeLocked;
             if (compare)
             {
-                listLamps.Animate = value.FolderLampAnimation; /* The checkbox is on 曲スコア一覧 only */
                 breakdown.Apply(value.RivalBreakdownOpen, value.RivalBreakdownOneRow);
                 standings.SetOpen(value.RivalStandingsOpen);
                 treeScore = value.RivalTreeBarScore;
@@ -566,6 +569,9 @@
                     "左のフォルダの帯は、比べる相手とのクリアかスコアの勝敗です（「ツリーの帯」で切り替え）。\n" +
                     "一覧の上は、表示している譜面の自分と比べる相手のクリアランプ・DJ LEVEL の内訳です。一覧の「差」は比べる相手との EX スコアの差（右に青: 勝ち、左に赤: 負け。帯は DJ LEVEL 1つ分（最大 EX スコアの 1/9）の差で端まで）。");
                 top.Controls.Add(help);
+                chkAnimate.Padding = new Padding(16, 4, 0, 0);
+                top.Controls.Add(chkAnimate);
+                tip.SetToolTip(chkAnimate, "FULLCOMBO・EXHARD・FAILED のランプを虹色・点滅で光らせます（一覧の自分とライバルのマーク。曲スコア一覧の「光らせる」と同じ設定です）");
                 rivalBox.SelectedIndexChanged += (_, _) => { if (!changingRival) { RivalChanged(); } };
 
                 /* The filter: which charts, then the clear lamp and the EX score outcomes (both: かつ / または), in one click each */
@@ -630,12 +636,6 @@
                     SaveSettings(s => s.FolderDjLevelLamp = chkDjLevel.Checked);
                     if (db != null) { _ = RebuildTreeAsync(); }
                 };
-                chkAnimate.CheckedChanged += (_, _) =>
-                {
-                    lamps.Animate = chkAnimate.Checked;
-                    listLamps.Animate = chkAnimate.Checked;
-                    SaveSettings(s => s.FolderLampAnimation = chkAnimate.Checked);
-                };
                 player.Items.Add("自分");
                 player.SelectedIndex = 0;
                 player.SelectedIndexChanged += (_, _) =>
@@ -645,6 +645,18 @@
                 };
             }
             Controls.Add(top);
+            chkAnimate.CheckedChanged += (_, _) =>
+            {
+                if (settings == null || settings.FolderLampAnimation == chkAnimate.Checked) { return; } /* loading the settings, or applied from another list */
+                SaveSettings(s => s.FolderLampAnimation = chkAnimate.Checked);
+                AnimationChanged?.Invoke(chkAnimate.Checked);
+            };
+            AnimationChanged += on =>
+            {
+                chkAnimate.Checked = on;
+                if (lamps != null) { lamps.Animate = on; }
+                listLamps.Animate = on;
+            };
         }
 
         readonly FlowLayoutPanel topBar = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };

@@ -124,6 +124,9 @@ namespace BeatLedger
         }
 
         protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Size = Measure(); }
+        /* The DPI is known only once the handle exists (before, the chips are measured at 100%, and the prefecture was cut at 150%) */
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Size = Measure(); }
+        protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Size = Measure(); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
