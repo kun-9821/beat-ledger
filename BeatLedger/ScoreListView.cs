@@ -117,6 +117,8 @@
             public Func<IReadOnlyList<ChartRow>, bool> ShownFor { get; init; }
             /// <summary>The mark column (ListLamps): drawn, not in the copies nor the Excel sheets</summary>
             public bool Mark { get; init; }
+            /// <summary>ライバル比較: a rival's column, drawn as the EX score with the rival's mark at the right (ListLamps.MarkCell)</summary>
+            public int? RivalMark { get; init; }
         }
 
         static Column FromPlugin(Plugins.ScoreColumn p) =>
@@ -216,9 +218,9 @@
             foreach (var rv in rivals)
             {
                 int idx = rv.Index;
-                cols.Add(C(rv.Name, 85, HorizontalAlignment.Right,
+                cols.Add(C(rv.Name, 110, HorizontalAlignment.Right,
                     r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? $"{s.ex} {ShortLamp.GetValueOrDefault(s.lamp, s.lamp)}".Trim() : "",
-                    r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1));
+                    r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1) with { RivalMark = idx });
             }
             cols.Add(C("自分の順位", 75, HorizontalAlignment.Right, r => Rank(r) is int k ? $"{k}/{Players(r)}" : "", r => Rank(r) ?? int.MaxValue));
             cols.AddRange(InfoColumns);
@@ -486,7 +488,14 @@
                 dialog.ShowDialog(FindForm());
             }
             EnableDoubleBuffer(list);
-            listLamps = new ListLamps(list) { DrawCell = DrawGap };
+            listLamps = new ListLamps(list)
+            {
+                DrawCell = DrawGap,
+                /* The rivals' columns: the EX score and the rival's DJ LEVEL and lamp as the mark column draws mine */
+                MarkCell = (r, col) => compare && col < columns.Length && columns[col].RivalMark is int idx ? RivalCompare.RivalRow(r, idx) : null,
+                MarkCellAnimated = (r, col) => compare && col < columns.Length && columns[col].RivalMark is int idx
+                    && r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) && s.lamp is "F" or "EX" or "FC" or "PFC",
+            };
             Disposed += (_, _) => listLamps.Dispose();
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.ChartMenuItems,

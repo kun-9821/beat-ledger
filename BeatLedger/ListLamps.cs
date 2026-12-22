@@ -122,11 +122,57 @@ namespace BeatLedger
         /// <summary>Draws another cell of the list itself (true: drawn), e.g. ライバル比較's bars of the score gaps</summary>
         public Func<DrawListViewSubItemEventArgs, bool> DrawCell { get; set; }
 
+        /// <summary>
+        /// Other cells drawn as the EX score with the mark (DJ LEVEL and lamp) at the right, e.g. ライバル比較's 自分 and rivals' columns:
+        /// the chart as that column shows it (the rival's score in its place), null when the column isn't such a column
+        /// </summary>
+        public Func<ChartRow, int, ChartRow> MarkCell { get; set; }
+
+        /// <summary>Whether such a cell's mark moves (checked every frame, so cheaply): the cell is redrawn then</summary>
+        public Func<ChartRow, int, bool> MarkCellAnimated { get; set; }
+
+        bool DrawMarkCell(DrawListViewSubItemEventArgs e, ChartRow r)
+        {
+            if (MarkCell?.Invoke(r, e.ColumnIndex) is not ChartRow shown) { return false; }
+            var combo = Of(shown);
+            if (combo.lamp <= 0 && combo.dj <= 0) { return false; } /* NO PLAY, 未解禁, 非表示: the text as it is */
+            var b = e.Bounds;
+            bool selected = e.Item.Selected;
+            bool highlighted = selected && list.Focused;
+            var back = selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : e.Item.BackColor;
+            using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
+            int frame = animate ? (shownFrame < 0 ? LampPainter.CurrentFrame : shownFrame) : LampPainter.Static;
+            const TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            var text = shown.ExScore?.ToString() ?? "";
+            int textWidth = text.Length == 0 ? 0 : TextRenderer.MeasureText(e.Graphics, text, list.Font, Size.Empty, flags).Width;
+            /* A narrow column keeps the score: the lamp without the DJ LEVEL, then no mark */
+            int room = b.Width - painter.Px(3) - painter.Px(4) - painter.Px(2) - textWidth;
+            bool? showDj = room >= painter.Width(true) ? true : room >= painter.Width(false) ? false : null;
+            var clip = e.Graphics.Clip;
+            e.Graphics.SetClip(b);
+            int x = b.Right - painter.Px(3);
+            if (showDj is bool dj)
+            {
+                var image = painter.Image(combo, frame, dj);
+                x -= image.Width;
+                e.Graphics.DrawImage(image, x, b.Top + (b.Height - image.Height) / 2);
+                x -= painter.Px(4);
+            }
+            if (text.Length > 0)
+            {
+                TextRenderer.DrawText(e.Graphics, text, list.Font, new Rectangle(b.Left, b.Top, x - b.Left, b.Height),
+                    highlighted ? SystemColors.HighlightText : list.ForeColor, flags);
+            }
+            e.Graphics.Clip = clip;
+            return true;
+        }
+
         void DrawSubItem(object sender, DrawListViewSubItemEventArgs e)
         {
             if (e.ColumnIndex != 0 || !HasColumn || e.Item?.Tag is not ChartRow r)
             {
                 if (DrawCell?.Invoke(e) == true) { return; }
+                if (e.ColumnIndex != 0 && e.Item?.Tag is ChartRow cr && DrawMarkCell(e, cr)) { return; }
                 if (!DrawMax(e)) { e.DrawDefault = true; }
                 return;
             }
@@ -159,9 +205,15 @@ namespace BeatLedger
                 var item = list.Items[i];
                 var b = item.Bounds;
                 if (b.Top > height) { break; }
-                if (item.Tag is ChartRow r && LampPainter.Animated(Of(r).lamp))
+                if (item.Tag is not ChartRow r) { continue; }
+                if (LampPainter.Animated(Of(r).lamp))
                 {
                     list.Invalidate(new Rectangle(b.Left, b.Top, width, b.Height));
+                }
+                if (MarkCellAnimated == null) { continue; }
+                for (int c = 1; c < list.Columns.Count && c < item.SubItems.Count; c++)
+                {
+                    if (list.Columns[c].Width > 0 && MarkCellAnimated(r, c)) { list.Invalidate(item.SubItems[c].Bounds); }
                 }
             }
         }
