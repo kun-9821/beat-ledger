@@ -67,6 +67,9 @@ namespace BeatLedger
         public static void SetSubKey(Control table, Func<string> subKey) => subKeys[table] = subKey;
 
         /// <summary>Width of a column being added: the remembered one, or the default</summary>
+        /// <summary>The key a list column's width is kept by: its Name when set (a heading whose text changes, such as 差（NAME）), else its text</summary>
+        static string HeaderKey(ColumnHeader h) => string.IsNullOrEmpty(h.Name) ? h.Text : h.Name;
+
         public static int Width(Control table, string header, int defaultWidth)
         {
             var key = Key(table);
@@ -95,11 +98,11 @@ namespace BeatLedger
                     };
                     break;
                 case ListView list:
-                    foreach (ColumnHeader h in list.Columns) { NoteDefault(list, h.Text, h.Width); }
-                    list.HandleCreated += (_, _) => Restore(list, list.Columns.Cast<ColumnHeader>().Select(h => (h.Text, (Action<int>)(w => h.Width = w))));
+                    foreach (ColumnHeader h in list.Columns) { NoteDefault(list, HeaderKey(h), h.Width); }
+                    list.HandleCreated += (_, _) => Restore(list, list.Columns.Cast<ColumnHeader>().Select(h => (HeaderKey(h), (Action<int>)(w => h.Width = w))));
                     list.ColumnWidthChanged += (_, e) =>
                     {
-                        if (e.ColumnIndex < list.Columns.Count) { Remember(list, list.Columns[e.ColumnIndex].Text, list.Columns[e.ColumnIndex].Width); }
+                        if (e.ColumnIndex < list.Columns.Count) { Remember(list, HeaderKey(list.Columns[e.ColumnIndex]), list.Columns[e.ColumnIndex].Width); }
                     };
                     break;
                 case DataGridView grid:

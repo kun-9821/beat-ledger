@@ -435,12 +435,29 @@
             return "-" + new string('0', Math.Max(1, widest.ToString().Length));
         }
 
-        /// <summary>The gap column's heading names the rival (the column itself keeps GapHeader)</summary>
+        /// <summary>
+        /// The gap column's heading names the rival, and the rival compared with comes right after it (no mark: the gap's heading names them);
+        /// the other rivals stay in the game's order. Only the shown order changes (the column's Name keeps the width)
+        /// </summary>
         void UpdateGapHeader()
         {
-            int i = Array.FindIndex(columns ?? Array.Empty<Column>(), c => c.Header == GapHeader);
-            if (i < 0 || i >= list.Columns.Count) { return; }
-            list.Columns[i].Text = CompareRival is RivalInfo rv ? $"差（{rv.Name}）" : GapHeader;
+            if (columns == null || columns.Length != list.Columns.Count) { return; }
+            int gap = Array.FindIndex(columns, c => c.Header == GapHeader);
+            if (gap < 0) { return; }
+            var cr = CompareRival;
+            list.Columns[gap].Text = cr != null ? $"差（{cr.Name}）" : GapHeader;
+            int selected = -1;
+            for (int i = 0; i < columns.Length; i++)
+            {
+                if (columns[i].ScoreMark is not int idx || idx == SelfMark) { continue; }
+                if (cr != null && idx == cr.Index) { selected = i; }
+            }
+            var order = Enumerable.Range(0, columns.Length).Where(i => i != selected).ToList();
+            if (selected >= 0) { order.Insert(order.IndexOf(gap) + 1, selected); }
+            for (int pos = 0; pos < order.Count; pos++)
+            {
+                if (list.Columns[order[pos]].DisplayIndex != pos) { list.Columns[order[pos]].DisplayIndex = pos; }
+            }
         }
 
         bool DrawGap(DrawListViewSubItemEventArgs e)
@@ -696,6 +713,7 @@
                 if (rivalsChanged)
                 {
                     SetColumns(CompareColumns());
+                    UpdateGapHeader();
                     var keep = (rivalBox.SelectedItem as RivalInfo)?.Index;
                     rivalBox.BeginUpdate();
                     rivalBox.Items.Clear();
@@ -938,7 +956,7 @@
         }
 
         void AddColumn(Column c, int width) =>
-            list.Columns.Add(c.Header, c.Mark ? Math.Max(width, listLamps.MinWidth) : width, c.Align).Tag = c.Mark ? ListLamps.NoCopy : null;
+            list.Columns.Add(c.Header, c.Header, c.Mark ? Math.Max(width, listLamps.MinWidth) : width, c.Align, -1).Tag = c.Mark ? ListLamps.NoCopy : null;
 
         Column[] Shown(List<ChartRow> rows) =>
             allColumns.Where(c =>
