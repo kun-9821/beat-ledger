@@ -54,6 +54,7 @@
             chkLocked.Checked = value.ScoreBreakdownIncludeLocked;
             if (compare)
             {
+                listLamps.Animate = value.FolderLampAnimation; /* The checkbox is on 曲スコア一覧 only */
                 breakdown.Apply(value.RivalBreakdownOpen, value.RivalBreakdownOneRow);
                 standings.SetOpen(value.RivalStandingsOpen);
                 treeScore = value.RivalTreeBarScore;
@@ -117,8 +118,8 @@
             public Func<IReadOnlyList<ChartRow>, bool> ShownFor { get; init; }
             /// <summary>The mark column (ListLamps): drawn, not in the copies nor the Excel sheets</summary>
             public bool Mark { get; init; }
-            /// <summary>ライバル比較: a rival's column, drawn as the EX score with the rival's mark at the right (ListLamps.MarkCell)</summary>
-            public int? RivalMark { get; init; }
+            /// <summary>ライバル比較: a player's column drawn as the mark and the EX score (ListLamps.MarkCell): SelfMark or the rival's index</summary>
+            public int? ScoreMark { get; init; }
         }
 
         static Column FromPlugin(Plugins.ScoreColumn p) =>
@@ -205,22 +206,26 @@
             ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EX", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
         };
 
+        /// <summary>Column.ScoreMark of 自分</summary>
+        const int SelfMark = -1;
+
         /// <summary>Compare mode: my score, then one column per rival, then my rank among everyone who played</summary>
         Column[] CompareColumns()
         {
-            var cols = ChartColumns.ToList();
-            cols.Add(C("自分", 85, HorizontalAlignment.Right,
+            /* No mark column: 自分 has the mark as the rivals do, side by side with them */
+            var cols = ChartColumns.Where(c => !c.Mark).ToList();
+            cols.Add(C("自分", 125, HorizontalAlignment.Right,
                 r => Played(r) ? $"{r.ExScore} {ShortMark.GetValueOrDefault(r.ClearMark, "")}".Trim() : r.PackNotPurchased && r.ClearMark == "LOCKED" ? ChartRow.NotPurchasedMark : ShortMark.GetValueOrDefault(r.ClearMark, ""),
-                r => Played(r) ? r.ExScore ?? -1 : -1));
+                r => Played(r) ? r.ExScore ?? -1 : -1) with { ScoreMark = SelfMark });
             cols.Add(C(GapHeader, 110, HorizontalAlignment.Right,
                 r => CompareRival is RivalInfo cr && RivalCompare.Gap(r, cr.Index) is int g ? g.ToString("+0;-0;0") : "",
                 r => CompareRival is RivalInfo cr && RivalCompare.Gap(r, cr.Index) is int g ? g : int.MinValue));
             foreach (var rv in rivals)
             {
                 int idx = rv.Index;
-                cols.Add(C(rv.Name, 110, HorizontalAlignment.Right,
+                cols.Add(C(rv.Name, 170, HorizontalAlignment.Right,
                     r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? $"{s.ex} {ShortLamp.GetValueOrDefault(s.lamp, s.lamp)}".Trim() : "",
-                    r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1) with { RivalMark = idx });
+                    r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1) with { ScoreMark = idx });
             }
             cols.Add(C("自分の順位", 75, HorizontalAlignment.Right, r => Rank(r) is int k ? $"{k}/{Players(r)}" : "", r => Rank(r) ?? int.MaxValue));
             cols.AddRange(InfoColumns);
@@ -491,10 +496,13 @@
             listLamps = new ListLamps(list)
             {
                 DrawCell = DrawGap,
-                /* The rivals' columns: the EX score and the rival's DJ LEVEL and lamp as the mark column draws mine */
-                MarkCell = (r, col) => compare && col < columns.Length && columns[col].RivalMark is int idx ? RivalCompare.RivalRow(r, idx) : null,
-                MarkCellAnimated = (r, col) => compare && col < columns.Length && columns[col].RivalMark is int idx
-                    && r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) && s.lamp is "F" or "EX" or "FC" or "PFC",
+                /* 自分 and the rivals' columns: the DJ LEVEL and lamp (as the mark column), the EX score and, for a rival, my gap to them */
+                MarkCell = (r, col) => !compare || col >= columns.Length || columns[col].ScoreMark is not int idx ? null
+                    : idx == SelfMark ? new ListLamps.ScoreCell(r, null, false)
+                    : new ListLamps.ScoreCell(RivalCompare.RivalRow(r, idx), RivalCompare.Gap(r, idx), true),
+                MarkCellAnimated = (r, col) => compare && col < columns.Length && columns[col].ScoreMark is int idx
+                    && (idx == SelfMark ? LampPainter.Animated(ListLamps.Of(r).lamp)
+                        : r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) && s.lamp is "F" or "EX" or "FC" or "PFC"),
             };
             Disposed += (_, _) => listLamps.Dispose();
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });

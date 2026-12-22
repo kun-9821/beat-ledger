@@ -122,19 +122,24 @@ namespace BeatLedger
         /// <summary>Draws another cell of the list itself (true: drawn), e.g. ライバル比較's bars of the score gaps</summary>
         public Func<DrawListViewSubItemEventArgs, bool> DrawCell { get; set; }
 
+        /// <summary>A cell drawn as a player's mark and EX score: the chart as that player has it, and the gap to show beside the score</summary>
+        public readonly record struct ScoreCell(ChartRow Shown, int? Gap, bool GapSlot);
+
         /// <summary>
-        /// Other cells drawn as the EX score with the mark (DJ LEVEL and lamp) at the right, e.g. ライバル比較's 自分 and rivals' columns:
-        /// the chart as that column shows it (the rival's score in its place), null when the column isn't such a column
+        /// Other cells drawn as the mark (DJ LEVEL and lamp, as the mark column) at the left and the EX score right aligned, with the
+        /// gap "(+12)" at the right when GapSlot (ライバル比較's 自分 and rivals' columns). Null when the column isn't such a column
         /// </summary>
-        public Func<ChartRow, int, ChartRow> MarkCell { get; set; }
+        public Func<ChartRow, int, ScoreCell?> MarkCell { get; set; }
 
         /// <summary>Whether such a cell's mark moves (checked every frame, so cheaply): the cell is redrawn then</summary>
         public Func<ChartRow, int, bool> MarkCellAnimated { get; set; }
 
+        Font gapFont;
+
         bool DrawMarkCell(DrawListViewSubItemEventArgs e, ChartRow r)
         {
-            if (MarkCell?.Invoke(r, e.ColumnIndex) is not ChartRow shown) { return false; }
-            var combo = Of(shown);
+            if (MarkCell?.Invoke(r, e.ColumnIndex) is not ScoreCell cell) { return false; }
+            var combo = Of(cell.Shown);
             if (combo.lamp <= 0 && combo.dj <= 0) { return false; } /* NO PLAY, 未解禁, 非表示: the text as it is */
             var b = e.Bounds;
             bool selected = e.Item.Selected;
@@ -143,24 +148,38 @@ namespace BeatLedger
             using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
             int frame = animate ? (shownFrame < 0 ? LampPainter.CurrentFrame : shownFrame) : LampPainter.Static;
             const TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-            var text = shown.ExScore?.ToString() ?? "";
+            gapFont ??= new Font(list.Font.FontFamily, list.Font.Size * 0.85f);
+            var text = cell.Shown.ExScore?.ToString() ?? "";
             int textWidth = text.Length == 0 ? 0 : TextRenderer.MeasureText(e.Graphics, text, list.Font, Size.Empty, flags).Width;
-            /* A narrow column keeps the score: the lamp without the DJ LEVEL, then no mark */
-            int room = b.Width - painter.Px(3) - painter.Px(4) - painter.Px(2) - textWidth;
+            /* The gap's place is kept in every row, so the scores line up */
+            int gapWidth = cell.GapSlot ? TextRenderer.MeasureText(e.Graphics, "(+0000)", gapFont, Size.Empty, flags).Width + painter.Px(3) : 0;
+            /* A narrow column keeps the score: the lamp without the DJ LEVEL, then no mark, then no gap */
+            int room = b.Width - painter.Px(3) - painter.Px(4) - painter.Px(3) - textWidth - gapWidth;
+            if (room < painter.Width(false) && gapWidth > 0 && room + gapWidth >= 0) { gapWidth = 0; room = b.Width - painter.Px(10) - textWidth; }
             bool? showDj = room >= painter.Width(true) ? true : room >= painter.Width(false) ? false : null;
             var clip = e.Graphics.Clip;
             e.Graphics.SetClip(b);
-            int x = b.Right - painter.Px(3);
+            int left = b.Left + painter.Px(3);
             if (showDj is bool dj)
             {
                 var image = painter.Image(combo, frame, dj);
-                x -= image.Width;
-                e.Graphics.DrawImage(image, x, b.Top + (b.Height - image.Height) / 2);
-                x -= painter.Px(4);
+                e.Graphics.DrawImage(image, left, b.Top + (b.Height - image.Height) / 2);
+                left += image.Width + painter.Px(4);
+            }
+            int right = b.Right - painter.Px(3);
+            if (gapWidth > 0)
+            {
+                if (cell.Gap is int gap)
+                {
+                    var color = highlighted ? SystemColors.HighlightText
+                        : gap > 0 ? RivalCompare.WinFill : gap < 0 ? RivalCompare.LoseFill : SystemColors.GrayText;
+                    TextRenderer.DrawText(e.Graphics, "(" + gap.ToString("+0;-0;±0") + ")", gapFont, new Rectangle(right - gapWidth, b.Top, gapWidth, b.Height), color, flags);
+                }
+                right -= gapWidth;
             }
             if (text.Length > 0)
             {
-                TextRenderer.DrawText(e.Graphics, text, list.Font, new Rectangle(b.Left, b.Top, x - b.Left, b.Height),
+                TextRenderer.DrawText(e.Graphics, text, list.Font, new Rectangle(left, b.Top, Math.Max(0, right - left), b.Height),
                     highlighted ? SystemColors.HighlightText : list.ForeColor, flags);
             }
             e.Graphics.Clip = clip;
@@ -192,13 +211,13 @@ namespace BeatLedger
 
         void Tick()
         {
-            if (!list.IsHandleCreated || !list.Visible || !HasColumn || list.Items.Count == 0) { return; }
+            if (!list.IsHandleCreated || !list.Visible || (!HasColumn && MarkCellAnimated == null) || list.Items.Count == 0) { return; }
             int frame = LampPainter.CurrentFrame;
             if (frame == shownFrame) { return; }
             shownFrame = frame;
             var top = list.TopItem;
             if (top == null) { return; }
-            int width = list.Columns[0].Width;
+            int width = HasColumn ? list.Columns[0].Width : 0;
             int height = list.ClientSize.Height;
             for (int i = top.Index; i < list.Items.Count; i++)
             {
@@ -206,7 +225,7 @@ namespace BeatLedger
                 var b = item.Bounds;
                 if (b.Top > height) { break; }
                 if (item.Tag is not ChartRow r) { continue; }
-                if (LampPainter.Animated(Of(r).lamp))
+                if (width > 0 && LampPainter.Animated(Of(r).lamp))
                 {
                     list.Invalidate(new Rectangle(b.Left, b.Top, width, b.Height));
                 }
@@ -223,6 +242,7 @@ namespace BeatLedger
             timer.Dispose();
             painter.Dispose();
             boldFont?.Dispose();
+            gapFont?.Dispose();
         }
     }
 }
