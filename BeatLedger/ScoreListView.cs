@@ -414,9 +414,9 @@
             else { listTask = ShowSelectedFolderAsync(); }
         }
 
-        /* ライバル比較's list: the EX score gap to the rival compared with, a bar from the middle (right: ahead, left: behind) */
+        /* ライバル比較's list: the EX score gap to the rival compared with, a bar from the number to the left (blue: ahead, red: behind) */
         const string GapHeader = "相手との差";
-        /// <summary>The gap that fills half the cell: one DJ LEVEL (a ninth of the maximum EX score), 100 when the notes are unknown</summary>
+        /// <summary>The gap that fills the bar's room: one DJ LEVEL (a ninth of the maximum EX score), 100 when the notes are unknown</summary>
         static double GapScale(ChartRow r) => r.Notes > 0 ? r.Notes * 2 / 9.0 : 100;
 
         /// <summary>The widest gap of the list as "-000" (its width is kept for the numbers, the bar right next to it)</summary>
@@ -455,17 +455,13 @@
             int textWidth = TextRenderer.MeasureText(e.Graphics, gapSample, list.Font, Size.Empty, flags).Width;
             int textRight = b.Right - px(4);
             var area = new Rectangle(b.Left + px(3), b.Top + px(3), textRight - textWidth - px(3) - (b.Left + px(3)), b.Height - px(6));
-            if (area.Width >= px(16))
+            if (area.Width >= px(8))
             {
-                int middle = area.Left + area.Width / 2;
-                int length = (int)Math.Round(area.Width / 2.0 * Math.Min(Math.Abs(gap) / GapScale(r), 1));
+                /* From the number to the left, as long as the gap (blue ahead, red behind) */
+                int length = (int)Math.Round(area.Width * Math.Min(Math.Abs(gap) / GapScale(r), 1));
                 if (gap != 0 && length == 0) { length = 1; }
-                using (var fill = new SolidBrush(gap > 0 ? RivalCompare.WinFill : RivalCompare.LoseFill))
-                {
-                    e.Graphics.FillRectangle(fill, gap > 0 ? middle : middle - length, area.Top, length, area.Height);
-                }
-                using var axis = new Pen(selected && list.Focused ? SystemColors.HighlightText : Color.FromArgb(170, 175, 185));
-                e.Graphics.DrawLine(axis, middle, area.Top - px(1), middle, area.Bottom);
+                using var fill = new SolidBrush(gap > 0 ? RivalCompare.WinFill : RivalCompare.LoseFill);
+                e.Graphics.FillRectangle(fill, area.Right - length, area.Top, length, area.Height);
             }
             var fore = selected && list.Focused ? SystemColors.HighlightText : gap > 0 ? Color.FromArgb(25, 90, 190) : gap < 0 ? Color.FromArgb(190, 40, 40) : list.ForeColor;
             TextRenderer.DrawText(e.Graphics, text, list.Font, new Rectangle(b.Left, b.Top, textRight - b.Left, b.Height), fore, flags);
