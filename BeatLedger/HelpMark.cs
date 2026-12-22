@@ -24,14 +24,13 @@ namespace BeatLedger
             ForeColor = Color.White;
             BackColor = info ? InfoColor : Color.FromArgb(230, 140, 0);
             Cursor = Cursors.Hand;
-            var circle = new System.Drawing.Drawing2D.GraphicsPath();
-            circle.AddEllipse(0, 0, Width, Height);
-            Region = new Region(circle);
+            Fit();
             hoverTip.SetToolTip(this, text);
             /* Hidden when the tab (or anything above) is hidden */
             VisibleChanged += (_, _) => { if (!Visible) { Unpin(); } };
             HandleCreated += (_, _) =>
             {
+                Fit();
                 if (form != null) { return; }
                 form = FindForm();
                 if (form != null) { form.Deactivate += (_, _) => Unpin(); }
@@ -41,6 +40,23 @@ namespace BeatLedger
                     if (p is TabControl tabs) { tabs.SelectedIndexChanged += (_, _) => Unpin(); }
                 }
             };
+        }
+
+        /// <summary>The circle at the DPI of the screen (18 px at 96 dpi; the font already follows the DPI)</summary>
+        void Fit()
+        {
+            int d = (int)Math.Round(18 * DeviceDpi / 96f);
+            if (Region != null && Width == d) { return; }
+            Size = new Size(d, d);
+            var circle = new System.Drawing.Drawing2D.GraphicsPath();
+            circle.AddEllipse(0, 0, d, d);
+            Region = new Region(circle);
+        }
+
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            Fit();
         }
 
         bool Pinned => filter != null;

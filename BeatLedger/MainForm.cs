@@ -60,6 +60,9 @@ namespace BeatLedger
         InfCsvUi csvUi;
 
         readonly Label lblApi = ValueLabel();
+        /// <summary>A red "!" beside 接続できません: the error on hover, a click shows it and copies it</summary>
+        readonly HelpMark apiError = new("") { BackColor = Color.FromArgb(215, 45, 45), Visible = false, Margin = new Padding(0, 8, 18, 4) };
+        string apiErrorText;
         readonly Label lblAttach = ValueLabel();
         readonly Label lblGame = ValueLabel();
         readonly Label lblVersion = ValueLabel();
@@ -203,7 +206,7 @@ namespace BeatLedger
             statusPanel.Controls.AddRange(new Control[]
             {
                 btnMenu, connInputs, btnConnect,
-                NameLabel("Reflux API"), lblApi,
+                NameLabel("Reflux API"), lblApi, apiError,
                 NameLabel("INFアタッチ"), lblAttach,
                 NameLabel("ゲーム"), lblGame,
                 NameLabel("プレー中"), lblCurrent,
@@ -212,6 +215,11 @@ namespace BeatLedger
                 lblMessage,
             });
             lblMessage.ForeColor = Color.Firebrick;
+            apiError.MouseDown += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Left || apiErrorText == null) { return; }
+                try { Clipboard.SetText(apiErrorText); } catch (System.Runtime.InteropServices.ExternalException) { }
+            };
 
             mainTabs = new TabControl { Dock = DockStyle.Fill };
             mainTabs.TabPages.Add(SidePage("曲スコア一覧", spView, dpView, dbViews));
@@ -945,8 +953,13 @@ namespace BeatLedger
             if (s != null) { lastStatus = s; }
             if (s == null)
             {
-                lblApi.Text = api == null ? "未接続" : $"接続できません（{error}）";
+                /* The error itself behind the red "!" (a long message wrapped the status row) */
+                lblApi.Text = api == null ? "未接続" : "接続できません";
                 lblApi.ForeColor = api == null ? SystemColors.ControlText : Color.Firebrick;
+                lblApi.Margin = new Padding(3, 8, api == null ? 18 : 4, 4);
+                apiErrorText = api == null ? null : $"Reflux API Server（{txtHost.Text}:{numPort.Value}）に接続できません\n{error}";
+                apiError.HelpText = apiErrorText == null ? "" : apiErrorText + "\n\n（クリックで表示したままにし、この内容をクリップボードにコピーします）";
+                apiError.Visible = apiErrorText != null;
                 lblAttach.Text = lblGame.Text = lblCurrent.Text = lblVersion.Text = "-";
                 lblAttach.ForeColor = SystemColors.ControlText;
                 lblMessage.Text = "";
@@ -954,6 +967,9 @@ namespace BeatLedger
             }
             lblApi.Text = $"接続中（Reflux {s.RefluxVersion}）";
             lblApi.ForeColor = Color.ForestGreen;
+            lblApi.Margin = new Padding(3, 8, 18, 4);
+            apiError.Visible = false;
+            apiErrorText = null;
             lblAttach.Text = Names.AttachStateJa(s.AttachState) + (s.ProcessId.HasValue ? $"（PID {s.ProcessId}）" : "");
             lblAttach.ForeColor = s.AttachState switch
             {
