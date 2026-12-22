@@ -419,6 +419,19 @@
         /// <summary>The gap that fills half the cell: one DJ LEVEL (a ninth of the maximum EX score), 100 when the notes are unknown</summary>
         static double GapScale(ChartRow r) => r.Notes > 0 ? r.Notes * 2 / 9.0 : 100;
 
+        /// <summary>The widest gap of the list as "-000" (its width is kept for the numbers, the bar right next to it)</summary>
+        string gapSample = "-000";
+
+        string GapSample(IEnumerable<ChartRow> rows)
+        {
+            int widest = 0;
+            if (CompareRival is RivalInfo rv)
+            {
+                foreach (var r in rows) { if (RivalCompare.Gap(r, rv.Index) is int g) { widest = Math.Max(widest, Math.Abs(g)); } }
+            }
+            return "-" + new string('0', Math.Max(1, widest.ToString().Length));
+        }
+
         /// <summary>The gap column's heading names the rival (the column itself keeps GapHeader)</summary>
         void UpdateGapHeader()
         {
@@ -436,10 +449,12 @@
             using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
             if (CompareRival is not RivalInfo rv || RivalCompare.Gap(r, rv.Index) is not int gap) { return true; }
             var text = gap.ToString("+0;-0;0");
-            const TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            const TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             int px(int v) => (int)Math.Round(v * list.DeviceDpi / 96f);
-            int textWidth = TextRenderer.MeasureText(e.Graphics, "-000", list.Font, Size.Empty, flags).Width + px(4);
-            var area = new Rectangle(b.Left + px(3), b.Top + px(3), b.Width - textWidth - px(6), b.Height - px(6));
+            /* The numbers right aligned in the width of the widest one of the list, the bar right next to them */
+            int textWidth = TextRenderer.MeasureText(e.Graphics, gapSample, list.Font, Size.Empty, flags).Width;
+            int textRight = b.Right - px(4);
+            var area = new Rectangle(b.Left + px(3), b.Top + px(3), textRight - textWidth - px(3) - (b.Left + px(3)), b.Height - px(6));
             if (area.Width >= px(16))
             {
                 int middle = area.Left + area.Width / 2;
@@ -453,7 +468,7 @@
                 e.Graphics.DrawLine(axis, middle, area.Top - px(1), middle, area.Bottom);
             }
             var fore = selected && list.Focused ? SystemColors.HighlightText : gap > 0 ? Color.FromArgb(25, 90, 190) : gap < 0 ? Color.FromArgb(190, 40, 40) : list.ForeColor;
-            TextRenderer.DrawText(e.Graphics, text, list.Font, new Rectangle(b.Left, b.Top, b.Width - px(4), b.Height), fore, flags);
+            TextRenderer.DrawText(e.Graphics, text, list.Font, new Rectangle(b.Left, b.Top, textRight - b.Left, b.Height), fore, flags);
             return true;
         }
         #endregion
@@ -864,6 +879,7 @@
             list.BeginUpdate();
             list.Items.Clear();
             ShowColumnsFor(rows);
+            if (compare) { gapSample = GapSample(rows); }
             list.Items.AddRange(rows.Select(ToItem).ToArray());
             if (sortColumn >= 0) { list.ListViewItemSorter = new RowComparer(columns, sortColumn, sortDescending); }
             list.EndUpdate();
