@@ -84,7 +84,7 @@ namespace BeatLedger
         protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
 
         /* Score before clear: rivals are compared by the EX score first in IIDX */
-        static readonly string[] Heads = { "全体: スコア", "全体: クリア", "フォルダ: スコア", "フォルダ: クリア" };
+        static readonly string[] Heads = { "全体: スコア", "全体: クリア", "選択中フォルダ: スコア", "選択中フォルダ: クリア" };
 
         Font bold;
         Font Bold => bold != null && bold.Size == Font.Size ? bold : bold = new Font(Font, FontStyle.Bold);
@@ -297,7 +297,7 @@ namespace BeatLedger
         string TipText(Hit h)
         {
             if (h.Vs is not Vs vs) { return $"{h.Rival.Name}: クリックで比べる相手にします"; }
-            var where = h.Folder ? $"フォルダ{(string.IsNullOrEmpty(folderTitle) ? "" : $"「{folderTitle}」")}" : "全体";
+            var where = h.Folder ? $"選択中のフォルダ{(string.IsNullOrEmpty(folderTitle) ? "" : $"「{folderTitle}」")}" : "全体";
             var axis = h.Score ? "スコア" : "クリア";
             var lines = new List<string> { $"{h.Rival.Name} と比べて（{where}・{axis}）", $"{Name(vs)}: {h.Count:N0} 譜面（{LampBars.Percent(h.Count, h.Total)}）" };
             if (TallyOf(h.Rival, h.Folder)?.Of(h.Score) is Tally t)
