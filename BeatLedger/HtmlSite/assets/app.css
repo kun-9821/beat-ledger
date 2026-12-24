@@ -343,10 +343,11 @@ tr.chosen td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 #tab-pb.picking .chk, #tab-plays.picking .chk { display: inline-block; width: 1.3em; }
 .chk::before { content: '☐'; }
 tr.chosen .chk::before { content: '☑'; }
-/* The place of a chosen row in the link (the order chosen), over its 画像 cell while choosing */
+/* The place of a chosen row in the link (the order chosen), over its 🔗 (the row's link, hidden meanwhile) while choosing */
 td[data-n] { position: relative; }
+td[data-n] .link { visibility: hidden; }
 td[data-n]::after {
-  content: attr(data-n); position: absolute; top: 50%; right: 2px; transform: translateY(-50%);
+  content: attr(data-n); position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
   min-width: 1.4em; padding: 0 3px; border-radius: 0.7em; background: var(--accent); color: #fff;
   font-size: 0.78em; font-weight: 700; line-height: 1.4em; text-align: center; pointer-events: none;
 }

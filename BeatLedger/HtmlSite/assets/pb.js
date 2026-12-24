@@ -327,13 +327,13 @@
     markOrder();
     updateSelBar();
   }
-  /* While choosing: the place of each chosen row in the link (1, 2, ...) over its 画像 cell; none in the view of several */
+  /* While choosing: the place of each chosen row in the link (1, 2, ...) over its 🔗 cell; none in the view of several */
   function markOrder() {
     var rank = {};
     if (!state.view) { selKeys().forEach(function (k, n) { rank[k] = n + 1; }); }
     Array.prototype.forEach.call($('pb-list').tBodies[0].rows, function (tr) {
       if (!tr.dataset.i) { return; }
-      var td = tr.cells[1], n = rank[rows[Number(tr.dataset.i)].key];
+      var td = tr.cells[0], n = rank[rows[Number(tr.dataset.i)].key];
       if (n) { td.setAttribute('data-n', n); } else { td.removeAttribute('data-n'); }
     });
   }
