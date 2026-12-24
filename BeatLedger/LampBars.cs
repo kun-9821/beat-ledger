@@ -40,6 +40,8 @@ namespace BeatLedger
             new("CLEAR", "CLEAR", Color.FromArgb(30, 110, 230), new[] { "CLEAR" }),
             new("EASY CLEAR", "EASY", Color.FromArgb(65, 165, 50), new[] { "EASY CLEAR" }),
             new("ASSIST CLEAR", "ASSIST", Color.FromArgb(145, 85, 215), new[] { "ASSIST CLEAR" }),
+            /* 統計 with 段位Gクリア on only (its rows get this clear mark; elsewhere no chart has it, so the part never shows) */
+            new(ScoreDatabase.DanClearName, "段位G", Color.FromArgb(190, 135, 85), new[] { ScoreDatabase.DanClearName }),
             new("FAILED", "FAILED", Color.FromArgb(110, 115, 125), new[] { "FAILED" }),
             new("NO PLAY", "NO PLAY", NoPlayFill, new[] { "NO PLAY" }, false),
             new(LockedName, LockedName, LockedFill, LockedMarks, false),
@@ -76,7 +78,7 @@ namespace BeatLedger
         /// <summary>The shares right of the bars: PLAYED, ASSIST .. EXHARD, FC or better (PERFECT as FC); PLAYED, B .. MAX-, MAX</summary>
         public static readonly Share[] LampShares =
         {
-            new("PLAYED", "PLAYED", Marks("FAILED", "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR"), false, false),
+            new("PLAYED", "PLAYED", Marks("FAILED", ScoreDatabase.DanClearName, "ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR"), false, false),
             new("ASSIST CLEAR", "ASSIST", Marks("ASSIST CLEAR", "EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
             new("EASY CLEAR", "EASY", Marks("EASY CLEAR", "CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),
             new("CLEAR", "CLEAR", Marks("CLEAR", "HARD CLEAR", "EXHARD CLEAR", "FULLCOMBO CLEAR", "PERFECT CLEAR")),

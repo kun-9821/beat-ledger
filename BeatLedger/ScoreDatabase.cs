@@ -1202,7 +1202,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             if (!counted) { return GetFolderTree(playSide, null, null, rival, plugins: plugins, counted: false, danPlayer: danPlayer); }
             var (from, filter) = Source(playSide, rival, asOf);
             if (condition != null) { filter += $" AND ({condition})"; }
-            return GetFolderTree(playSide, from, filter, rival, lamps, plugins, danPlayer: danPlayer);
+            return GetFolderTree(playSide, from, filter, rival, lamps, plugins, danPlayer: danPlayer, danBefore: asOf?.Utc);
         }
 
         /// <summary>Folder id of the 段位Gクリア folder (not in the folder table: made by GetFolderTree)</summary>
@@ -1214,11 +1214,34 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// no lamp for it; the play has the lamp NO PLAY, a score and a miss count, like 自己ベスト更新's 段位Gクリア). DOUBLE BATTLE,
         /// H-RANDOM and the premium options aside
         /// </summary>
-        public static string DanClearCondition(string infinitasId) =>
-            "clear_mark IN ('NO PLAY', 'FAILED') AND (song_id, difficulty) IN (SELECT song_id, difficulty FROM play" +
+        public static string DanClearCondition(string infinitasId, DateTime? beforeUtc = null) =>
+            $"clear_mark IN ('NO PLAY', 'FAILED') AND (song_id, difficulty) IN ({DanPlaysSelect(infinitasId, beforeUtc)})";
+
+        /// <summary>The charts (song_id, difficulty) of the player's plays survived to the end on a DAN gauge (before a time: 統計's 時点)</summary>
+        static string DanPlaysSelect(string infinitasId, DateTime? beforeUtc) =>
+            "SELECT song_id, difficulty FROM play" +
             $" WHERE infinitas_id = '{(infinitasId ?? "").Replace("'", "''")}' AND COALESCE(lamp, 'NP') = 'NP' AND COALESCE(premature_end, 0) = 0" +
             " AND ex_score > 0 AND miss_count IS NOT NULL AND COALESCE(gauge, '') <> 'EROSION'" +
-            " AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL)";
+            " AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL" +
+            (beforeUtc is DateTime t ? $" AND played_at < '{t.ToUniversalTime():yyyy-MM-ddTHH:mm:ss.fffZ}'" : "");
+
+        /// <summary>
+        /// 統計 with 段位Gクリア on: the rows of the player's 段位Gクリア (NO PLAY / FAILED, a DAN gauge play before the day's end when
+        /// as of a past day) get the clear mark 段位Gクリア (DanClearName), counted between ASSIST CLEAR and FAILED
+        /// </summary>
+        public void MarkDanClearMarks(IEnumerable<ChartRow> rows, string infinitasId, DateTime? beforeUtc)
+        {
+            var set = new HashSet<(string, string)>();
+            using (var cmd = Command(DanPlaysSelect(infinitasId, beforeUtc)))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read()) { set.Add((r.GetString(0), r.GetString(1))); }
+            }
+            foreach (var row in rows)
+            {
+                if (row.ClearMark is "NO PLAY" or "FAILED" && set.Contains((row.SongId, row.Difficulty))) { row.ClearMark = DanClearName; }
+            }
+        }
 
         /// <summary>The charts (song id, difficulty) of the player's 段位Gクリア (DanClearCondition) on both sides</summary>
         public HashSet<(string song, string diff)> GetDanClears(string infinitasId)
@@ -1282,7 +1305,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
 
         /// <param name="filter">"AND ..." on the view, or ""</param>
         List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false, bool plugins = true, bool counted = true,
-            string danPlayer = null)
+            string danPlayer = null, DateTime? danBefore = null)
         {
             var groups = new List<FolderGroupInfo>();
             using (var cmd = Command("SELECT group_id, name FROM folder_group ORDER BY sort_order"))
@@ -1312,7 +1335,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             FolderInfo dan = null;
             if (danPlayer != null && rival == null && groups.FirstOrDefault(g => g.GroupId == GroupClearMark) is FolderGroupInfo marks)
             {
-                var danCondition = DanClearCondition(danPlayer);
+                var danCondition = DanClearCondition(danPlayer, danBefore);
                 foreach (var f in marks.Folders.Where(f => f.Condition is "clear_mark = 'NO PLAY'" or "clear_mark = 'FAILED'"))
                 {
                     f.Condition = $"{f.Condition} AND NOT ({danCondition})";

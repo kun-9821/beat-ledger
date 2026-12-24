@@ -44,9 +44,12 @@ namespace BeatLedger
         /// <param name="all">Charts of the Total column (normally the union of the categories)</param>
         /// <param name="includeLocked">Rate denominator: true = all charts, false = unlocked charts only</param>
         /// <param name="doubleBattle">DOUBLE BATTLE charts: no DJ POINT or clear rate rows</param>
+        /// <param name="dan">段位Gクリア on: its row between ASSIST CLEAR and FAILED (the rows have the clear mark ScoreDatabase.DanClearName)</param>
         public static StatsTable Build(IReadOnlyList<(string name, List<ChartRow> rows)> categories, List<ChartRow> all, bool includeLocked,
-            bool doubleBattle = false)
+            bool doubleBattle = false, bool dan = false)
         {
+            var clearOrder = dan ? ClearOrder.Take(ClearRateRows).Append(ScoreDatabase.DanClearName).Concat(ClearOrder.Skip(ClearRateRows)).ToArray() : ClearOrder;
+            int clearRateRows = dan ? ClearRateRows + 1 : ClearRateRows;
             /* includeLocked counts every chart, also NOT DISPLAYED (not shown in the game); otherwise only unlocked, shown charts */
             int Denominator(List<ChartRow> rs) => includeLocked ? rs.Count : Unlocked(rs);
             var denomName = includeLocked ? "分母: 全譜面" : "分母: 解禁済み譜面";
@@ -76,15 +79,15 @@ namespace BeatLedger
                 r => r.ClearRate.HasValue);
 
             Section("クリアマーク");
-            foreach (var mark in ClearOrder)
+            foreach (var mark in clearOrder)
             {
                 Row(mark, rs => rs.Count(r => r.ClearMark == mark).ToString("N0"), r => r.ClearMark == mark);
             }
             Section($"クリアマーク（以上の割合、{denomName}）");
-            for (int i = 0; i < ClearRateRows; i++)
+            for (int i = 0; i < clearRateRows; i++)
             {
-                var marks = ClearOrder.Take(i + 1).ToHashSet();
-                Row($"{ClearOrder[i]} 以上", rs => Rate(rs.Count(r => marks.Contains(r.ClearMark)), Denominator(rs)), r => marks.Contains(r.ClearMark));
+                var marks = clearOrder.Take(i + 1).ToHashSet();
+                Row($"{clearOrder[i]} 以上", rs => Rate(rs.Count(r => marks.Contains(r.ClearMark)), Denominator(rs)), r => marks.Contains(r.ClearMark));
             }
 
             Section("DJ LEVEL");

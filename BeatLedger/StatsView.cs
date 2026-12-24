@@ -30,6 +30,17 @@
         readonly HelpMark asOfNote = new("", info: true);
         DateTime? asOfDay;
         string historyPlayer;
+        ClientSettings settings;
+        /* SP / DP: 段位Gクリア between ASSIST CLEAR and FAILED (ClientSettings.ShowDanClear, shared with 曲スコア一覧 and 狙い目) */
+        readonly CheckBox chkDan = new() { Text = "段位Gクリア", AutoSize = true, Margin = new Padding(3, 5, 0, 0) };
+        /// <summary>段位Gクリア counted now: on, my scores, not DOUBLE BATTLE</summary>
+        bool DanShown => settings?.ShowDanClear == true && SelectedRival == null && !DoubleBattle.IsDb(playSide);
+
+        /// <summary>On the reading thread: the rows of my 段位Gクリア get that clear mark (as of the day shown)</summary>
+        void MarkDan(IEnumerable<ChartRow> rows, bool dan, string me, AsOf asOf)
+        {
+            if (dan && db.ScorePlayer(me) is string player) { db.MarkDanClearMarks(rows, player, asOf?.Utc); }
+        }
         bool settingPicker;
         /// <summary>The past day shown, null for now (always now for a rival: there is no history of rivals)</summary>
         AsOf CurrentAsOf => asOfDay is DateTime d && SelectedRival == null && historyPlayer != null
@@ -154,6 +165,20 @@
             top.Controls.Add(chkIncludeLocked);
             top.Controls.Add(Mark(new HelpMark("外すと、未解禁（LOCKED・未購入）と選曲画面に出ない曲（NOT DISPLAYED）の譜面を、\n" +
                 "左のツリーのフォルダの件数・表の上の譜面数と、割合の分母から除きます（曲スコア一覧の「未解禁を含める」と同じ）。", info: true)));
+            if (!DoubleBattle.IsDb(playSide))
+            {
+                top.Controls.Add(chkDan);
+                top.Controls.Add(Mark(new HelpMark("段位ゲージで完走した譜面（ゲームのランプは NO PLAY・FAILED のまま。プレー履歴から決めます）を、\n" +
+                    "「段位Gクリア」として ASSIST CLEAR と FAILED の間に数えます（表の行・割合・帯グラフ・「クリアマーク別」のフォルダ）。\n" +
+                    "自分の値だけで、過去の時点ではその日までのプレーで決めます。DJ POINT は今までどおりです。\n" +
+                    "曲スコア一覧・狙い目の「段位Gクリア」と同じ設定です。", info: true)));
+                chkDan.CheckedChanged += (_, _) => DanClearOption.Set(settings, chkDan.Checked);
+                DanClearOption.Changed += on =>
+                {
+                    chkDan.Checked = on;
+                    if (db != null) { _ = LoadRowsAsync(); }
+                };
+            }
 
             Controls.Add(tabs);
             Controls.Add(top);
@@ -161,7 +186,12 @@
         }
 
         /// <summary>The options of 帯グラフ are saved to client.json</summary>
-        public void UseSettings(ClientSettings value) => bars.UseSettings(value);
+        public void UseSettings(ClientSettings value)
+        {
+            settings = value;
+            chkDan.Checked = value.ShowDanClear;
+            bars.UseSettings(value);
+        }
 
         /// <summary>Tell the table whether it shows a rival (the chart list window then shows the gap to my score)</summary>
         StatsTable Mark(StatsTable t)
@@ -247,7 +277,14 @@
             List<ChartRow> rows;
             try
             {
-                rows = await db.ReadAsync(() => db.GetCharts(playSide, null, rival, asOf));
+                bool dan = DanShown;
+                var me = CurrentPlayer.InfinitasId;
+                rows = await db.ReadAsync(() =>
+                {
+                    var found = db.GetCharts(playSide, null, rival, asOf);
+                    MarkDan(found, dan, me, asOf);
+                    return found;
+                });
             }
             catch (Exception e)
             {
@@ -269,15 +306,16 @@
             var types = chartTypes;
             bool locked = chkIncludeLocked.Checked;
             bool isDb = DoubleBattle.IsDb(playSide);
+            bool dan = DanShown;
             var (o, l, s) = await Task.Run(() =>
             {
                 var levels = all.GroupBy(r => r.Level).OrderBy(g => g.Key)
                     .Select(g => ($"Lv{g.Key}", g.ToList())).ToList();
                 var series = all.GroupBy(r => (r.SeriesNo, r.SeriesName)).OrderBy(g => g.Key.SeriesNo)
                     .Select(g => (g.Key.SeriesName, g.ToList())).ToList();
-                return (StatsCalculator.Build(StatsCalculator.ByChartType(all, types), all, locked, isDb),
-                    StatsCalculator.Build(levels, all, locked, isDb),
-                    StatsCalculator.Build(series, all, locked, isDb));
+                return (StatsCalculator.Build(StatsCalculator.ByChartType(all, types), all, locked, isDb, dan),
+                    StatsCalculator.Build(levels, all, locked, isDb, dan),
+                    StatsCalculator.Build(series, all, locked, isDb, dan));
             });
             if (generation != tablesGeneration || IsDisposed) { return; }
             overall.SetTable(Mark(o));
@@ -295,7 +333,9 @@
             {
                 /* The counts without LOCKED / NOT DISPLAYED unless 未解禁を含める (a rival has none) */
                 var condition = rival == null && !chkIncludeLocked.Checked ? UnlockedCondition : null;
-                groups = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, condition, asOf: asOf));
+                bool dan = DanShown;
+                var me = CurrentPlayer.InfinitasId;
+                groups = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, condition, asOf: asOf, danPlayer: dan ? db.ScorePlayer(me) : null));
             }
             catch (Exception e)
             {
@@ -385,6 +425,8 @@
             }
             var rival = SelectedRival;
             var asOf = CurrentAsOf;
+            bool dan = DanShown;
+            var me = CurrentPlayer.InfinitasId;
             string title;
             List<StatsBars.Item> items;
             try
@@ -393,7 +435,12 @@
                 {
                     title = $"{node.Parent.Text} / {f.Name}";
                     if (f.Count < 0) { bars.SetItems(title, null, false, locked, $"条件式エラー: {f.Condition}"); return; }
-                    var rows = await db.ReadAsync(() => db.GetCharts(playSide, f.Condition, rival, asOf));
+                    var rows = await db.ReadAsync(() =>
+                    {
+                        var found = db.GetCharts(playSide, f.Condition, rival, asOf);
+                        MarkDan(found, dan, me, asOf);
+                        return found;
+                    });
                     items = StatsCalculator.ChartTypesOf(rows).Select(t => new StatsBars.Item(t, rows.Where(r => r.ChartType == t).ToList())).ToList();
                     /* As the score list's chart scope: each song's highest chart of the side (of all its charts, as ChartScopeCondition
                        "top"), and the charts its DJ POINT comes from (no DJ POINT in DOUBLE BATTLE) */
@@ -407,7 +454,12 @@
                 {
                     title = node.Text;
                     var folders = node.Nodes.Cast<TreeNode>().Select(n => n.Tag).OfType<FolderInfo>().ToList();
-                    var lists = folders.Count == 0 ? new List<List<ChartRow>>() : await db.ReadAsync(() => db.GetChartsInFolders(playSide, folders, rival, asOf));
+                    var lists = folders.Count == 0 ? new List<List<ChartRow>>() : await db.ReadAsync(() =>
+                    {
+                        var found = db.GetChartsInFolders(playSide, folders, rival, asOf);
+                        MarkDan(found.SelectMany(l => l).Distinct(), dan, me, asOf);
+                        return found;
+                    });
                     items = folders.Zip(lists, (fi, rs) => new StatsBars.Item(fi.Name, rs, false, fi)).ToList();
                     /* The total: every chart in some folder of the group, once (the rows of one read are the same objects) */
                     items.Add(new StatsBars.Item("合計", lists.SelectMany(l => l).Distinct().ToList(), true));
@@ -452,8 +504,15 @@
             StatsTable table;
             try
             {
-                rows = await db.ReadAsync(() => db.GetCharts(playSide, condition, rival, asOf));
-                table = await Task.Run(() => StatsCalculator.Build(StatsCalculator.ByChartType(rows, types), rows, locked, isDb));
+                bool dan = DanShown;
+                var me = CurrentPlayer.InfinitasId;
+                rows = await db.ReadAsync(() =>
+                {
+                    var found = db.GetCharts(playSide, condition, rival, asOf);
+                    MarkDan(found, dan, me, asOf);
+                    return found;
+                });
+                table = await Task.Run(() => StatsCalculator.Build(StatsCalculator.ByChartType(rows, types), rows, locked, isDb, dan));
             }
             catch (Exception e)
             {
