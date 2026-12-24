@@ -20,6 +20,11 @@ namespace BeatLedger
         public int? AcVersion { get; set; }
         /// <summary>自己ベスト更新: 段位Gクリア ranks above ASSIST CLEAR (an update from it), else between FAILED and ASSIST CLEAR</summary>
         public bool PbDanAboveAssist { get; set; } = true;
+        /// <summary>
+        /// 曲スコア一覧 and 狙い目: 段位Gクリア (survived to the end on a DAN gauge; the game keeps NO PLAY / FAILED) between FAILED and ASSIST CLEAR:
+        /// its folder in クリアマーク別, the クリアマーク column, and 段位G狙い. One setting for both tabs
+        /// </summary>
+        public bool ShowDanClear { get; set; }
         /// <summary>自己ベスト更新: the fields a play didn't update show the best beside the play's value (in gray)</summary>
         public bool PbShowBest { get; set; } = true;
         /// <summary>
@@ -183,6 +188,20 @@ namespace BeatLedger
     /// 狙い目 thresholds. DJ LEVEL: EX score short of the level by at most this much.
     /// Clear lamps: miss count at most this much
     /// </summary>
+    /// <summary>The 段位Gクリア check of 曲スコア一覧 and 狙い目 (ClientSettings.ShowDanClear): a change on one is applied to all</summary>
+    public static class DanClearOption
+    {
+        public static event Action<bool> Changed;
+
+        public static void Set(ClientSettings settings, bool on)
+        {
+            if (settings == null || settings.ShowDanClear == on) { return; }
+            settings.ShowDanClear = on;
+            try { settings.Save(); } catch { /* kept until the client is closed */ }
+            Changed?.Invoke(on);
+        }
+    }
+
     public class TargetThresholds
     {
         public int Aaa { get; set; } = 30;
@@ -196,6 +215,8 @@ namespace BeatLedger
         public int Clear { get; set; } = 80;
         public int Easy { get; set; } = 100;
         public int Assist { get; set; } = 150;
+        /// <summary>段位G狙い (with ShowDanClear): FAILED charts within this miss count</summary>
+        public int Dan { get; set; } = 160;
         /// <summary>ExHard / Hard狙い（途中落ち）: plays that ended on the gauge after passing at least this % of the notes</summary>
         public int DeadReachPercent { get; set; } = 90;
     }

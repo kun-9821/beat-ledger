@@ -51,6 +51,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `AcNormalizeTitles` | false | AC の曲名を機械的に正規化しても照合する |
 | `AcVersion` | null | AC比較で比べる AC のバージョン（null は最新） |
 | `PbDanAboveAssist` | true | 段位Gクリアを ASSIST CLEAR の上に置く |
+| `ShowDanClear` | false | 曲スコア一覧・狙い目で段位Gクリアを FAILED と ASSIST CLEAR の間に出す |
 | `FolderDjLevelLamp` | true | 曲スコア一覧のフォルダランプに DJ LEVEL も出す |
 | `FolderLampAnimation` | true | 曲スコア一覧のフォルダランプを光らせる（FAILED・EXHARD・FC） |
 | `ScoreBreakdownOpen` | true | 曲スコア一覧の「クリアランプ・DJ LEVEL の内訳」を開いておく |

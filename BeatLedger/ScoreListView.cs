@@ -43,6 +43,9 @@
         readonly CheckBox chkAnimate = new() { Text = "光らせる", AutoSize = true, Checked = true, Padding = new Padding(0, 4, 0, 0) };
         /* Normal mode: list (and count in the folders) LOCKED / NOT DISPLAYED charts too */
         readonly CheckBox chkLocked = new() { Text = "未解禁を含める", AutoSize = true, Padding = new Padding(16, 4, 0, 0) };
+        /* Normal mode, SP / DP: 段位Gクリア in クリアマーク別 and the クリアマーク column (ClientSettings.ShowDanClear, shared with 狙い目) */
+        readonly CheckBox chkDan = new() { Text = "段位Gクリア", AutoSize = true, Padding = new Padding(16, 4, 0, 0) };
+        bool DanShown => !compare && !DoubleBattle.IsDb(playSide) && settings?.ShowDanClear == true && SelectedRival == null;
         ClientSettings settings;
         /* 光らせる is one setting for every list (曲スコア一覧 SP/DP/DB, ライバル比較): a change on one check is applied to all */
         static event Action<bool> AnimationChanged;
@@ -56,6 +59,7 @@
             if (lamps != null) { lamps.Animate = value.FolderLampAnimation; }
             listLamps.Animate = value.FolderLampAnimation;
             chkLocked.Checked = value.ScoreBreakdownIncludeLocked;
+            chkDan.Checked = value.ShowDanClear;
             if (compare)
             {
                 breakdown.Apply(value.RivalBreakdownOpen, value.RivalBreakdownOneRow);
@@ -154,7 +158,7 @@
 
         static readonly Column[] SelfColumns = ChartColumns.Concat(new[]
         {
-            C("クリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.ClearMark), r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
+            C("クリアマーク", 120, HorizontalAlignment.Left, ClearMarkText, r => ClearMarkKey(r)),
             C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
             C(DjLevelBorder.Header, 80, HorizontalAlignment.Left, DjLevelBorder.Text, r => DjLevelBorder.Key(r)),
@@ -177,7 +181,7 @@
         /* Rival scores have no judge breakdown (nor a miss count, but for the CSV rivals); show the gap to my score instead */
         static readonly Column[] RivalColumns = ChartColumns.Concat(new[]
         {
-            C("クリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.ClearMark), r => Array.IndexOf(Names.ClearMarks, r.ClearMark)),
+            C("クリアマーク", 120, HorizontalAlignment.Left, ClearMarkText, r => ClearMarkKey(r)),
             C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
             /* Only CSV rivals have these (the game sends no miss / play counts for its rivals) */
@@ -640,6 +644,21 @@
                 tip.SetToolTip(chkDjLevel, "フォルダのクリアランプの横に、フォルダの DJ LEVEL（いちばん低い譜面のもの）を出します");
                 top.Controls.Add(chkLocked);
                 tip.SetToolTip(chkLocked, "未解禁（LOCKED・未購入）の譜面と、選曲画面に出ない曲（NOT DISPLAYED）の譜面も一覧に出し、フォルダの件数・内訳のグラフにも数えます");
+                if (!DoubleBattle.IsDb(playSide))
+                {
+                    top.Controls.Add(chkDan);
+                    tip.SetToolTip(chkDan,
+                        "段位ゲージで完走した譜面（ゲームのランプは NO PLAY・FAILED のまま）を「段位Gクリア」として、FAILED と ASSIST CLEAR の間に出します。\n" +
+                        "「クリアマーク別」に「段位Gクリア」のフォルダを足し（その譜面は NO PLAY・FAILED のフォルダから外します）、一覧のクリアマークの列も「段位Gクリア」にします。\n" +
+                        "自分のスコアだけ。プレー履歴から決めるので、記録の無いプレーは分かりません。統計・フォルダランプ・内訳のグラフ・DJ POINT は今までどおりです。\n" +
+                        "狙い目タブの「段位Gクリア」と同じ設定です");
+                    chkDan.CheckedChanged += (_, _) => DanClearOption.Set(settings, chkDan.Checked);
+                    DanClearOption.Changed += on =>
+                    {
+                        chkDan.Checked = on;
+                        if (db != null) { _ = RebuildTreeAsync(); }
+                    };
+                }
                 chkLocked.CheckedChanged += (_, _) =>
                 {
                     if (settings == null || settings.ScoreBreakdownIncludeLocked == chkLocked.Checked) { return; } /* loading the settings */
@@ -677,6 +696,18 @@
         }
 
         readonly FlowLayoutPanel topBar = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
+
+        /// <summary>段位Gクリア on: marks the rows the player survived to the end on a DAN gauge (on the reading thread)</summary>
+        void MarkDanClears(List<ChartRow> rows, string me)
+        {
+            if (db.ScorePlayer(me) is not string player) { return; }
+            var set = db.GetDanClears(player);
+            foreach (var r in rows) { r.DanClear = set.Contains((r.SongId, r.Difficulty)); }
+        }
+
+        /// <summary>The クリアマーク column: 段位Gクリア between FAILED and ASSIST CLEAR</summary>
+        static string ClearMarkText(ChartRow r) => r.DanClear ? ScoreDatabase.DanClearName : r.Shown(r.ClearMark);
+        static int ClearMarkKey(ChartRow r) => r.DanClear ? Array.IndexOf(Names.ClearMarks, "FAILED") * 2 + 1 : Array.IndexOf(Names.ClearMarks, r.ClearMark) * 2;
 
         void SaveSettings(Action<ClientSettings> change)
         {
@@ -742,6 +773,8 @@
             var rival = SelectedRival;
             var condition = And(And(OutcomeFilter, ScopeCondition), LockedCondition);
             bool withLamps = lamps != null, withAll = withLamps || compare;
+            bool dan = DanShown;
+            var me = CurrentPlayer.InfinitasId;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             if (tree.Nodes.Count == 0)
             {
@@ -749,7 +782,7 @@
                 summary.Text = "フォルダの件数を集計中...";
                 try
                 {
-                    var names = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, condition, counted: false));
+                    var names = await db.ReadAsync(() => db.GetFolderTree(playSide, rival, condition, counted: false, danPlayer: dan ? db.ScorePlayer(me) : null));
                     if (generation != treeGeneration || IsDisposed) { return; }
                     if (tree.Nodes.Count == 0)
                     {
@@ -764,7 +797,7 @@
             {
                 (all, groups) = await db.ReadAsync(() => (
                     withAll ? db.GetAllFolder("全曲", playSide, rival, condition, lamps: withLamps) : null,
-                    db.GetFolderTree(playSide, rival, condition, lamps: withLamps)));
+                    db.GetFolderTree(playSide, rival, condition, lamps: withLamps, danPlayer: dan ? db.ScorePlayer(me) : null)));
             }
             catch (Exception e)
             {
@@ -874,6 +907,8 @@
                 return;
             }
             var scopeCondition = And(ScopeCondition, LockedCondition);
+            bool dan = DanShown;
+            var me = CurrentPlayer.InfinitasId;
             Dictionary<int, RivalCompare.Tallies> folderTally = null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             try
@@ -881,6 +916,7 @@
                 (rows, folderTally) = await db.ReadAsync(() =>
                 {
                     var found = db.GetCharts(playSide, And(And(folderCondition, filter), scopeCondition), rival);
+                    if (dan) { MarkDanClears(found, me); }
                     if (!compare) { return (found, null); }
                     AttachRivals(found);
                     var folderAll = found;
@@ -981,6 +1017,7 @@
                 return new ExcelSheet(name, none.Select(c => c.Header), none.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>());
             }
             var rows = db.GetCharts(playSide, ScopeCondition, SelectedRival);
+            if (DanShown) { MarkDanClears(rows, CurrentPlayer.InfinitasId); }
             if (compare) { AttachRivals(rows); }
             var cols = Shown(rows).Where(c => !c.Mark).ToArray();
             return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),

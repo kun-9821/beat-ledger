@@ -44,6 +44,8 @@ namespace BeatLedger
         public string MyClearMark { get; set; }
         /// <summary>狙い目 only: fewest combo breaks among my recorded plays, null when none has one</summary>
         public int? BestComboBreak { get; set; }
+        /// <summary>曲スコア一覧 / 狙い目 with 段位Gクリア on: NO PLAY / FAILED in the game, but survived to the end on a DAN gauge (ScoreDatabase.DanClearCondition)</summary>
+        public bool DanClear { get; set; }
         /// <summary>Rival comparison only: (EX score, lamp code) by rival index</summary>
         public Dictionary<int, (int ex, string lamp)> Rivals { get; set; }
         /// <summary>The song is in a song pack the player hasn't bought (every chart of the pack's songs LOCKED, ScoreDatabase.GetUnpurchasedPacks)</summary>
@@ -1193,13 +1195,47 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         /// <param name="asOf">Statistics as of a past day (my scores only), null for now</param>
         /// <param name="plugins">Also the plugins' folder groups (not for the HTML export: their data is the plugins' own)</param>
         /// <param name="counted">false: the folders only, not counted (quick: the tree's names while it is counted)</param>
+        /// <param name="danPlayer">曲スコア一覧 with 段位Gクリア on (my scores only): the player whose plays make the 段位Gクリア folder, null for none</param>
         public List<FolderGroupInfo> GetFolderTree(string playSide, int? rival = null, string condition = null, bool lamps = false, AsOf asOf = null, bool plugins = true,
-            bool counted = true)
+            bool counted = true, string danPlayer = null)
         {
-            if (!counted) { return GetFolderTree(playSide, null, null, rival, plugins: plugins, counted: false); }
+            if (!counted) { return GetFolderTree(playSide, null, null, rival, plugins: plugins, counted: false, danPlayer: danPlayer); }
             var (from, filter) = Source(playSide, rival, asOf);
             if (condition != null) { filter += $" AND ({condition})"; }
-            return GetFolderTree(playSide, from, filter, rival, lamps, plugins);
+            return GetFolderTree(playSide, from, filter, rival, lamps, plugins, danPlayer: danPlayer);
+        }
+
+        /// <summary>Folder id of the 段位Gクリア folder (not in the folder table: made by GetFolderTree)</summary>
+        public const int DanClearFolderId = -3;
+        public const string DanClearName = "段位Gクリア";
+
+        /// <summary>
+        /// Condition on v_chart: a chart the game shows NO PLAY / FAILED that the player survived to the end on a DAN gauge (the game keeps
+        /// no lamp for it; the play has the lamp NO PLAY, a score and a miss count, like 自己ベスト更新's 段位Gクリア). DOUBLE BATTLE,
+        /// H-RANDOM and the premium options aside
+        /// </summary>
+        public static string DanClearCondition(string infinitasId) =>
+            "clear_mark IN ('NO PLAY', 'FAILED') AND (song_id, difficulty) IN (SELECT song_id, difficulty FROM play" +
+            $" WHERE infinitas_id = '{(infinitasId ?? "").Replace("'", "''")}' AND COALESCE(lamp, 'NP') = 'NP' AND COALESCE(premature_end, 0) = 0" +
+            " AND ex_score > 0 AND miss_count IS NOT NULL AND COALESCE(gauge, '') <> 'EROSION'" +
+            " AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0 AND special IS NULL)";
+
+        /// <summary>The charts (song id, difficulty) of the player's 段位Gクリア (DanClearCondition) on both sides</summary>
+        public HashSet<(string song, string diff)> GetDanClears(string infinitasId)
+        {
+            using var cmd = Command($"SELECT song_id, difficulty FROM v_chart WHERE {DanClearCondition(infinitasId)}");
+            using var r = cmd.ExecuteReader();
+            var set = new HashSet<(string, string)>();
+            while (r.Read()) { set.Add((r.GetString(0), r.GetString(1))); }
+            return set;
+        }
+
+        /// <summary>The player of the kept scores: the core's current one, else the only one with plays (null when unknown)</summary>
+        public string ScorePlayer(string current)
+        {
+            if (current != null) { return current; }
+            var players = GetPlayers();
+            return players.Count == 1 ? players[0] : null;
         }
 
         /// <summary>Every chart of the side as one folder (count and, with lamps, the folder lamp), for the 全曲 node of the tree</summary>
@@ -1245,7 +1281,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         const string LampCounts = "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";
 
         /// <param name="filter">"AND ..." on the view, or ""</param>
-        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false, bool plugins = true, bool counted = true)
+        List<FolderGroupInfo> GetFolderTree(string playSide, string from, string filter, int? rival, bool lamps = false, bool plugins = true, bool counted = true,
+            string danPlayer = null)
         {
             var groups = new List<FolderGroupInfo>();
             using (var cmd = Command("SELECT group_id, name FROM folder_group ORDER BY sort_order"))
@@ -1271,9 +1308,23 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 var m = System.Text.RegularExpressions.Regex.Match(f.Condition ?? "", @"^pack_item_id = '([^']*)'$");
                 f.NotPurchased = m.Success && unpurchased.Contains(m.Groups[1].Value);
             }
+            /* 段位Gクリア between FAILED and ASSIST CLEAR, its charts out of NO PLAY / FAILED */
+            FolderInfo dan = null;
+            if (danPlayer != null && rival == null && groups.FirstOrDefault(g => g.GroupId == GroupClearMark) is FolderGroupInfo marks)
+            {
+                var danCondition = DanClearCondition(danPlayer);
+                foreach (var f in marks.Folders.Where(f => f.Condition is "clear_mark = 'NO PLAY'" or "clear_mark = 'FAILED'"))
+                {
+                    f.Condition = $"{f.Condition} AND NOT ({danCondition})";
+                }
+                int at = marks.Folders.FindIndex(f => f.Condition.StartsWith("clear_mark = 'FAILED'"));
+                dan = new FolderInfo { FolderId = DanClearFolderId, Name = DanClearName, Condition = danCondition };
+                marks.Folders.Insert(at < 0 ? marks.Folders.Count : at + 1, dan);
+            }
             if (plugins) { groups.AddRange(Plugins.PluginHost.FolderGroups(conn, playSide)); }
             if (!counted) { return groups; }
             CountFolders(groups.SelectMany(g => g.Folders).ToList(), playSide, from, filter, rival, lamps);
+            if (dan != null) { dan.Lamp = null; } /* the folder lamps know no 段位Gクリア: none rather than FAILED's */
             return groups;
         }
 

@@ -110,13 +110,21 @@ namespace BeatLedger
                 ShowAll();
             };
 
+            var chkDan = new CheckBox { Text = "段位Gクリア", AutoSize = true, Checked = settings.ShowDanClear, Padding = new Padding(12, 5, 0, 0) };
+            new ToolTip { AutoPopDelay = 30000 }.SetToolTip(chkDan,
+                "段位ゲージで完走した譜面（ゲームのランプは NO PLAY・FAILED のまま）を「段位Gクリア」として、FAILED と ASSIST CLEAR の間に置きます。\n" +
+                "「段位G狙い」（FAILED で、ミスカウントが閾値以内の譜面）を足し、クリアマークの列も「段位Gクリア」にします。\n" +
+                "プレー履歴から決めるので、記録の無いプレーは分かりません。曲スコア一覧の「段位Gクリア」と同じ設定です");
+            chkDan.CheckedChanged += (_, _) => DanClearOption.Set(settings, chkDan.Checked);
+            DanClearOption.Changed += on => { chkDan.Checked = on; ShowAll(); };
+
             /* How to get arcade scores: a "!" mark beside the version box instead of a wrapping text */
             var help = new HelpMark(AcHelp) { Margin = new Padding(4, 6, 0, 0) };
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2), WrapContents = false };
             bar.Controls.AddRange(new Control[]
             {
-                new Label { Text = "AC再現で比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, help, btnSettings,
+                new Label { Text = "AC再現で比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, help, btnSettings, chkDan,
                 new Label
                 {
                     AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = SystemColors.GrayText,
@@ -165,14 +173,15 @@ namespace BeatLedger
             if (db == null) { return Task.CompletedTask; }
             var ver = SelectedVersion;
             var name = ver == null ? null : VersionName(ver.Value);
-            return Task.WhenAll(sp.ReloadAsync(db, settings.Targets, ver, name), dp.ReloadAsync(db, settings.Targets, ver, name));
+            bool dan = settings.ShowDanClear;
+            return Task.WhenAll(sp.ReloadAsync(db, settings.Targets, ver, name, dan), dp.ReloadAsync(db, settings.Targets, ver, name, dan));
         }
 
         public IEnumerable<(string, string)> ExportInfo()
         {
             var t = settings.Targets;
             yield return ("DJ LEVEL狙い", $"AAA-{t.Aaa}・AA-{t.Aa}・A-{t.A} 以内");
-            yield return ("クリアランプ狙い（閾値）", $"FC: ComboBreak {t.FullComboCb} 以内またはミスカウント {t.FullComboMiss} 以内、ミスカウント EXHARD {t.ExHard}・HARD {t.Hard}・CLEAR {t.Clear}・EASY {t.Easy}・ASSIST {t.Assist} 以内");
+            yield return ("クリアランプ狙い（閾値）", $"FC: ComboBreak {t.FullComboCb} 以内またはミスカウント {t.FullComboMiss} 以内、ミスカウント EXHARD {t.ExHard}・HARD {t.Hard}・CLEAR {t.Clear}・EASY {t.Easy}・ASSIST {t.Assist} 以内" + (settings.ShowDanClear ? $"、段位G {t.Dan} 以内" : ""));
             yield return ("クリアランプ狙い（途中落ち）", $"HARD・EX HARD ゲージで落ちたプレー（アシスト・DB・H-RAN を除く）のうち、ノーツの {t.DeadReachPercent}% 以上まで行ったもの。Hard狙いには EX HARD で落ちたプレーも含む");
             yield return ("クリアランプ狙い（AC再現）", SelectedVersion is int v
                 ? v == AllVersions ? $"{AllVersionsName}（取り込んだ全バージョンで一番良いクリアマーク）" : $"AC {VersionName(v)}"
@@ -212,7 +221,8 @@ namespace BeatLedger
             new("Lv", 40, HorizontalAlignment.Right, t => t.Chart.Level.ToString(), t => t.Chart.Level),
             new("登場作品", 120, HorizontalAlignment.Left, t => t.Chart.SeriesName, t => t.Chart.SeriesNo),
             new("クリアレート", 80, HorizontalAlignment.Right, t => t.Chart.ClearRate is double v ? v.ToString("F2") + "%" : "", t => t.Chart.ClearRate ?? -1),
-            new("クリアマーク", 120, HorizontalAlignment.Left, t => t.Chart.ClearMark, t => Array.IndexOf(Names.ClearMarks, t.Chart.ClearMark)),
+            new("クリアマーク", 120, HorizontalAlignment.Left, t => t.Chart.DanClear ? ScoreDatabase.DanClearName : t.Chart.ClearMark,
+                t => t.Chart.DanClear ? Array.IndexOf(Names.ClearMarks, "FAILED") * 2 + 1 : Array.IndexOf(Names.ClearMarks, t.Chart.ClearMark) * 2),
             new("DJ LEVEL", 75, HorizontalAlignment.Left, t => t.Chart.DjLevel, t => Array.IndexOf(Names.DjLevels, t.Chart.DjLevel)),
             new("EXスコア", 70, HorizontalAlignment.Right, t => Played(t.Chart) ? t.Chart.ExScore?.ToString() : "", t => t.Chart.ExScore ?? -1),
         };
@@ -299,20 +309,20 @@ namespace BeatLedger
         int generation;
 
         /// <summary>Reads and sorts the targets on the thread pool, then shows them</summary>
-        public async Task ReloadAsync(ScoreDatabase database, TargetThresholds t, int? acVer, string acName)
+        public async Task ReloadAsync(ScoreDatabase database, TargetThresholds t, int? acVer, string acName, bool dan)
         {
             db = database;
             int asked = ++generation;
             var me = CurrentPlayer.InfinitasId;
             List<Category> built;
-            try { built = await db.ReadAsync(() => Read(me, t, acVer, acName)); }
+            try { built = await db.ReadAsync(() => Read(me, t, acVer, acName, dan)); }
             catch (Exception) { return; }
             if (asked != generation || IsDisposed) { return; }
             categories = built;
             RebuildTree();
         }
 
-        List<Category> Read(string me, TargetThresholds t, int? acVer, string acName)
+        List<Category> Read(string me, TargetThresholds t, int? acVer, string acName, bool dan)
         {
             var charts = db.GetCharts(playSide, null);
             /* The scores are the core's current player's; combo breaks come from that player's plays */
@@ -321,6 +331,11 @@ namespace BeatLedger
             var breaks = player == null ? new Dictionary<(string, string), int>() : db.GetBestComboBreaks(player);
             foreach (var r in charts) { r.BestComboBreak = breaks.TryGetValue((r.SongId, r.Difficulty), out var cb) ? cb : null; }
             var dead = player == null ? new List<DeadPlay>() : db.GetDeadPlays(player);
+            if (dan && player != null)
+            {
+                var clears = db.GetDanClears(player);
+                foreach (var r in charts) { r.DanClear = clears.Contains((r.SongId, r.Difficulty)); }
+            }
             Dictionary<(string, string), AcChartRow> ac = new();
             bool acImported = false;
             if (acVer is int ver)
@@ -333,7 +348,7 @@ namespace BeatLedger
                     .Select(g => g.OrderBy(a => a.AcMatch == ScoreDatabase.AcDuplicate).First());
                 ac = BestOfVersions(perVersion);
             }
-            return Build(charts, t, ac, acImported ? acName : null, dead);
+            return Build(charts, t, ac, acImported ? acName : null, dead, dan);
         }
 
         /// <summary>
@@ -372,7 +387,7 @@ namespace BeatLedger
             7 => t.FullComboMiss, 6 => t.ExHard, 5 => t.Hard, 4 => t.Clear, 3 => t.Easy, _ => t.Assist,
         };
 
-        static List<Category> Build(List<ChartRow> charts, TargetThresholds t, Dictionary<(string, string), AcChartRow> ac, string acName, List<DeadPlay> dead)
+        static List<Category> Build(List<ChartRow> charts, TargetThresholds t, Dictionary<(string, string), AcChartRow> ac, string acName, List<DeadPlay> dead, bool dan)
         {
             var list = new List<Category>();
             const string dj = "DJ LEVEL狙い";
@@ -399,6 +414,13 @@ namespace BeatLedger
                     .Select(r => new TargetRow(r, null)).ToList();
                 var label = fc ? $"{name}（CB {t.FullComboCb}・ミス {margin} 以内）" : $"{name}（ミス {margin} 以内）";
                 list.Add(new Category($"lamp{rank}", lamp, label, Kind.Lamp, rows));
+            }
+            if (dan)
+            {
+                /* 段位G狙い: FAILED (a NO PLAY chart has no miss count), not survived on a DAN gauge yet */
+                var rows = ByMiss(charts.Where(r => Rank(r) == 1 && !r.DanClear && r.MissCount is int m && m <= t.Dan))
+                    .Select(r => new TargetRow(r, null)).ToList();
+                list.Add(new Category("lampDan", lamp, $"段位G狙い（ミス {t.Dan} 以内）", Kind.Lamp, rows));
             }
 
             /* 途中落ち: the play that went furthest on the gauge (an EX HARD play counts for Hard too), reach descending */
@@ -560,6 +582,7 @@ namespace BeatLedger
                 ("クリア狙い: ミスカウント", Box(), t => t.Clear, (t, v) => t.Clear = v),
                 ("Easy狙い: ミスカウント", Box(), t => t.Easy, (t, v) => t.Easy = v),
                 ("Assist狙い: ミスカウント", Box(), t => t.Assist, (t, v) => t.Assist = v),
+                ("段位G狙い: ミスカウント（「段位Gクリア」のとき）", Box(), t => t.Dan, (t, v) => t.Dan = v),
                 ("ExHard・Hard狙い（途中落ち）: 到達 %", Box(), t => t.DeadReachPercent, (t, v) => t.DeadReachPercent = v),
             };
 
