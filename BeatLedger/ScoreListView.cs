@@ -259,6 +259,17 @@
             return cols.ToArray();
         }
 
+        /// <summary>
+        /// The DJP mode's player cell: the letter of the chart the DJ POINT comes from, the lamp and DJ LEVEL there, the DJ POINT and,
+        /// for a rival, my gap to it; null when the player has no DJ POINT for the song
+        /// </summary>
+        ListLamps.ScoreCell? DjpCell(ChartRow r, int idx)
+        {
+            if (idx == SelfMark) { return RivalCompare.MyDjp(r) is var d && d > 0 ? new ListLamps.ScoreCell(r, null, false, r.Difficulty, d.ToString("F2")) : null; }
+            if (RivalCompare.TheirDjp(songDjps, r, idx) is not { } t) { return null; }
+            return new ListLamps.ScoreCell(RivalCompare.DjpRow(r, t), null, true, t.diff, t.djp.ToString("F2"), RivalCompare.DjpGap(songDjps, r, idx));
+        }
+
         /// <summary>The DJP mode's rival cell: "62.15 (+1.20)", with the rival's chart when theirs isn't this row's ("SPH 62.15 (+1.20)")</summary>
         string RivalDjpText(ChartRow r, int rival)
         {
@@ -410,6 +421,14 @@
             foreach (var c in djpFilterControls) { c.Visible = djp; }
             standings.SetState(CompareRival, rivalFilter, djp);
             UpdateGapHeader();
+            if (!djp || columns == null || columns.Length != list.Columns.Count) { return; }
+            /* The DJP mode's players' cells are wider (the chart's letter, the mark, the DJ POINT and the gap): widen, never narrow */
+            for (int i = 0; i < columns.Length; i++)
+            {
+                if (columns[i].ScoreMark is not int idx) { continue; }
+                int need = listLamps.DjpCellWidth(idx != SelfMark);
+                if (list.Columns[i].Width < need) { list.Columns[i].Width = need; }
+            }
         }
 
         /// <summary>Selects a chart scope button without its own reload (the caller counts and rebuilds)</summary>
@@ -632,11 +651,13 @@
             {
                 DrawCell = DrawGap,
                 /* 自分 and the rivals' columns: the DJ LEVEL and lamp (as the mark column), the EX score and, for a rival, my gap to them */
-                MarkCell = (r, col) => !compare || DjpMode || col >= columns.Length || columns[col].ScoreMark is not int idx ? null
+                MarkCell = (r, col) => !compare || col >= columns.Length || columns[col].ScoreMark is not int idx ? null
+                    : DjpMode ? DjpCell(r, idx)
                     : idx == SelfMark ? new ListLamps.ScoreCell(r, null, false)
                     : new ListLamps.ScoreCell(RivalCompare.RivalRow(r, idx), RivalCompare.Gap(r, idx), true),
-                MarkCellAnimated = (r, col) => compare && !DjpMode && col < columns.Length && columns[col].ScoreMark is int idx
-                    && (idx == SelfMark ? LampPainter.Animated(ListLamps.Of(r).lamp)
+                MarkCellAnimated = (r, col) => compare && col < columns.Length && columns[col].ScoreMark is int idx
+                    && (DjpMode ? DjpCell(r, idx) is { } c && LampPainter.Animated(ListLamps.Of(c.Shown).lamp)
+                        : idx == SelfMark ? LampPainter.Animated(ListLamps.Of(r).lamp)
                         : r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) && s.lamp is "F" or "EX" or "FC" or "PFC"),
             };
             Disposed += (_, _) => listLamps.Dispose();

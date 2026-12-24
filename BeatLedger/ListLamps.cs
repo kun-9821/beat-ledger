@@ -52,6 +52,17 @@ namespace BeatLedger
         /// <summary>The narrowest width showing the whole mark at the list's DPI</summary>
         public int MinWidth => painter.Width(true) + painter.Px(5);
 
+        /// <summary>The width a DJP mode cell needs whole: the chart's letter, the mark with the DJ LEVEL, the DJ POINT and (gap) the gap</summary>
+        public int DjpCellWidth(bool gap)
+        {
+            const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            gapFont ??= new Font(list.Font.FontFamily, list.Font.Size * 0.85f);
+            int w = painter.Px(3) + TextRenderer.MeasureText("N", gapFont, Size.Empty, flags).Width + painter.Px(4) + painter.Width(true) + painter.Px(4)
+                + TextRenderer.MeasureText("00.00", list.Font, Size.Empty, flags).Width + painter.Px(3);
+            if (gap) { w += TextRenderer.MeasureText("(+00.00)", gapFont, Size.Empty, flags).Width + painter.Px(3); }
+            return w + painter.Px(6);
+        }
+
         /// <summary>Flash FAILED / EXHARD / FULL COMBO (the folder lamps' check)</summary>
         public bool Animate
         {
@@ -123,7 +134,10 @@ namespace BeatLedger
         public Func<DrawListViewSubItemEventArgs, bool> DrawCell { get; set; }
 
         /// <summary>A cell drawn as a player's mark and EX score: the chart as that player has it, and the gap to show beside the score</summary>
-        public readonly record struct ScoreCell(ChartRow Shown, int? Gap, bool GapSlot);
+        /// <param name="Prefix">ライバル比較's DJP mode: the chart (its label, "SPA"), shown as its letter in its color before the mark</param>
+        /// <param name="Value">The number in place of the EX score (the DJP mode: the DJ POINT)</param>
+        /// <param name="DjpGap">The DJP mode: the gap as a DJ POINT ("(+1.20)") in place of Gap</param>
+        public readonly record struct ScoreCell(ChartRow Shown, int? Gap, bool GapSlot, string Prefix = null, string Value = null, double? DjpGap = null);
 
         /// <summary>
         /// Other cells drawn as the mark (DJ LEVEL and lamp, as the mark column) at the left and the EX score right aligned, with the
@@ -149,17 +163,28 @@ namespace BeatLedger
             int frame = animate ? (shownFrame < 0 ? LampPainter.CurrentFrame : shownFrame) : LampPainter.Static;
             const TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             gapFont ??= new Font(list.Font.FontFamily, list.Font.Size * 0.85f);
-            var text = cell.Shown.ExScore?.ToString() ?? "";
+            var text = cell.Value ?? cell.Shown.ExScore?.ToString() ?? "";
             int textWidth = text.Length == 0 ? 0 : TextRenderer.MeasureText(e.Graphics, text, list.Font, Size.Empty, flags).Width;
             /* The gap's place is kept in every row, so the scores line up */
-            int gapWidth = cell.GapSlot ? TextRenderer.MeasureText(e.Graphics, "(+0000)", gapFont, Size.Empty, flags).Width + painter.Px(3) : 0;
+            int gapWidth = cell.GapSlot ? TextRenderer.MeasureText(e.Graphics, cell.Value != null ? "(+00.00)" : "(+0000)", gapFont, Size.Empty, flags).Width + painter.Px(3) : 0;
+            /* The chart's letter in a place of the same width on every row (the widest letter) */
+            int prefixWidth = cell.Prefix == null ? 0 : TextRenderer.MeasureText(e.Graphics, "N", gapFont, Size.Empty, flags).Width + painter.Px(4);
             /* A narrow column keeps the score: the lamp without the DJ LEVEL, then no mark, then no gap */
-            int room = b.Width - painter.Px(3) - painter.Px(4) - painter.Px(3) - textWidth - gapWidth;
+            int room = b.Width - painter.Px(3) - painter.Px(4) - painter.Px(3) - textWidth - gapWidth - prefixWidth;
             if (room < painter.Width(false) && gapWidth > 0 && room + gapWidth >= 0) { gapWidth = 0; room = b.Width - painter.Px(10) - textWidth; }
             bool? showDj = room >= painter.Width(true) ? true : room >= painter.Width(false) ? false : null;
             var clip = e.Graphics.Clip;
             e.Graphics.SetClip(b);
             int left = b.Left + painter.Px(3);
+            if (prefixWidth > 0)
+            {
+                var letter = cell.Prefix.Length > 2 ? cell.Prefix[2].ToString() : cell.Prefix;
+                var color = highlighted ? SystemColors.HighlightText : ChartColors.Of(cell.Prefix) ?? list.ForeColor;
+                using var bold = new Font(gapFont, FontStyle.Bold);
+                TextRenderer.DrawText(e.Graphics, letter, bold, new Rectangle(left, b.Top, prefixWidth, b.Height), color,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                left += prefixWidth;
+            }
             if (showDj is bool dj)
             {
                 var image = painter.Image(combo, frame, dj);
@@ -169,11 +194,13 @@ namespace BeatLedger
             int right = b.Right - painter.Px(3);
             if (gapWidth > 0)
             {
-                if (cell.Gap is int gap)
+                double? shownGap = cell.DjpGap ?? cell.Gap;
+                if (shownGap is double gap)
                 {
                     var color = highlighted ? SystemColors.HighlightText
                         : gap > 0 ? RivalCompare.WinFill : gap < 0 ? RivalCompare.LoseFill : SystemColors.GrayText;
-                    TextRenderer.DrawText(e.Graphics, "(" + gap.ToString("+0;-0;±0") + ")", gapFont, new Rectangle(right - gapWidth, b.Top, gapWidth, b.Height), color, flags);
+                    var gapText = cell.Value != null ? gap.ToString("+0.00;-0.00;±0.00") : gap.ToString("+0;-0;±0");
+                    TextRenderer.DrawText(e.Graphics, "(" + gapText + ")", gapFont, new Rectangle(right - gapWidth, b.Top, gapWidth, b.Height), color, flags);
                 }
                 right -= gapWidth;
             }

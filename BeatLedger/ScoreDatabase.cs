@@ -971,15 +971,20 @@ LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficul
         internal RivalCompare.SongDjps RefreshRivalSongDjps(string side)
         {
             Exec(@"CREATE TEMP TABLE IF NOT EXISTS rival_song_djp (idx INTEGER, side TEXT, song_id TEXT, difficulty TEXT, djp REAL,
-                       PRIMARY KEY (idx, side, song_id));
+                       lamp TEXT, dj_level TEXT, ex_score INTEGER, notes INTEGER, PRIMARY KEY (idx, side, song_id));
                    DELETE FROM rival_song_djp;
                    INSERT OR IGNORE INTO rival_song_djp
-                       SELECT rival_idx, play_side, song_id, difficulty, ROUND(song_dj_point, 2) FROM v_rival_chart WHERE is_song_best = 1;");
+                       SELECT rival_idx, play_side, song_id, difficulty, ROUND(song_dj_point, 2), lamp, dj_level, ex_score, notes
+                       FROM v_rival_chart WHERE is_song_best = 1;");
             var map = new RivalCompare.SongDjps();
-            using var cmd = Command("SELECT idx, song_id, difficulty, djp FROM rival_song_djp WHERE side = $side");
+            using var cmd = Command("SELECT idx, song_id, difficulty, djp, lamp, dj_level, ex_score, notes FROM rival_song_djp WHERE side = $side");
             Bind(cmd, ("$side", side));
             using var r = cmd.ExecuteReader();
-            while (r.Read()) { map[(r.GetInt32(0), r.GetString(1))] = (r.GetDouble(3), r.GetString(2)); }
+            while (r.Read())
+            {
+                map[(r.GetInt32(0), r.GetString(1))] = new RivalCompare.SongDjp(r.GetDouble(3), r.GetString(2), r.IsDBNull(4) ? null : r.GetString(4),
+                    r.IsDBNull(5) ? "NO PLAY" : r.GetString(5), r.IsDBNull(6) ? 0 : r.GetInt32(6), r.IsDBNull(7) ? 0 : r.GetInt32(7));
+            }
             return map;
         }
 

@@ -73,8 +73,23 @@ namespace BeatLedger
             public Tally Of(Axis a) => a switch { Axis.Score => Score, Axis.Clear => Clear, _ => Djp };
         }
 
-        /// <summary>The rivals' DJ POINT of each song of the side: (rival index, song id) → (DJ POINT, the chart it comes from)</summary>
-        public sealed class SongDjps : Dictionary<(int rival, string song), (double djp, string diff)> { }
+        /// <summary>A rival's DJ POINT of a song: the value and the chart it comes from, with the rival's lamp, DJ LEVEL and EX score there</summary>
+        public readonly record struct SongDjp(double djp, string diff, string lamp, string djLevel, int ex, int notes);
+
+        /// <summary>The rivals' DJ POINT of each song of the side: (rival index, song id) → SongDjp</summary>
+        public sealed class SongDjps : Dictionary<(int rival, string song), SongDjp> { }
+
+        /// <summary>The DJP mode's rival cell: the chart the rival's DJ POINT comes from, with the rival's lamp and DJ LEVEL there</summary>
+        public static ChartRow DjpRow(ChartRow mine, SongDjp t)
+        {
+            var r = mine.Copy();
+            r.Difficulty = t.diff;
+            r.ClearMark = MarkOfLamp.GetValueOrDefault(t.lamp ?? "", "NO PLAY");
+            r.DjLevel = t.djLevel;
+            r.ExScore = t.ex;
+            r.Notes = t.notes;
+            return r;
+        }
 
         /// <summary>A DJ POINT as the game shows it (two decimals): the DJP outcomes compare these</summary>
         public static double Round2(double? v) => Math.Round(v ?? 0, 2, MidpointRounding.AwayFromZero);
@@ -83,7 +98,7 @@ namespace BeatLedger
         public static double MyDjp(ChartRow r) => Round2(r.SongDjPoint);
 
         /// <summary>The rival's DJ POINT of the song and its chart, null when the rival has none</summary>
-        public static (double djp, string diff)? TheirDjp(SongDjps map, ChartRow r, int rival) =>
+        public static SongDjp? TheirDjp(SongDjps map, ChartRow r, int rival) =>
             map != null && map.TryGetValue((rival, r.SongId), out var t) && t.djp > 0 ? t : null;
 
         /// <summary>A song against a rival on DJP: both have one → win / draw / lose; only the rival → TheirsOnly; else Other</summary>
