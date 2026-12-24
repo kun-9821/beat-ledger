@@ -84,6 +84,11 @@ namespace BeatLedger
         protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
 
         /* Score before clear: rivals are compared by the EX score first in IIDX */
+        /// <summary>Room between the 全体 pair and the 選択中フォルダ pair (the line between them in its middle)</summary>
+        int GroupGap => Px(12);
+
+        int ColumnLeft(int col, int cellWidth) => NameWidth() + col * cellWidth + (col >= 2 ? GroupGap : 0);
+
         static readonly string[] Heads = { "全体: スコア", "全体: クリア", "選択中フォルダ: スコア", "選択中フォルダ: クリア" };
 
         Font bold;
@@ -114,12 +119,12 @@ namespace BeatLedger
             Invalidate();
             if (rivals.Count == 0 || !open) { return; }
             int nameWidth = NameWidth();
-            int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4)) / 4);
+            int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4) - GroupGap) / 4);
             int space = TextRenderer.MeasureText(" ", Font, Size.Empty, Flags).Width + Px(2);
             for (int col = 0; col < 4; col++)
             {
                 bool inFolder = col >= 2, score = col % 2 == 0;
-                int left = nameWidth + col * cellWidth;
+                int left = ColumnLeft(col, cellWidth);
                 /* The bars of a column start at the same place: after the widest counts */
                 int textWidth = 0;
                 foreach (var rv in rivals)
@@ -176,7 +181,7 @@ namespace BeatLedger
             var g = e.Graphics;
             g.Clear(BackColor);
             int nameWidth = NameWidth();
-            int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4)) / 4);
+            int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4) - GroupGap) / 4);
             using (var head = new SolidBrush(Color.FromArgb(240, 242, 246))) { g.FillRectangle(head, 0, 0, Width, HeaderHeight); }
             using var line = new Pen(Color.FromArgb(215, 218, 224));
             if (!open)
@@ -197,7 +202,7 @@ namespace BeatLedger
             for (int col = 0; col < 4; col++)
             {
                 var text = Heads[col] + (col >= 2 && !string.IsNullOrEmpty(folderTitle) ? $"（{folderTitle}）" : "");
-                TextRenderer.DrawText(g, text, Font, new Rectangle(nameWidth + col * cellWidth + Px(8), 0, cellWidth - Px(10), HeaderHeight),
+                TextRenderer.DrawText(g, text, Font, new Rectangle(ColumnLeft(col, cellWidth) + Px(8), 0, cellWidth - Px(10), HeaderHeight),
                     SystemColors.GrayText, Flags | TextFormatFlags.EndEllipsis);
             }
             if (rivals.Count == 0)
@@ -228,10 +233,16 @@ namespace BeatLedger
                 }
                 g.DrawLine(line, 0, top, Width, top);
             }
-            for (int col = 1; col < 4; col++)
+            foreach (int col in new[] { 1, 3 })
             {
-                int x = nameWidth + col * cellWidth;
+                int x = ColumnLeft(col, cellWidth);
                 g.DrawLine(line, x, HeaderHeight + Px(3), x, Height - Px(3));
+            }
+            /* 全体 | 選択中フォルダ: a darker, thicker line in the middle of the gap between the two pairs, from the top */
+            using (var group = new Pen(Color.FromArgb(160, 165, 175), Math.Max(2, Px(2))))
+            {
+                int x = ColumnLeft(2, cellWidth) - GroupGap / 2;
+                g.DrawLine(group, x, Px(3), x, Height - Px(3));
             }
             g.DrawLine(line, nameWidth, 0, nameWidth, Height);
             g.DrawLine(line, 0, Height - 1, Width, Height - 1);
