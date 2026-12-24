@@ -17,6 +17,19 @@ namespace BeatLedger
         /// <summary>Which charts are compared: every chart, those both played, or those only the rival played</summary>
         public enum Target { All, Both, TheirsOnly }
 
+        /// <summary>
+        /// What is compared: the EX score and the clear lamp of a chart, or the song's DJ POINT (DJP: each player's highest chart of the
+        /// song on the side, so the two may come from different charts). Score first: rivals are compared by the EX score first in IIDX
+        /// </summary>
+        public enum Axis { Score, Clear, Djp }
+
+        public static readonly Axis[] Axes = { Axis.Score, Axis.Clear, Axis.Djp };
+
+        public static string AxisName(Axis a) => a switch { Axis.Score => "スコア", Axis.Clear => "クリア", _ => "DJP" };
+
+        /// <summary>What an axis counts: charts, or songs for DJP</summary>
+        public static string Unit(Axis a) => a == Axis.Djp ? "曲" : "譜面";
+
         public static string Name(Vs v) => v switch
         {
             Vs.Win => "勝ち",
@@ -53,12 +66,33 @@ namespace BeatLedger
             public string Text => $"{this[Vs.Win]}勝 {this[Vs.Lose]}敗 {this[Vs.Draw]}分";
         }
 
-        /// <summary>Clear lamp and EX score counts against one rival</summary>
-        public sealed record Tallies(Tally Clear, Tally Score)
+        /// <summary>Clear lamp and EX score counts (charts) and the DJP counts (songs) against one rival</summary>
+        public sealed record Tallies(Tally Clear, Tally Score, Tally Djp)
         {
-            public Tallies() : this(new Tally(), new Tally()) { }
-            public Tally Of(bool score) => score ? Score : Clear;
+            public Tallies() : this(new Tally(), new Tally(), new Tally()) { }
+            public Tally Of(Axis a) => a switch { Axis.Score => Score, Axis.Clear => Clear, _ => Djp };
         }
+
+        /// <summary>The rivals' DJ POINT of each song of the side: (rival index, song id) → (DJ POINT, the chart it comes from)</summary>
+        public sealed class SongDjps : Dictionary<(int rival, string song), (double djp, string diff)> { }
+
+        /// <summary>A DJ POINT as the game shows it (two decimals): the DJP outcomes compare these</summary>
+        public static double Round2(double? v) => Math.Round(v ?? 0, 2, MidpointRounding.AwayFromZero);
+
+        /// <summary>My DJ POINT of the chart's song (0 when none)</summary>
+        public static double MyDjp(ChartRow r) => Round2(r.SongDjPoint);
+
+        /// <summary>The rival's DJ POINT of the song and its chart, null when the rival has none</summary>
+        public static (double djp, string diff)? TheirDjp(SongDjps map, ChartRow r, int rival) =>
+            map != null && map.TryGetValue((rival, r.SongId), out var t) && t.djp > 0 ? t : null;
+
+        /// <summary>A song against a rival on DJP: both have one → win / draw / lose; only the rival → TheirsOnly; else Other</summary>
+        public static Vs OfDjp(double mine, double theirs) =>
+            theirs <= 0 ? Vs.Other : mine <= 0 ? Vs.TheirsOnly : mine > theirs ? Vs.Win : mine < theirs ? Vs.Lose : Vs.Draw;
+
+        /// <summary>My song's DJ POINT minus the rival's, null unless both have one</summary>
+        public static double? DjpGap(SongDjps map, ChartRow r, int rival) =>
+            MyDjp(r) is var mine && mine > 0 && TheirDjp(map, r, rival) is { } t ? Round2(mine - t.djp) : null;
 
         /// <summary>My lamp rank 0 (NO PLAY, LOCKED, NOT DISPLAYED) .. 7 (FULL COMBO, PERFECT), same as ScoreDatabase.LampRank</summary>
         public static int MyRank(ChartRow r)
@@ -91,8 +125,12 @@ namespace BeatLedger
         public static int? Gap(ChartRow r, int rival) =>
             MyRank(r) > 0 && Theirs(r, rival) is { } t ? (r.ExScore ?? 0) - t.ex : null;
 
-        /// <summary>The counts against every rival</summary>
-        public static Dictionary<int, Tallies> Count(IEnumerable<ChartRow> rows, IReadOnlyList<RivalInfo> rivals)
+        /// <summary>
+        /// The counts against every rival: the charts of rows on the clear lamp and the EX score, and the songs of djpRows (each song once,
+        /// its DJ POINT from all its charts of the side) on DJP
+        /// </summary>
+        public static Dictionary<int, Tallies> Count(IEnumerable<ChartRow> rows, IReadOnlyList<RivalInfo> rivals, IEnumerable<ChartRow> djpRows = null,
+            SongDjps songDjps = null)
         {
             var map = rivals.ToDictionary(rv => rv.Index, _ => new Tallies());
             foreach (var r in rows)
@@ -104,11 +142,22 @@ namespace BeatLedger
                     t.Score.Add(Of(r, rv.Index, true));
                 }
             }
+            if (djpRows == null || songDjps == null) { return map; }
+            foreach (var song in djpRows.GroupBy(r => r.SongId))
+            {
+                double mine = song.Max(MyDjp);
+                foreach (var rv in rivals)
+                {
+                    double theirs = songDjps.TryGetValue((rv.Index, song.Key), out var t) ? t.djp : 0;
+                    map[rv.Index].Djp.Add(OfDjp(mine, theirs));
+                }
+            }
             return map;
         }
 
         /// <summary>The filter of the list and the folders' counts: which charts, and the outcomes of the clear lamp and the EX score</summary>
-        public sealed record Filter(Target Target, Vs? Clear, Vs? Score, bool Or)
+        /// <param name="Djp">The DJP outcome: used in the DJP mode (the chart scope DJP対象譜面) only, where Clear / Score aren't</param>
+        public sealed record Filter(Target Target, Vs? Clear, Vs? Score, bool Or, Vs? Djp = null)
         {
             public static readonly Filter None = new(Target.All, null, null, false);
             /// <summary>The first filter (and the one clearing the charts only the rival played): the charts both played</summary>
@@ -122,7 +171,8 @@ namespace BeatLedger
             public static Filter Load(ClientSettings s)
             {
                 int target = Array.IndexOf(TargetKeys, s.RivalFilterTarget);
-                return new(target < 0 ? Target.Both : (Target)target, VsOf(s.RivalFilterClear), VsOf(s.RivalFilterScore), s.RivalFilterOr);
+                return new(target < 0 ? Target.Both : (Target)target, VsOf(s.RivalFilterClear), VsOf(s.RivalFilterScore), s.RivalFilterOr,
+                    VsOf(s.RivalFilterDjp));
             }
 
             public void Save(ClientSettings s)
@@ -131,30 +181,32 @@ namespace BeatLedger
                 s.RivalFilterClear = Clear is Vs c ? VsKeys[c] : null;
                 s.RivalFilterScore = Score is Vs v ? VsKeys[v] : null;
                 s.RivalFilterOr = Or;
+                s.RivalFilterDjp = Djp is Vs d ? VsKeys[d] : null;
             }
-            public bool IsNone => Target == Target.All && Clear == null && Score == null;
-            public Vs? Of(bool score) => score ? Score : Clear;
+            /// <summary>No filter in the mode (djp: the DJP mode)</summary>
+            public bool IsNone(bool djp) => Target == Target.All && (djp ? Djp == null : Clear == null && Score == null);
+            public Vs? Of(Axis a) => a switch { Axis.Score => Score, Axis.Clear => Clear, _ => Djp };
 
-            /// <summary>"クリア負け または スコア負け", "相手だけプレー済み", "両方プレー済み"; null for none</summary>
-            public string Text
+            /// <summary>"クリア負け または スコア負け", "DJP負け", "相手だけプレー済み", "両方プレー済み"; null for none</summary>
+            public string Text(bool djp)
             {
-                get
-                {
-                    if (Target == Target.TheirsOnly) { return "相手だけプレー済み"; }
-                    var parts = new List<string>();
-                    if (Score is Vs s) { parts.Add("スコア" + Name(s)); }
-                    if (Clear is Vs c) { parts.Add("クリア" + Name(c)); }
-                    if (parts.Count == 0) { return Target == Target.Both ? "両方プレー済み" : null; }
-                    return string.Join(Or ? " または " : " かつ ", parts);
-                }
+                if (Target == Target.TheirsOnly) { return "相手だけプレー済み"; }
+                var parts = new List<string>();
+                if (djp && Djp is Vs d) { parts.Add("DJP" + Name(d)); }
+                if (!djp && Score is Vs s) { parts.Add("スコア" + Name(s)); }
+                if (!djp && Clear is Vs c) { parts.Add("クリア" + Name(c)); }
+                if (parts.Count == 0) { return Target == Target.Both ? "両方プレー済み" : null; }
+                return string.Join(Or ? " または " : " かつ ", parts);
             }
         }
 
-        /// <summary>The filter as an SQL condition on v_chart against a rival of the side, null for none (as ScoreDatabase.RivalOutcomeCondition)</summary>
-        public static string Condition(Filter f, int rival)
+        /// <summary>
+        /// The filter as an SQL condition on v_chart against a rival of the side, null for none (as ScoreDatabase.RivalOutcomeCondition);
+        /// in the DJP mode on the songs' DJ POINT (ScoreDatabase.RivalDjpCondition)
+        /// </summary>
+        public static string Condition(Filter f, int rival, bool djp)
         {
-            if (f.IsNone) { return null; }
-            if (f.Target == Target.TheirsOnly) { return ScoreDatabase.RivalTheirsOnlyCondition(rival); }
+            if (f.IsNone(djp)) { return null; }
             string Cmp(Vs? v) => v switch
             {
                 Vs.Win => "> ",
@@ -162,6 +214,8 @@ namespace BeatLedger
                 Vs.Draw => "= ",
                 _ => null,
             };
+            if (djp) { return ScoreDatabase.RivalDjpCondition(rival, f.Target == Target.TheirsOnly, Cmp(f.Djp)); }
+            if (f.Target == Target.TheirsOnly) { return ScoreDatabase.RivalTheirsOnlyCondition(rival); }
             return ScoreDatabase.RivalOutcomeCondition(rival, Cmp(f.Clear), Cmp(f.Score), f.Or);
         }
 

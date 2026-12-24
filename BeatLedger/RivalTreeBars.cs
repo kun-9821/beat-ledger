@@ -3,8 +3,8 @@ using static BeatLedger.RivalCompare;
 namespace BeatLedger
 {
     /// <summary>
-    /// ライバル比較's folder tree: a small win | draw | lose bar right of each folder against the rival compared with (the clear lamp
-    /// or the EX score), at the same place on every row so they line up (pushed right of a long name). The charts only the rival
+    /// ライバル比較's folder tree: a small win | draw | lose bar right of each folder against the rival compared with (the EX score,
+    /// the clear lamp or the songs' DJ POINT), at the same place on every row so they line up (pushed right of a long name). The charts only the rival
     /// played and the others are in the bar unless only the charts both played are compared. The tree draws the nodes' text
     /// itself (OwnerDrawText); nodes without a tally are drawn as usual
     /// </summary>
@@ -66,7 +66,7 @@ namespace BeatLedger
         }
 
         /// <summary>The tooltip of a folder: "RIVAL と比べて クリア: 12勝 8敗 2分（相手だけプレー済み 3・比較外 40）"</summary>
-        public static string TipText(string rival, bool score, Tally t) =>
-            $"{rival} と比べて {(score ? "スコア" : "クリア")}: {t.Text}（相手だけプレー済み {t[Vs.TheirsOnly]}・比較外 {t[Vs.Other]}）";
+        public static string TipText(string rival, Axis axis, Tally t) =>
+            $"{rival} と比べて {AxisName(axis)}: {t.Text}（相手だけプレー済み {t[Vs.TheirsOnly]}・比較外 {t[Vs.Other]}{(axis == Axis.Djp ? "。曲の数" : "")}）";
     }
 }

@@ -3,8 +3,9 @@ using static BeatLedger.RivalCompare;
 namespace BeatLedger
 {
     /// <summary>
-    /// ライバル比較's win / lose table, drawn in code: one row per rival, the clear lamp and the EX score of every chart of the
-    /// chart scope (全体) and of the selected folder, each as "120勝 80敗 30分" and a stacked bar (win | draw | lose, then the
+    /// ライバル比較's win / lose table, drawn in code: one row per rival, the EX score and the clear lamp of every chart of the
+    /// chart scope and the songs' DJ POINT (DJP, every song regardless of the difficulty buttons), of the whole side (全体) and of
+    /// the selected folder, each as "120勝 80敗 30分" and a stacked bar (win | draw | lose, then the
     /// charts only the rival played and the others unless only the charts both played are compared). A count or a segment is a
     /// filter: clicking it makes the row's rival the one compared with and filters the list (again: the filter is cleared).
     /// The row of the rival compared with is highlighted and the count of the filter is bold
@@ -12,7 +13,7 @@ namespace BeatLedger
     sealed class RivalStandings : Control
     {
         /// <summary>A place the mouse can click: a rival's name, a count or a bar's segment</summary>
-        sealed record Hit(Rectangle Rect, RivalInfo Rival, bool Folder, bool Score, Vs? Vs, bool Segment, int Count, int Total);
+        sealed record Hit(Rectangle Rect, RivalInfo Rival, bool Folder, Axis Axis, Vs? Vs, bool Segment, int Count, int Total);
 
         readonly ToolTip tip = new() { AutoPopDelay = 30000 };
         readonly List<Hit> hits = new();
@@ -21,13 +22,15 @@ namespace BeatLedger
         Dictionary<int, Tallies> folder;
         RivalInfo selected;
         Filter filter = Filter.None;
+        /* The DJP mode (the chart scope DJP対象譜面): the filter is on DJP, not on the EX score and the clear lamp */
+        bool djpMode;
         string folderTitle;
         Hit hover;
 
         /// <summary>A rival's name was clicked</summary>
         public event Action<RivalInfo> RivalClicked;
-        /// <summary>A count or a segment was clicked: the rival, 全体 (false) or the folder, the EX score (false: the clear lamp) and the outcome</summary>
-        public event Action<RivalInfo, bool, bool, Vs> OutcomeClicked;
+        /// <summary>A count or a segment was clicked: the rival, 全体 (false) or the folder, the axis and the outcome</summary>
+        public event Action<RivalInfo, bool, Axis, Vs> OutcomeClicked;
         /// <summary>The table was opened or closed by the user (saved to client.json)</summary>
         public event Action<bool> OpenChanged;
 
@@ -65,10 +68,11 @@ namespace BeatLedger
             Relayout();
         }
 
-        public void SetState(RivalInfo rival, Filter value)
+        public void SetState(RivalInfo rival, Filter value, bool djp)
         {
             selected = rival;
             filter = value ?? Filter.None;
+            djpMode = djp;
             Relayout();
         }
 
@@ -87,9 +91,16 @@ namespace BeatLedger
         /// <summary>Room between the 全体 pair and the 選択中フォルダ pair (the line between them in its middle)</summary>
         int GroupGap => Px(12);
 
-        int ColumnLeft(int col, int cellWidth) => NameWidth() + col * cellWidth + (col >= 2 ? GroupGap : 0);
+        const int Columns = 6;
+        int ColumnLeft(int col, int cellWidth) => NameWidth() + col * cellWidth + (col >= 3 ? GroupGap : 0);
+        int CellWidth(int nameWidth) => Math.Max(Px(110), (Width - nameWidth - Px(4) - GroupGap) / Columns);
+        static bool InFolder(int col) => col >= 3;
+        static Axis AxisOf(int col) => Axes[col % 3];
 
-        static readonly string[] Heads = { "全体: スコア", "全体: クリア", "選択中フォルダ: スコア", "選択中フォルダ: クリア" };
+        static readonly string[] Heads =
+        {
+            "全体: スコア", "全体: クリア", "全体: DJP", "選択中フォルダ: スコア", "選択中フォルダ: クリア", "選択中フォルダ: DJP",
+        };
 
         Font bold;
         Font Bold => bold != null && bold.Size == Font.Size ? bold : bold = new Font(Font, FontStyle.Bold);
@@ -119,31 +130,32 @@ namespace BeatLedger
             Invalidate();
             if (rivals.Count == 0 || !open) { return; }
             int nameWidth = NameWidth();
-            int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4) - GroupGap) / 4);
+            int cellWidth = CellWidth(nameWidth);
             int space = TextRenderer.MeasureText(" ", Font, Size.Empty, Flags).Width + Px(2);
-            for (int col = 0; col < 4; col++)
+            for (int col = 0; col < Columns; col++)
             {
-                bool inFolder = col >= 2, score = col % 2 == 0;
+                bool inFolder = InFolder(col);
+                var axis = AxisOf(col);
                 int left = ColumnLeft(col, cellWidth);
                 /* The bars of a column start at the same place: after the widest counts */
                 int textWidth = 0;
                 foreach (var rv in rivals)
                 {
                     if (TallyOf(rv, inFolder) is not Tallies ts) { continue; }
-                    textWidth = Math.Max(textWidth, Pieces(ts.Of(score)).Sum(p => TextRenderer.MeasureText(p.text, Bold, Size.Empty, Flags).Width + space));
+                    textWidth = Math.Max(textWidth, Pieces(ts.Of(axis)).Sum(p => TextRenderer.MeasureText(p.text, Bold, Size.Empty, Flags).Width + space));
                 }
                 for (int row = 0; row < rivals.Count; row++)
                 {
                     var rv = rivals[row];
                     int top = HeaderHeight + row * RowHeight;
-                    if (col == 0) { hits.Add(new Hit(new Rectangle(0, top, nameWidth, RowHeight), rv, false, false, null, false, 0, 0)); }
+                    if (col == 0) { hits.Add(new Hit(new Rectangle(0, top, nameWidth, RowHeight), rv, false, Axis.Score, null, false, 0, 0)); }
                     if (TallyOf(rv, inFolder) is not Tallies ts) { continue; }
-                    var t = ts.Of(score);
+                    var t = ts.Of(axis);
                     int x = left + Px(8);
                     foreach (var (vs, text) in Pieces(t))
                     {
-                        int w = TextRenderer.MeasureText(text, Active(rv, inFolder, score, vs) ? Bold : Font, Size.Empty, Flags).Width;
-                        hits.Add(new Hit(new Rectangle(x, top, w, RowHeight), rv, inFolder, score, vs, false, t[vs], t.Counted(filter.Target)));
+                        int w = TextRenderer.MeasureText(text, Active(rv, inFolder, axis, vs) ? Bold : Font, Size.Empty, Flags).Width;
+                        hits.Add(new Hit(new Rectangle(x, top, w, RowHeight), rv, inFolder, axis, vs, false, t[vs], t.Counted(filter.Target)));
                         x += w + space;
                     }
                     int barLeft = left + Px(8) + textWidth + Px(4), barRight = left + cellWidth - Px(8);
@@ -159,7 +171,7 @@ namespace BeatLedger
                         done += n;
                         int x1 = barLeft + (int)Math.Round((double)(barRight - barLeft) * done / total);
                         if (x1 <= x0) { x1 = x0 + 1; }
-                        hits.Add(new Hit(new Rectangle(x0, top + Px(4), x1 - x0, RowHeight - Px(8)), rv, inFolder, score, vs, true, n, total));
+                        hits.Add(new Hit(new Rectangle(x0, top + Px(4), x1 - x0, RowHeight - Px(8)), rv, inFolder, axis, vs, true, n, total));
                     }
                 }
             }
@@ -168,12 +180,12 @@ namespace BeatLedger
         Tallies TallyOf(RivalInfo rv, bool inFolder) =>
             (inFolder ? folder : all) is { } map && map.TryGetValue(rv.Index, out var t) ? t : null;
 
-        /// <summary>The count is the filter now (shown bold)</summary>
-        bool Active(RivalInfo rv, bool inFolder, bool score, Vs vs)
+        /// <summary>The count is the filter now (shown bold): DJP's in the DJP mode, the EX score's and the clear lamp's otherwise</summary>
+        bool Active(RivalInfo rv, bool inFolder, Axis axis, Vs vs)
         {
-            if (rv != selected || filter.IsNone) { return false; }
+            if (rv != selected || filter.IsNone(djpMode) || (axis == Axis.Djp) != djpMode) { return false; }
             if (vs == Vs.TheirsOnly) { return filter.Target == Target.TheirsOnly; }
-            return filter.Target != Target.TheirsOnly && filter.Of(score) == vs;
+            return filter.Target != Target.TheirsOnly && filter.Of(axis) == vs;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -181,7 +193,7 @@ namespace BeatLedger
             var g = e.Graphics;
             g.Clear(BackColor);
             int nameWidth = NameWidth();
-            int cellWidth = Math.Max(Px(120), (Width - nameWidth - Px(4) - GroupGap) / 4);
+            int cellWidth = CellWidth(nameWidth);
             using (var head = new SolidBrush(Color.FromArgb(240, 242, 246))) { g.FillRectangle(head, 0, 0, Width, HeaderHeight); }
             using var line = new Pen(Color.FromArgb(215, 218, 224));
             if (!open)
@@ -192,16 +204,16 @@ namespace BeatLedger
                 int x = Px(6) + TextRenderer.MeasureText(g, heading, Font, Size.Empty, Flags).Width + Px(12);
                 if (selected != null && TallyOf(selected, false) is Tallies ts)
                 {
-                    var note = $"{selected.Name} と比べて 全体: スコア {ts.Score.Text}　クリア {ts.Clear.Text}";
+                    var note = $"{selected.Name} と比べて 全体: スコア {ts.Score.Text}　クリア {ts.Clear.Text}　DJP {ts.Djp.Text}";
                     TextRenderer.DrawText(g, note, Font, new Rectangle(x, 0, Width - x, HeaderHeight), SystemColors.GrayText, Flags | TextFormatFlags.EndEllipsis);
                 }
                 g.DrawLine(line, 0, Height - 1, Width, Height - 1);
                 return;
             }
             TextRenderer.DrawText(g, "▼ ライバル", Font, new Rectangle(Px(6), 0, nameWidth, HeaderHeight), SystemColors.GrayText, Flags);
-            for (int col = 0; col < 4; col++)
+            for (int col = 0; col < Columns; col++)
             {
-                var text = Heads[col] + (col >= 2 && !string.IsNullOrEmpty(folderTitle) ? $"（{folderTitle}）" : "");
+                var text = Heads[col] + (InFolder(col) && !string.IsNullOrEmpty(folderTitle) ? $"（{folderTitle}）" : "");
                 TextRenderer.DrawText(g, text, Font, new Rectangle(ColumnLeft(col, cellWidth) + Px(8), 0, cellWidth - Px(10), HeaderHeight),
                     SystemColors.GrayText, Flags | TextFormatFlags.EndEllipsis);
             }
@@ -233,7 +245,7 @@ namespace BeatLedger
                 }
                 g.DrawLine(line, 0, top, Width, top);
             }
-            foreach (int col in new[] { 1, 3 })
+            foreach (int col in new[] { 1, 2, 4, 5 })
             {
                 int x = ColumnLeft(col, cellWidth);
                 g.DrawLine(line, x, HeaderHeight + Px(3), x, Height - Px(3));
@@ -241,7 +253,7 @@ namespace BeatLedger
             /* 全体 | 選択中フォルダ: a darker, thicker line in the middle of the gap between the two pairs, from the top */
             using (var group = new Pen(Color.FromArgb(160, 165, 175), Math.Max(2, Px(2))))
             {
-                int x = ColumnLeft(2, cellWidth) - GroupGap / 2;
+                int x = ColumnLeft(3, cellWidth) - GroupGap / 2;
                 g.DrawLine(group, x, Px(3), x, Height - Px(3));
             }
             g.DrawLine(line, nameWidth, 0, nameWidth, Height);
@@ -256,7 +268,7 @@ namespace BeatLedger
                     var fill = Fill(vs);
                     if (h == hover) { fill = Color.FromArgb(fill.R + (255 - fill.R) / 3, fill.G + (255 - fill.G) / 3, fill.B + (255 - fill.B) / 3); }
                     using (var b = new SolidBrush(fill)) { g.FillRectangle(b, h.Rect); }
-                    if (Active(h.Rival, h.Folder, h.Score, vs))
+                    if (Active(h.Rival, h.Folder, h.Axis, vs))
                     {
                         using var edge = new Pen(Color.FromArgb(30, 30, 30), Px(2));
                         g.DrawRectangle(edge, h.Rect.X + Px(1), h.Rect.Y + Px(1), h.Rect.Width - Px(2), h.Rect.Height - Px(2));
@@ -270,9 +282,9 @@ namespace BeatLedger
                     }
                     continue;
                 }
-                bool active = Active(h.Rival, h.Folder, h.Score, vs);
+                bool active = Active(h.Rival, h.Folder, h.Axis, vs);
                 var color = vs switch { Vs.Win => Color.FromArgb(25, 90, 190), Vs.Lose => Color.FromArgb(190, 40, 40), _ => Color.FromArgb(90, 95, 105) };
-                var text = Pieces(TallyOf(h.Rival, h.Folder).Of(h.Score)).First(p => p.vs == vs).text;
+                var text = Pieces(TallyOf(h.Rival, h.Folder).Of(h.Axis)).First(p => p.vs == vs).text;
                 var font = active ? Bold : Font;
                 TextRenderer.DrawText(g, text, font, h.Rect, color, Flags);
                 if (h == hover || active)
@@ -309,16 +321,19 @@ namespace BeatLedger
         {
             if (h.Vs is not Vs vs) { return $"{h.Rival.Name}: クリックで比べる相手にします"; }
             var where = h.Folder ? $"選択中のフォルダ{(string.IsNullOrEmpty(folderTitle) ? "" : $"「{folderTitle}」")}" : "全体";
-            var axis = h.Score ? "スコア" : "クリア";
-            var lines = new List<string> { $"{h.Rival.Name} と比べて（{where}・{axis}）", $"{Name(vs)}: {h.Count:N0} 譜面（{LampBars.Percent(h.Count, h.Total)}）" };
-            if (TallyOf(h.Rival, h.Folder)?.Of(h.Score) is Tally t)
+            var axis = AxisName(h.Axis);
+            var unit = Unit(h.Axis);
+            var lines = new List<string> { $"{h.Rival.Name} と比べて（{where}・{axis}）", $"{Name(vs)}: {h.Count:N0} {unit}（{LampBars.Percent(h.Count, h.Total)}）" };
+            if (TallyOf(h.Rival, h.Folder)?.Of(h.Axis) is Tally t)
             {
-                if (filter.Target != Target.Both) { lines.Add($"相手だけプレー済み {t[Vs.TheirsOnly]:N0}・比較外 {t[Vs.Other]:N0}（全 {t.Total:N0} 譜面）"); }
-                else { lines.Add($"両方プレー済み {t.Both:N0} 譜面"); }
+                if (filter.Target != Target.Both) { lines.Add($"相手だけプレー済み {t[Vs.TheirsOnly]:N0}・比較外 {t[Vs.Other]:N0}（全 {t.Total:N0} {unit}）"); }
+                else { lines.Add($"両方プレー済み {t.Both:N0} {unit}"); }
             }
+            if (h.Axis == Axis.Djp) { lines.Add("曲ごとの DJ POINT（その面でいちばん高い譜面）で比べます。難易度のボタンには関係なく、フォルダの中の曲で数えます"); }
             if (vs != Vs.Other)
             {
-                lines.Add(Active(h.Rival, h.Folder, h.Score, vs) ? "クリックで絞り込みを解除" : "クリックでこの譜面に絞り込み" + (h.Folder ? "" : "（全曲のフォルダへ）"));
+                lines.Add(Active(h.Rival, h.Folder, h.Axis, vs) ? "クリックで絞り込みを解除"
+                    : (h.Axis == Axis.Djp ? "クリックで DJP対象譜面にして、この曲に絞り込み" : "クリックでこの譜面に絞り込み") + (h.Folder ? "" : "（全曲のフォルダへ）"));
             }
             return string.Join("\n", lines);
         }
@@ -346,7 +361,7 @@ namespace BeatLedger
             tip.Hide(this);
             if (h.Vs is Vs vs)
             {
-                if (vs != Vs.Other) { OutcomeClicked?.Invoke(h.Rival, h.Folder, h.Score, vs); }
+                if (vs != Vs.Other) { OutcomeClicked?.Invoke(h.Rival, h.Folder, h.Axis, vs); }
                 return;
             }
             RivalClicked?.Invoke(h.Rival);
@@ -370,9 +385,9 @@ namespace BeatLedger
                 var cells = new List<string> { rv.Name, DanText(rv) ?? "" };
                 foreach (var inFolder in new[] { false, true })
                 {
-                    foreach (var score in new[] { true, false })
+                    foreach (var axis in Axes)
                     {
-                        var t = TallyOf(rv, inFolder)?.Of(score);
+                        var t = TallyOf(rv, inFolder)?.Of(axis);
                         cells.Add(t == null ? "" : t.Text);
                     }
                 }

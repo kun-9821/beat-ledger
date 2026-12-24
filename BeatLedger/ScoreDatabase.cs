@@ -942,6 +942,47 @@ LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficul
             return $"{MyLampRank} > 0 AND {RivalPlayed(rival, cmp)}";
         }
 
+        /* ライバル比較's DJP: my song's DJ POINT (two decimals, as the game shows it) against the rival's (TEMP table rival_song_djp) */
+        const string MyDjp = "ROUND(COALESCE(v_chart.song_dj_point, 0), 2)";
+
+        static string RivalSongDjp(int rival, string more) =>
+            $"EXISTS (SELECT 1 FROM rival_song_djp d WHERE d.idx = {rival} AND d.side = v_chart.play_side AND d.song_id = v_chart.song_id AND d.djp > 0{more})";
+
+        /// <summary>
+        /// Condition on v_chart against a rival on the songs' DJ POINT: theirsOnly → the rival has one and I don't; else both have one
+        /// and (cmp "&gt; " / "&lt; " / "= ", null for any) mine compared with theirs
+        /// </summary>
+        public static string RivalDjpCondition(int rival, bool theirsOnly, string cmp) =>
+            theirsOnly ? $"{MyDjp} = 0 AND {RivalSongDjp(rival, "")}"
+                : $"{MyDjp} > 0 AND {RivalSongDjp(rival, cmp == null ? "" : $" AND {MyDjp} {cmp}d.djp")}";
+
+        /// <summary>
+        /// The DJP mode's charts (DJP対象譜面 in ライバル比較): each song's chart my DJ POINT comes from, and for a song only the rival has one,
+        /// the rival's chart
+        /// </summary>
+        public static string RivalDjpScopeCondition(int rival) =>
+            $"(is_song_best = 1 OR ({MyDjp} = 0 AND (v_chart.song_id, v_chart.difficulty) IN" +
+            $" (SELECT d.song_id, d.difficulty FROM rival_song_djp d WHERE d.idx = {rival} AND d.side = v_chart.play_side AND d.djp > 0)))";
+
+        /// <summary>
+        /// The TEMP table rival_song_djp: every rival's DJ POINT of each song (the highest chart of the song on the side, as v_rival_chart),
+        /// remade when the rivals' scores are read; the side's are also returned for the counts
+        /// </summary>
+        internal RivalCompare.SongDjps RefreshRivalSongDjps(string side)
+        {
+            Exec(@"CREATE TEMP TABLE IF NOT EXISTS rival_song_djp (idx INTEGER, side TEXT, song_id TEXT, difficulty TEXT, djp REAL,
+                       PRIMARY KEY (idx, side, song_id));
+                   DELETE FROM rival_song_djp;
+                   INSERT OR IGNORE INTO rival_song_djp
+                       SELECT rival_idx, play_side, song_id, difficulty, ROUND(song_dj_point, 2) FROM v_rival_chart WHERE is_song_best = 1;");
+            var map = new RivalCompare.SongDjps();
+            using var cmd = Command("SELECT idx, song_id, difficulty, djp FROM rival_song_djp WHERE side = $side");
+            Bind(cmd, ("$side", side));
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) { map[(r.GetInt32(0), r.GetString(1))] = (r.GetDouble(3), r.GetString(2)); }
+            return map;
+        }
+
         /// <summary>Condition on v_chart: the rival played the chart and I didn't (NO PLAY, LOCKED or NOT DISPLAYED for me)</summary>
         public static string RivalTheirsOnlyCondition(int rival) => $"{MyLampRank} = 0 AND {RivalPlayed(rival, "")}";
 

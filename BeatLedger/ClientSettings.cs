@@ -59,6 +59,10 @@ namespace BeatLedger
         public string RivalFilterScore { get; set; }
         public string RivalFilterClear { get; set; }
         public bool RivalFilterOr { get; set; }
+        /// <summary>ライバル比較 in the DJP mode (the chart scope DJP対象譜面): the DJP outcome (null, win, lose, draw)</summary>
+        public string RivalFilterDjp { get; set; }
+        /// <summary>ライバル比較's tree bars: score / clear / djp (null: RivalTreeBarScore of older versions)</summary>
+        public string RivalTreeBarAxis { get; set; }
         /// <summary>統計's bars: colored by DJ LEVEL (false: by clear lamp)</summary>
         public bool StatsBarsDjLevel { get; set; }
         /// <summary>統計's bars: lamp / dj / pair (both bars in each row) / split (the clear lamp table, then the DJ LEVEL one); null: by StatsBarsDjLevel</summary>

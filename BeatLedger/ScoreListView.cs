@@ -17,12 +17,18 @@
         /* Compare mode: the rival compared with, the filter and its buttons, the win / lose / draw table, the tree's bars */
         readonly ComboBox rivalBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
         RivalCompare.Filter rivalFilter = RivalCompare.Filter.Default;
-        SegmentedButtons targetButtons, clearButtons, scoreButtons, joinButtons, treeAxisButtons;
-        bool settingFilter, changingRival;
+        SegmentedButtons targetButtons, clearButtons, scoreButtons, joinButtons, djpButtons, treeAxisButtons;
+        /* The filter row's EX score / clear lamp part and its DJP part (shown in the DJP mode instead) */
+        Control[] chartFilterControls = Array.Empty<Control>(), djpFilterControls = Array.Empty<Control>();
+        bool settingFilter, changingRival, settingScope;
+        /* The rivals' DJ POINT of each song of the side (RivalCompare.SongDjps), read with the counts */
+        RivalCompare.SongDjps songDjps = new();
+        /// <summary>The DJP mode: ライバル比較 with the chart scope DJP対象譜面 (one row per song; the players' columns, the gap and the filter on DJP)</summary>
+        bool DjpMode => compare && scope == "djp";
         readonly RivalStandings standings;
         readonly RivalTreeBars treeBars;
-        /* The tree's bars: the EX score (false: the clear lamp) */
-        bool treeScore;
+        /* The tree's bars: the EX score, the clear lamp or DJP */
+        RivalCompare.Axis treeAxis = RivalCompare.Axis.Score;
         Dictionary<int, RivalCompare.Tallies> sideTally = new();
         /* Folder id → rival index → counts (every chart of the folder in the chart scope) */
         Dictionary<int, Dictionary<int, RivalCompare.Tallies>> folderTallies = new();
@@ -64,8 +70,12 @@
             {
                 breakdown.Apply(value.RivalBreakdownOpen, value.RivalBreakdownOneRow);
                 standings.SetOpen(value.RivalStandingsOpen);
-                treeScore = value.RivalTreeBarScore;
-                treeAxisButtons.SelectedIndex = treeScore ? 0 : 1;
+                treeAxis = value.RivalTreeBarAxis switch
+                {
+                    "clear" => RivalCompare.Axis.Clear, "djp" => RivalCompare.Axis.Djp, "score" => RivalCompare.Axis.Score,
+                    _ => value.RivalTreeBarScore ? RivalCompare.Axis.Score : RivalCompare.Axis.Clear,
+                };
+                treeAxisButtons.SelectedIndex = (int)treeAxis;
                 ApplyFilter(RivalCompare.Filter.Load(value), save: false);
                 return;
             }
@@ -90,7 +100,8 @@
         string ScopeText => Scopes().First(s => s.key == scope).text;
 
         /// <summary>Condition of the chart scope on the player's view (compare mode: on my v_chart), null for every chart</summary>
-        string ScopeCondition => ScoreDatabase.ChartScopeCondition(scope, SelectedRival, playSide);
+        string ScopeCondition => DjpMode && CompareRival is RivalInfo djpRival ? ScoreDatabase.RivalDjpScopeCondition(djpRival.Index)
+            : ScoreDatabase.ChartScopeCondition(scope, SelectedRival, playSide);
 
         /// <summary>Normal mode without 未解禁を含める: leaves out LOCKED / NOT DISPLAYED charts (from the list and the folders' counts)</summary>
         string LockedCondition => compare || chkLocked.Checked ? null : "clear_mark NOT IN ('LOCKED', 'NOT DISPLAYED')";
@@ -109,8 +120,9 @@
                 tip.SetToolTip(button, scopeTip);
                 button.CheckedChanged += (_, _) =>
                 {
-                    if (!button.Checked) { return; }
+                    if (!button.Checked || settingScope) { return; }
                     scope = (string)button.Tag;
+                    UpdateModeControls();
                     if (db == null) { return; }
                     _ = ScopeChangedAsync();
                 };
@@ -221,22 +233,39 @@
         {
             /* No mark column: 自分 has the mark as the rivals do, side by side with them */
             var cols = ChartColumns.Where(c => !c.Mark).ToList();
+            /* In the DJP mode the players' columns and the gap are the songs' DJ POINT (the rival's chart beside it when it isn't this one) */
             cols.Add(C("自分", 125, HorizontalAlignment.Right,
-                r => Played(r) ? $"{r.ExScore} {ShortMark.GetValueOrDefault(r.ClearMark, "")}".Trim() : r.PackNotPurchased && r.ClearMark == "LOCKED" ? ChartRow.NotPurchasedMark : ShortMark.GetValueOrDefault(r.ClearMark, ""),
-                r => Played(r) ? r.ExScore ?? -1 : -1) with { ScoreMark = SelfMark });
+                r => DjpMode ? (RivalCompare.MyDjp(r) is var d && d > 0 ? d.ToString("F2") : "")
+                    : Played(r) ? $"{r.ExScore} {ShortMark.GetValueOrDefault(r.ClearMark, "")}".Trim() : r.PackNotPurchased && r.ClearMark == "LOCKED" ? ChartRow.NotPurchasedMark : ShortMark.GetValueOrDefault(r.ClearMark, ""),
+                r => DjpMode ? RivalCompare.MyDjp(r) : Played(r) ? r.ExScore ?? -1 : -1) with { ScoreMark = SelfMark });
             cols.Add(C(GapHeader, 110, HorizontalAlignment.Right,
-                r => CompareRival is RivalInfo cr && RivalCompare.Gap(r, cr.Index) is int g ? g.ToString("+0;-0;0") : "",
-                r => CompareRival is RivalInfo cr && RivalCompare.Gap(r, cr.Index) is int g ? g : int.MinValue));
+                r => CompareRival is not RivalInfo cr ? ""
+                    : DjpMode ? (RivalCompare.DjpGap(songDjps, r, cr.Index) is double dg ? dg.ToString("+0.00;-0.00;0.00") : "")
+                    : RivalCompare.Gap(r, cr.Index) is int g ? g.ToString("+0;-0;0") : "",
+                r => CompareRival is not RivalInfo cr ? double.MinValue
+                    : DjpMode ? RivalCompare.DjpGap(songDjps, r, cr.Index) ?? double.MinValue
+                    : RivalCompare.Gap(r, cr.Index) is int g ? g : double.MinValue));
             foreach (var rv in rivals)
             {
                 int idx = rv.Index;
                 cols.Add(C(rv.Name, 170, HorizontalAlignment.Right,
-                    r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? $"{s.ex} {ShortLamp.GetValueOrDefault(s.lamp, s.lamp)}".Trim() : "",
-                    r => r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1) with { ScoreMark = idx });
+                    r => DjpMode ? RivalDjpText(r, idx)
+                        : r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? $"{s.ex} {ShortLamp.GetValueOrDefault(s.lamp, s.lamp)}".Trim() : "",
+                    r => DjpMode ? RivalCompare.TheirDjp(songDjps, r, idx)?.djp ?? -1
+                        : r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) ? s.ex : -1) with { ScoreMark = idx });
             }
             cols.Add(C("自分の順位", 75, HorizontalAlignment.Right, r => Rank(r) is int k ? $"{k}/{Players(r)}" : "", r => Rank(r) ?? int.MaxValue));
             cols.AddRange(InfoColumns);
             return cols.ToArray();
+        }
+
+        /// <summary>The DJP mode's rival cell: "62.15 (+1.20)", with the rival's chart when theirs isn't this row's ("SPH 62.15 (+1.20)")</summary>
+        string RivalDjpText(ChartRow r, int rival)
+        {
+            if (RivalCompare.TheirDjp(songDjps, r, rival) is not { } t) { return ""; }
+            var gap = RivalCompare.DjpGap(songDjps, r, rival) is double g ? $" ({g:+0.00;-0.00;±0.00})" : "";
+            var chart = t.diff != r.Difficulty ? $"{t.diff} " : "";
+            return $"{chart}{t.djp:F2}{gap}";
         }
 
         /// <summary>CSV rivals who are also the game's rivals of the side: counted once in the rank (as the game's rival)</summary>
@@ -257,9 +286,9 @@
         RivalInfo CompareRival => compare ? rivalBox.SelectedItem as RivalInfo : null;
 
         /// <summary>SQL condition of the filter on v_chart, null for none</summary>
-        string OutcomeFilter => CompareRival is RivalInfo rv ? RivalCompare.Condition(rivalFilter, rv.Index) : null;
+        string OutcomeFilter => CompareRival is RivalInfo rv ? RivalCompare.Condition(rivalFilter, rv.Index, DjpMode) : null;
 
-        string OutcomeLabel => OutcomeFilter == null ? "" : $"{CompareRival.Name} と比べて {rivalFilter.Text}";
+        string OutcomeLabel => OutcomeFilter == null ? "" : $"{CompareRival.Name} と比べて {rivalFilter.Text(DjpMode)}";
 
         static string And(string a, string b) => a == null ? b : b == null ? a : $"({a}) AND ({b})";
 
@@ -271,22 +300,32 @@
 
         /// <summary>
         /// Wins / losses of every chart of the side in the chart scope (regardless of the outcome filter), and of each folder
-        /// against every rival (the tree's bars), from one read of the charts and one scan of the folders
+        /// against every rival (the tree's bars), from one read of the charts and one scan of the folders. DJP counts every song of
+        /// the side / the folder, whatever the chart scope (the rivals' DJ POINT of the songs are read first: the DJP mode's
+        /// conditions use them)
         /// </summary>
         async Task CountSideAsync()
         {
-            var condition = ScopeCondition;
             var all = rivals;
-            (sideTally, folderTallies) = await db.ReadAsync(() =>
+            int? djpRival = CompareRival?.Index;
+            bool djpMode = DjpMode;
+            (sideTally, folderTallies, songDjps) = await db.ReadAsync(() =>
             {
+                var djps = db.RefreshRivalSongDjps(playSide);
+                var condition = djpMode && djpRival is int dr ? ScoreDatabase.RivalDjpScopeCondition(dr) : ScoreDatabase.ChartScopeCondition(scope, null, playSide);
                 var rows = db.GetCharts(playSide, condition);
                 AttachRivals(rows);
+                var every = condition == null ? rows : db.GetCharts(playSide, null);
                 var byKey = rows.ToDictionary(r => (r.SongId, r.Difficulty));
+                var everyByKey = every.ToDictionary(r => (r.SongId, r.Difficulty));
                 var folders = db.GetFolderTree(playSide, counted: false).SelectMany(g => g.Folders).ToList();
                 var members = db.GetFolderMembers(playSide, folders, condition);
-                var perFolder = members.ToDictionary(kv => kv.Key,
-                    kv => RivalCompare.Count(kv.Value.Select(k => byKey.GetValueOrDefault(k)).Where(r => r != null), all));
-                return (RivalCompare.Count(rows, all), perFolder);
+                var everyMembers = condition == null ? members : db.GetFolderMembers(playSide, folders, null);
+                IEnumerable<ChartRow> Rows(Dictionary<int, List<(string, string)>> m, Dictionary<(string, string), ChartRow> map, int id) =>
+                    m.TryGetValue(id, out var keys) ? keys.Select(k => map.GetValueOrDefault(k)).Where(r => r != null) : Enumerable.Empty<ChartRow>();
+                var perFolder = everyMembers.Keys.Union(members.Keys).ToDictionary(id => id,
+                    id => RivalCompare.Count(Rows(members, byKey, id), all, Rows(everyMembers, everyByKey, id), djps));
+                return (RivalCompare.Count(rows, all, every, djps), perFolder, djps);
             });
             FillStandings(null, null);
             UpdateTreeTips();
@@ -312,7 +351,7 @@
         void FillStandings(Dictionary<int, RivalCompare.Tallies> folder, string folderTitle)
         {
             standings.SetData(rivals, sideTally, folder, folderTitle);
-            standings.SetState(CompareRival, rivalFilter);
+            standings.SetState(CompareRival, rivalFilter, DjpMode);
         }
 
         /// <summary>The tally of a tree node against the rival compared with (the tree's bars), null for none</summary>
@@ -320,7 +359,7 @@
         {
             if (CompareRival is not RivalInfo rv || node.Tag is not FolderInfo f) { return null; }
             var map = node.Name == "all" ? sideTally : folderTallies.GetValueOrDefault(f.FolderId);
-            return map != null && map.TryGetValue(rv.Index, out var t) ? t.Of(treeScore) : null;
+            return map != null && map.TryGetValue(rv.Index, out var t) ? t.Of(treeAxis) : null;
         }
 
         /// <summary>The folders' tooltips: the counts against the rival compared with</summary>
@@ -331,15 +370,15 @@
             {
                 foreach (TreeNode n in nodes)
                 {
-                    n.ToolTipText = TreeTally(n) is RivalCompare.Tally t ? RivalTreeBars.TipText(CompareRival.Name, treeScore, t) : "";
+                    n.ToolTipText = TreeTally(n) is RivalCompare.Tally t ? RivalTreeBars.TipText(CompareRival.Name, treeAxis, t) : "";
                     Tip(n.Nodes);
                 }
             }
             Tip(tree.Nodes);
         }
 
-        /// <summary>A new filter: the buttons, the table's and the tree's marks, then the tree's counts and the list</summary>
-        void ApplyFilter(RivalCompare.Filter value, bool save = true)
+        /// <summary>A new filter: the buttons, the table's and the tree's marks, then (rebuild) the tree's counts and the list</summary>
+        void ApplyFilter(RivalCompare.Filter value, bool save = true, bool rebuild = true)
         {
             rivalFilter = value;
             settingFilter = true;
@@ -348,17 +387,41 @@
                 targetButtons.SelectedIndex = (int)value.Target;
                 clearButtons.SelectedIndex = OutcomeIndex(value.Clear);
                 scoreButtons.SelectedIndex = OutcomeIndex(value.Score);
+                djpButtons.SelectedIndex = OutcomeIndex(value.Djp);
                 joinButtons.SelectedIndex = value.Or ? 1 : 0;
             }
             finally { settingFilter = false; }
             bool outcomes = value.Target != RivalCompare.Target.TheirsOnly;
-            clearButtons.Enabled = scoreButtons.Enabled = outcomes;
+            clearButtons.Enabled = scoreButtons.Enabled = djpButtons.Enabled = outcomes;
             joinButtons.Enabled = outcomes && value.Clear != null && value.Score != null;
             treeBars.Target = value.Target;
             if (save) { SaveSettings(value.Save); }
-            standings.SetState(CompareRival, value);
+            UpdateModeControls();
             tree.Invalidate();
-            if (db != null) { _ = RebuildTreeAsync(); }
+            if (rebuild && db != null) { _ = RebuildTreeAsync(); }
+        }
+
+        /// <summary>The DJP mode or not: the filter row's parts, the table's marks and the gap's heading</summary>
+        void UpdateModeControls()
+        {
+            if (!compare) { return; }
+            bool djp = DjpMode;
+            foreach (var c in chartFilterControls) { c.Visible = !djp; }
+            foreach (var c in djpFilterControls) { c.Visible = djp; }
+            standings.SetState(CompareRival, rivalFilter, djp);
+            UpdateGapHeader();
+        }
+
+        /// <summary>Selects a chart scope button without its own reload (the caller counts and rebuilds)</summary>
+        void SetScope(string key)
+        {
+            scope = key;
+            settingScope = true;
+            try
+            {
+                foreach (var b in topBar.Controls.OfType<RadioButton>()) { b.Checked = (string)b.Tag == key; }
+            }
+            finally { settingScope = false; }
         }
 
         /* The outcome buttons: すべて, 勝ち, 負け, 分け */
@@ -368,27 +431,39 @@
         /// <summary>The filter the buttons show (a choice of the user)</summary>
         RivalCompare.Filter FilterOfButtons() => new(
             (RivalCompare.Target)targetButtons.SelectedIndex, OutcomeButtons[clearButtons.SelectedIndex], OutcomeButtons[scoreButtons.SelectedIndex],
-            joinButtons.SelectedIndex == 1);
+            joinButtons.SelectedIndex == 1, OutcomeButtons[djpButtons.SelectedIndex]);
 
         /// <summary>
         /// A count or a segment of the table: its rival becomes the one compared with and the list is filtered by it, in the whole
         /// side (the 全曲 folder) or the folder; the same again clears that filter
         /// </summary>
-        void OutcomeClicked(RivalInfo rv, bool inFolder, bool score, RivalCompare.Vs vs)
+        /// <remarks>
+        /// A DJP count switches to the DJP mode (the chart scope DJP対象譜面: one row per song), an EX score / clear lamp count in the
+        /// DJP mode back to every chart
+        /// </remarks>
+        void OutcomeClicked(RivalInfo rv, bool inFolder, RivalCompare.Axis axis, RivalCompare.Vs vs)
         {
             bool sameRival = CompareRival == rv;
+            bool toDjp = axis == RivalCompare.Axis.Djp;
+            bool sameMode = toDjp == DjpMode;
             var f = rivalFilter;
             RivalCompare.Filter next;
             if (vs == RivalCompare.Vs.TheirsOnly)
             {
-                next = sameRival && f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Filter.Default : new(RivalCompare.Target.TheirsOnly, null, null, false);
+                next = sameRival && sameMode && f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Filter.Default : new(RivalCompare.Target.TheirsOnly, null, null, false);
             }
             else
             {
-                bool same = sameRival && f.Target != RivalCompare.Target.TheirsOnly && f.Of(score) == vs && f.Of(!score) == null;
+                var other = axis == RivalCompare.Axis.Score ? RivalCompare.Axis.Clear : RivalCompare.Axis.Score;
+                bool same = sameRival && sameMode && f.Target != RivalCompare.Target.TheirsOnly && f.Of(axis) == vs && (toDjp || f.Of(other) == null);
                 var target = f.Target == RivalCompare.Target.TheirsOnly ? RivalCompare.Target.All : f.Target;
-                next = same ? new(target, null, null, false) : new(target, score ? null : vs, score ? vs : null, false);
-                if (!same && treeScore != score) { treeAxisButtons.SelectedIndex = score ? 0 : 1; SetTreeAxis(score); }
+                next = same ? new(target, null, null, false) : axis switch
+                {
+                    RivalCompare.Axis.Score => new(target, null, vs, false),
+                    RivalCompare.Axis.Clear => new(target, vs, null, false),
+                    _ => new(target, null, null, false, vs),
+                };
+                if (!same && treeAxis != axis) { treeAxisButtons.SelectedIndex = (int)axis; SetTreeAxis(axis); }
             }
             if (!sameRival)
             {
@@ -397,14 +472,18 @@
                 finally { changingRival = false; }
                 RivalChanged(reload: false);
             }
+            if (!sameMode) { SetScope(toDjp ? "djp" : "all"); }
             if (!inFolder && tree.Nodes.Find("all", true).FirstOrDefault() is TreeNode allNode && tree.SelectedNode != allNode) { tree.SelectedNode = allNode; }
-            ApplyFilter(next);
+            /* The DJP mode's charts depend on the rival (the songs only the rival has a DJ POINT for): count again with the tree */
+            bool recount = !sameMode || (DjpMode && !sameRival);
+            ApplyFilter(next, rebuild: !recount);
+            if (recount && db != null) { _ = ScopeChangedAsync(); }
         }
 
-        void SetTreeAxis(bool score)
+        void SetTreeAxis(RivalCompare.Axis axis)
         {
-            treeScore = score;
-            SaveSettings(s => s.RivalTreeBarScore = score);
+            treeAxis = axis;
+            SaveSettings(s => s.RivalTreeBarAxis = axis switch { RivalCompare.Axis.Clear => "clear", RivalCompare.Axis.Djp => "djp", _ => "score" });
             UpdateTreeTips();
             tree.Invalidate();
         }
@@ -412,11 +491,12 @@
         /// <summary>Another rival to compare with: the marks, and (reload) the tree's counts with a filter, else the list</summary>
         void RivalChanged(bool reload = true)
         {
-            standings.SetState(CompareRival, rivalFilter);
+            standings.SetState(CompareRival, rivalFilter, DjpMode);
             UpdateTreeTips();
             UpdateGapHeader();
             tree.Invalidate();
             if (!reload || db == null) { return; }
+            if (DjpMode) { _ = ScopeChangedAsync(); return; } /* the DJP mode's charts depend on the rival */
             if (OutcomeFilter != null) { _ = RebuildTreeAsync(); }
             else { listTask = ShowSelectedFolderAsync(); }
         }
@@ -431,6 +511,12 @@
 
         string GapSample(IEnumerable<ChartRow> rows)
         {
+            if (DjpMode)
+            {
+                double most = 0;
+                if (CompareRival is RivalInfo dr) { foreach (var r in rows) { if (RivalCompare.DjpGap(songDjps, r, dr.Index) is double g) { most = Math.Max(most, Math.Abs(g)); } } }
+                return "-" + new string('0', Math.Max(1, ((int)most).ToString().Length)) + ".00";
+            }
             int widest = 0;
             if (CompareRival is RivalInfo rv)
             {
@@ -438,6 +524,9 @@
             }
             return "-" + new string('0', Math.Max(1, widest.ToString().Length));
         }
+
+        /// <summary>The DJP gap that fills the bar's room</summary>
+        const double DjpGapScale = 5;
 
         /// <summary>
         /// The gap column's heading names the rival, and the rival compared with comes right after it (no mark: the gap's heading names them);
@@ -449,7 +538,7 @@
             int gap = Array.FindIndex(columns, c => c.Header == GapHeader);
             if (gap < 0) { return; }
             var cr = CompareRival;
-            list.Columns[gap].Text = cr != null ? $"差（{cr.Name}）" : GapHeader;
+            list.Columns[gap].Text = cr != null ? $"{(DjpMode ? "DJP差" : "差")}（{cr.Name}）" : GapHeader;
             int selected = -1;
             for (int i = 0; i < columns.Length; i++)
             {
@@ -471,8 +560,19 @@
             bool selected = e.Item.Selected;
             var back = selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : e.Item.BackColor;
             using (var brush = new SolidBrush(back)) { e.Graphics.FillRectangle(brush, b); }
-            if (CompareRival is not RivalInfo rv || RivalCompare.Gap(r, rv.Index) is not int gap) { return true; }
-            var text = gap.ToString("+0;-0;0");
+            if (CompareRival is not RivalInfo rv) { return true; }
+            double gap, scale;
+            string text;
+            if (DjpMode)
+            {
+                if (RivalCompare.DjpGap(songDjps, r, rv.Index) is not double dg) { return true; }
+                (gap, scale, text) = (dg, DjpGapScale, dg.ToString("+0.00;-0.00;0.00"));
+            }
+            else
+            {
+                if (RivalCompare.Gap(r, rv.Index) is not int g) { return true; }
+                (gap, scale, text) = (g, GapScale(r), g.ToString("+0;-0;0"));
+            }
             const TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             int px(int v) => (int)Math.Round(v * list.DeviceDpi / 96f);
             /* The numbers right aligned in the width of the widest one of the list, the bar right next to them */
@@ -482,7 +582,7 @@
             if (area.Width >= px(8))
             {
                 /* From the number to the left, as long as the gap (blue ahead, red behind) */
-                int length = (int)Math.Round(area.Width * Math.Min(Math.Abs(gap) / GapScale(r), 1));
+                int length = (int)Math.Round(area.Width * Math.Min(Math.Abs(gap) / scale, 1));
                 if (gap != 0 && length == 0) { length = 1; }
                 using var fill = new SolidBrush(gap > 0 ? RivalCompare.WinFill : RivalCompare.LoseFill);
                 e.Graphics.FillRectangle(fill, area.Right - length, area.Top, length, area.Height);
@@ -532,10 +632,10 @@
             {
                 DrawCell = DrawGap,
                 /* 自分 and the rivals' columns: the DJ LEVEL and lamp (as the mark column), the EX score and, for a rival, my gap to them */
-                MarkCell = (r, col) => !compare || col >= columns.Length || columns[col].ScoreMark is not int idx ? null
+                MarkCell = (r, col) => !compare || DjpMode || col >= columns.Length || columns[col].ScoreMark is not int idx ? null
                     : idx == SelfMark ? new ListLamps.ScoreCell(r, null, false)
                     : new ListLamps.ScoreCell(RivalCompare.RivalRow(r, idx), RivalCompare.Gap(r, idx), true),
-                MarkCellAnimated = (r, col) => compare && col < columns.Length && columns[col].ScoreMark is int idx
+                MarkCellAnimated = (r, col) => compare && !DjpMode && col < columns.Length && columns[col].ScoreMark is int idx
                     && (idx == SelfMark ? LampPainter.Animated(ListLamps.Of(r).lamp)
                         : r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) && s.lamp is "F" or "EX" or "FC" or "PFC"),
             };
@@ -587,7 +687,9 @@
                     "勝敗表は、全体（譜面のボタンの範囲）と選んだフォルダの、全ライバルとのクリア・スコアの勝敗です（絞り込みには関係なく、譜面のボタンには従う）。\n" +
                     "帯は 勝ち（青）・引き分け（灰）・負け（赤）・相手だけプレー済み（薄い赤）・比較外（薄い灰）の割合です。\n" +
                     "勝敗表の数字か帯をクリックすると、その人が比べる相手になり、その譜面に絞り込みます（全体の数字なら「全曲」のフォルダへ。もう一度で解除）。名前のクリックで比べる相手だけ変えます。\n" +
-                    "左のフォルダの帯は、比べる相手とのクリアかスコアの勝敗です（「ツリーの帯」で切り替え）。\n" +
+                    "左のフォルダの帯は、比べる相手とのスコア・クリア・DJP のどれかの勝敗です（「ツリーの帯」で切り替え）。\n" +
+                    "DJP は曲ごとの DJ POINT（その面でいちばん高い譜面の値）の勝敗で、曲の数で数えます（難易度のボタンには関係なく、全曲・フォルダの中の曲）。\n" +
+                    "DJP の数字か帯をクリックするか、譜面の「DJP対象譜面」を選ぶと、一覧が1曲1行になり、各人の DJ POINT と差を並べます（DJP モード）。\n" +
                     "一覧の上は、表示している譜面の自分と比べる相手のクリアランプ・DJ LEVEL の内訳です。一覧の「差」は比べる相手との EX スコアの差（右に青: 勝ち、左に赤: 負け。帯は DJ LEVEL 1つ分（最大 EX スコアの 1/9）の差で端まで）。");
                 top.Controls.Add(help);
                 chkAnimate.Padding = new Padding(16, 4, 0, 0);
@@ -605,25 +707,31 @@
                 (string, string)[] outcomes = { ("すべて", null), ("勝ち", null), ("負け", null), ("分け", null) };
                 clearButtons = new SegmentedButtons(tip, outcomes);
                 scoreButtons = new SegmentedButtons(tip, outcomes);
+                djpButtons = new SegmentedButtons(tip, outcomes);
                 joinButtons = new SegmentedButtons(tip,
                     ("かつ", "スコアとクリアの両方が選んだとおりの譜面"),
                     ("または", "スコアとクリアのどちらかが選んだとおりの譜面（例: スコア負け または クリア負け）"));
                 treeAxisButtons = new SegmentedButtons(tip,
                     ("スコア", "左のフォルダの帯を、比べる相手との EX スコアの勝敗にします"),
-                    ("クリア", "左のフォルダの帯を、比べる相手とのクリアランプの勝敗にします"));
+                    ("クリア", "左のフォルダの帯を、比べる相手とのクリアランプの勝敗にします"),
+                    ("DJP", "左のフォルダの帯を、比べる相手との曲ごとの DJ POINT の勝敗にします（フォルダの中の曲の数）"));
                 joinButtons.Margin = new Padding(6, 0, 0, 0);
                 tip.SetToolTip(clearButtons, "比べる相手とのクリアランプの勝ち・負け・引き分け");
                 tip.SetToolTip(scoreButtons, "比べる相手との EX スコアの勝ち・負け・引き分け");
+                tip.SetToolTip(djpButtons, "比べる相手との、曲ごとの DJ POINT（その面でいちばん高い譜面）の勝ち・負け・引き分け");
+                Control scoreCaption = Caption("スコア"), clearCaption = Caption("クリア", 4), djpCaption = Caption("DJP");
+                chartFilterControls = new Control[] { scoreCaption, scoreButtons, joinButtons, clearCaption, clearButtons };
+                djpFilterControls = new Control[] { djpCaption, djpButtons };
                 filterBar.Controls.AddRange(new Control[]
                 {
-                    Caption("絞り込み:", 0), targetButtons, Caption("スコア"), scoreButtons, joinButtons,
-                    Caption("クリア", 4), clearButtons, Caption("ツリーの帯:", 20), treeAxisButtons,
+                    Caption("絞り込み:", 0), targetButtons, scoreCaption, scoreButtons, joinButtons,
+                    clearCaption, clearButtons, djpCaption, djpButtons, Caption("ツリーの帯:", 20), treeAxisButtons,
                 });
-                foreach (var b in new[] { targetButtons, clearButtons, scoreButtons, joinButtons })
+                foreach (var b in new[] { targetButtons, clearButtons, scoreButtons, joinButtons, djpButtons })
                 {
                     b.Changed += () => { if (!settingFilter) { ApplyFilter(FilterOfButtons()); } };
                 }
-                treeAxisButtons.Changed += () => SetTreeAxis(treeAxisButtons.SelectedIndex == 0);
+                treeAxisButtons.Changed += () => SetTreeAxis((RivalCompare.Axis)treeAxisButtons.SelectedIndex);
                 ApplyFilter(RivalCompare.Filter.Default, save: false);
                 Controls.Add(standings);
                 Controls.Add(filterBar);
@@ -925,7 +1033,9 @@
                         folderAll = db.GetCharts(playSide, And(folderCondition, scopeCondition));
                         AttachRivals(folderAll);
                     }
-                    return (found, RivalCompare.Count(folderAll, rivals));
+                    /* DJP: every song of the folder, whatever the chart scope */
+                    var folderSongs = scopeCondition == null && filter == null ? found : db.GetCharts(playSide, folderCondition);
+                    return (found, RivalCompare.Count(folderAll, rivals, folderSongs, songDjps));
                 });
             }
             catch (Exception e)
