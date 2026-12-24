@@ -133,7 +133,10 @@
   /* target: the key of the row picked (clicked, or given in the address), shown highlighted; or of a day (20261111): its rows */
   /* sel: the keys of the rows chosen (Ctrl+click, or a tap in 選択 mode), kept across the periods; view: the rows of a link to several
      (#pb/sel/...), shown instead of the filtered ones, with the result screen beside the list */
-  var state = { period: '', sort: 0, desc: true, open: {}, target: '', sel: {}, anchor: null, picking: false, view: null, viewIds: '', missing: 0 };
+  /* sel: key → the order it was chosen in (1, 2, ...): the link lists the rows in that order. linkOrder: the view shows the rows in the
+     order of the link (until a column is sorted) */
+  var state = { period: '', sort: 0, desc: true, open: {}, target: '', sel: {}, anchor: null, picking: false, view: null, viewIds: '', missing: 0, linkOrder: true };
+  var selSeq = 0;
   var shown = [];
 
   $('pb-baseline').textContent = P.baseline ? '基準: ' + P.baseline + ' 時点のスコア' : '基準なし（記録より前の自己ベストは不明）';
@@ -204,8 +207,9 @@
   }
 
   function renderHead() {
+    var byLink = state.view && state.linkOrder;
     $('pb-list').tHead.innerHTML = '<tr>' + COLS.map(function (c, i) {
-      var arrow = state.sort === i ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
+      var arrow = !byLink && state.sort === i ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
       return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + '>' + c.h + arrow + '</th>';
     }).join('') + '</tr>';
   }
@@ -216,26 +220,37 @@
     return n;
   }
 
-  /* The updates of the selected period, grouped by day (newest first), sorted by the column within a day */
+  /* The updates of the selected period, grouped by day (newest first), sorted by the column within a day. A link to several shows its rows
+     in the order of the link (the order they were chosen in), a day's heading over each run of rows of one day, until a column is sorted */
   function renderList(list) {
     var rowsIn = list.filter(inPeriod);
     var col = COLS[state.sort], dir = state.desc ? -1 : 1;
-    var days = {}, dayOrder = [];
-    rowsIn.forEach(function (r) {
-      if (!days[r.day]) { days[r.day] = []; dayOrder.push(r.day); }
-      days[r.day].push(r);
-    });
-    dayOrder.sort().reverse();
+    var groups = [], days = {};
+    if (state.view && state.linkOrder) {
+      rowsIn.forEach(function (r) {
+        var last = groups[groups.length - 1];
+        if (last && last.d === r.day) { last.g.push(r); } else { groups.push({ d: r.day, g: [r] }); }
+        days[r.day] = 1;
+      });
+    } else {
+      rowsIn.forEach(function (r) {
+        if (!days[r.day]) { days[r.day] = { d: r.day, g: [] }; groups.push(days[r.day]); }
+        days[r.day].g.push(r);
+      });
+      groups.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
+      groups.forEach(function (x) {
+        x.g.sort(function (a, b) {
+          var p = col.key(a), q = col.key(b);
+          var c = p < q ? -1 : p > q ? 1 : 0;
+          if (c === 0) { c = a.ord - b.ord; }
+          return c * dir;
+        });
+      });
+    }
     shown = [];
     var h = '';
-    dayOrder.forEach(function (d) {
-      var g = days[d];
-      g.sort(function (a, b) {
-        var x = col.key(a), y = col.key(b);
-        var c = x < y ? -1 : x > y ? 1 : 0;
-        if (c === 0) { c = a.ord - b.ord; }
-        return c * dir;
-      });
+    groups.forEach(function (x) {
+      var d = x.d, g = x.g;
       var parts = [], n;
       if ((n = count(g, 'lf'))) { parts.push('ランプ ' + n); }
       if ((n = count(g, 'gf'))) { parts.push('DJレベル ' + n); }
@@ -255,10 +270,11 @@
       });
     });
     $('pb-list').tBodies[0].innerHTML = h;
+    markOrder();
     $('pb-empty').hidden = rowsIn.length > 0;
     var charts = {};
     rowsIn.forEach(function (r) { charts[r.ti + '\t' + r.df] = 1; });
-    $('pb-summary').textContent = rowsIn.length + ' 件（' + Object.keys(charts).length + ' 譜面・' + dayOrder.length + ' 日）'
+    $('pb-summary').textContent = rowsIn.length + ' 件（' + Object.keys(charts).length + ' 譜面・' + Object.keys(days).length + ' 日）'
       + '　ランプ ' + count(rowsIn, 'lf') + '・DJレベル ' + count(rowsIn, 'gf') + '・スコア ' + count(rowsIn, 'ef') + '・ミス ' + count(rowsIn, 'mf')
       + '　比較元: ゲーム＝プレー直前のゲームの自己ベスト／基準＝取り込んだ基準のスコア／履歴＝それまでのプレー';
   }
@@ -297,14 +313,29 @@
 
   /* Choosing several rows for one link: Ctrl+click (Shift+click: the rows between), or a tap in 選択 mode */
   function selKeys() {
-    return rows.filter(function (r) { return state.sel[r.key]; }).map(function (r) { return r.key; });
+    return rows.filter(function (r) { return state.sel[r.key]; })
+      .sort(function (a, b) { return state.sel[a.key] - state.sel[b.key]; }).map(function (r) { return r.key; });
   }
+  /* Several at once (Shift+click, a day's heading): in the order shown */
   function choose(list, on) {
-    list.forEach(function (r) { if (on) { state.sel[r.key] = true; } else { delete state.sel[r.key]; } });
+    list.forEach(function (r) {
+      if (!on) { delete state.sel[r.key]; } else if (!state.sel[r.key]) { state.sel[r.key] = ++selSeq; }
+    });
     Array.prototype.forEach.call($('pb-list').tBodies[0].rows, function (tr) {
       if (tr.dataset.i) { tr.classList.toggle('chosen', !!state.sel[rows[Number(tr.dataset.i)].key]); }
     });
+    markOrder();
     updateSelBar();
+  }
+  /* While choosing: the place of each chosen row in the link (1, 2, ...) over its 画像 cell; none in the view of several */
+  function markOrder() {
+    var rank = {};
+    if (!state.view) { selKeys().forEach(function (k, n) { rank[k] = n + 1; }); }
+    Array.prototype.forEach.call($('pb-list').tBodies[0].rows, function (tr) {
+      if (!tr.dataset.i) { return; }
+      var td = tr.cells[1], n = rank[rows[Number(tr.dataset.i)].key];
+      if (n) { td.setAttribute('data-n', n); } else { td.removeAttribute('data-n'); }
+    });
   }
   function toggleRow(r, range) {
     var a = range && state.anchor ? shown.indexOf(state.anchor) : -1, b = shown.indexOf(r);
@@ -321,7 +352,7 @@
     $('pb-selcount').textContent = n + ' 件選択中';
     $('tab-pb').classList.toggle('selecting', n > 0);
   }
-  /* The link to the rows chosen (in the order of the plays, newest first as the data) */
+  /* The link to the rows chosen, in the order they were chosen (the view shows them in that order) */
   function selLink(keys) {
     return location.href.split('#')[0] + '#pb/sel/' + keys.map(function (k) { return shortId(byKey[k]); }).join(',');
   }
@@ -406,7 +437,10 @@
     var th = e.target.closest('th');
     if (!th) { return; }
     var c = Number(th.dataset.c);
-    state.desc = state.sort === c ? !state.desc : c === 0;
+    /* The link's own order first: the first click sorts by the column as usual */
+    var byLink = state.view && state.linkOrder;
+    if (state.view) { state.linkOrder = false; }
+    state.desc = !byLink && state.sort === c ? !state.desc : c === 0;
     state.sort = c;
     renderHead();
     renderList(filtered());
@@ -636,6 +670,7 @@
     });
     state.view = list;
     state.viewIds = list.map(shortId).join(',');
+    state.linkOrder = true;
     state.missing = missing;
     state.target = '';
     /* The choice made before stays for when going back (its bar is hidden meanwhile) */
