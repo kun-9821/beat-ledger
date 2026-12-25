@@ -318,12 +318,12 @@
 
         static readonly Dictionary<string, string> ShortLamp = new()
         {
-            ["NP"] = "", ["F"] = "F", ["AC"] = "AC", ["EC"] = "EC", ["NC"] = "CL", ["HC"] = "HC", ["EX"] = "EX", ["FC"] = "FC", ["PFC"] = "PFC",
+            ["NP"] = "", ["F"] = "F", ["AC"] = "AC", ["EC"] = "EC", ["NC"] = "CL", ["HC"] = "HC", ["EX"] = "EXH", ["FC"] = "FC", ["PFC"] = "PFC",
         };
         static readonly Dictionary<string, string> ShortMark = new()
         {
             ["NO PLAY"] = "", ["LOCKED"] = "未解禁", ["NOT DISPLAYED"] = "非表示", ["FAILED"] = "F", ["ASSIST CLEAR"] = "AC", ["EASY CLEAR"] = "EC", ["CLEAR"] = "CL",
-            ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EX", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
+            ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EXH", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
         };
 
         /// <summary>Column.ScoreMark of 自分</summary>
