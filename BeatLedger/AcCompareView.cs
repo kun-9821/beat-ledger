@@ -752,11 +752,11 @@ namespace BeatLedger
 
         static readonly ColumnSet<Column> AcSet = new("ac", "AC比較", c => c.Header)
         {
-            Required = new HashSet<string> { "曲名", "譜面", "INF Lv", InfHeader, "AC Lv", AcHeader },
+            Required = new HashSet<string> { "曲名", "譜面", InfHeader, AcHeader },
             /* INF and AC show the lamp, the DJ LEVEL and the EX score as marks: the separate columns are off at first */
             Off = new HashSet<string>
             {
-                "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC クリアマーク", "AC DJ LEVEL", "AC EX", "EX差（INF−AC）",
+                "AC Lv", "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC クリアマーク", "AC DJ LEVEL", "AC EX", "EX差（INF−AC）",
                 "アーティスト", "BPM", "登場作品", "クリアレート", "追加日", "AC の曲名", "照合",
             },
         };
