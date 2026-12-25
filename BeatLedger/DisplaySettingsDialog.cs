@@ -40,6 +40,7 @@ namespace BeatLedger
             };
             list.ItemChecked += (_, e) => { if (!filling && e.Item.Tag is ColumnChoice c) { c.Shown = e.Item.Checked || c.Required; } };
             list.SelectedIndexChanged += (_, _) => UpdateButtons();
+            SetUpDragDrop();
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(8) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -59,7 +60,7 @@ namespace BeatLedger
             head.Controls.Add(new Label
             {
                 AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(0, 6, 0, 0),
-                Text = "・チェックした列を、上から順に左から並べます\n・（必須）の列は外せません",
+                Text = "・チェックした列を、上から順に左から並べます\n・ドラッグでも並べ替えられます\n・（必須）の列は外せません",
             });
             root.Controls.Add(head, 0, 0);
 
@@ -164,12 +165,70 @@ namespace BeatLedger
             var choices = working[current];
             int from = list.SelectedIndices[0];
             int to = delta == int.MinValue ? 0 : delta == int.MaxValue ? choices.Count - 1 : Math.Clamp(from + delta, 0, choices.Count - 1);
+            MoveTo(from, to);
+        }
+
+        void MoveTo(int from, int to)
+        {
+            var choices = working[current];
+            to = Math.Clamp(to, 0, choices.Count - 1);
             if (to == from) { return; }
             var c = choices[from];
             choices.RemoveAt(from);
             choices.Insert(to, c);
             Fill(to);
             list.Focus();
+        }
+
+        /// <summary>Drag a row to move it: the insertion mark shows where it goes; the list scrolls near its top and bottom edges</summary>
+        void SetUpDragDrop()
+        {
+            list.AllowDrop = true;
+            list.ItemDrag += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Left || e.Item is not ListViewItem item) { return; }
+                item.Selected = true;
+                list.DoDragDrop(item, DragDropEffects.Move);
+                list.InsertionMark.Index = -1;
+            };
+            list.DragEnter += (_, e) => e.Effect = e.Data?.GetDataPresent(typeof(ListViewItem)) == true ? DragDropEffects.Move : DragDropEffects.None;
+            list.DragOver += (_, e) =>
+            {
+                if (e.Data?.GetDataPresent(typeof(ListViewItem)) != true) { e.Effect = DragDropEffects.None; return; }
+                e.Effect = DragDropEffects.Move;
+                var pt = list.PointToClient(new Point(e.X, e.Y));
+                int index = list.InsertionMark.NearestIndex(pt);
+                if (index >= 0)
+                {
+                    var bounds = list.GetItemRect(index);
+                    list.InsertionMark.AppearsAfterItem = pt.Y > bounds.Top + bounds.Height / 2;
+                }
+                list.InsertionMark.Index = index;
+                /* Scroll when the pointer is near the top or bottom edge */
+                int edge = LogicalToDeviceUnits(16);
+                var top = list.TopItem;
+                if (top != null)
+                {
+                    if (pt.Y < edge && top.Index > 0) { list.EnsureVisible(top.Index - 1); }
+                    else if (pt.Y > list.ClientSize.Height - edge)
+                    {
+                        var last = list.GetItemAt(LogicalToDeviceUnits(4), list.ClientSize.Height - 2);
+                        if (last != null && last.Index < list.Items.Count - 1) { list.EnsureVisible(last.Index + 1); }
+                    }
+                }
+            };
+            list.DragLeave += (_, _) => list.InsertionMark.Index = -1;
+            list.DragDrop += (_, e) =>
+            {
+                int mark = list.InsertionMark.Index;
+                bool after = list.InsertionMark.AppearsAfterItem;
+                list.InsertionMark.Index = -1;
+                if (mark < 0 || e.Data?.GetData(typeof(ListViewItem)) is not ListViewItem item) { return; }
+                int from = item.Index;
+                int to = after ? mark + 1 : mark;
+                if (from < to) { to--; }
+                MoveTo(from, to);
+            };
         }
 
         void UpdateButtons()
