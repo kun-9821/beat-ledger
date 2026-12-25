@@ -197,10 +197,16 @@ namespace BeatLedger
             if (showDj is bool dj)
             {
                 var image = painter.Image(combo, frame, dj);
-                e.Graphics.DrawImage(image, left, b.Top + (b.Height - image.Height) / 2);
-                left += image.Width + painter.Px(4);
+                /* The mark's whole place (an image without the DJ LEVEL is narrower: its lamp right aligned), so the lamps and scores line up */
+                int place = Math.Max(image.Width, painter.Width(dj));
+                e.Graphics.DrawImage(image, left + place - image.Width, b.Top + (b.Height - image.Height) / 2);
+                left += place + painter.Px(4);
             }
             int right = b.Right - painter.Px(3);
+            /* Packed next to the mark: the score right aligned in a place as wide as the widest score, the gap right after it, the
+               rest of the column left empty. A column too narrow for that: the score and the gap at the right end as before */
+            int scoreSlot = Math.Max(textWidth, TextRenderer.MeasureText(e.Graphics, cell.Value != null ? "00.00" : "0000", list.Font, Size.Empty, flags).Width);
+            if (left + scoreSlot + gapWidth <= right) { right = left + scoreSlot + gapWidth; }
             if (gapWidth > 0)
             {
                 double? shownGap = cell.DjpGap ?? cell.Gap;
@@ -209,7 +215,9 @@ namespace BeatLedger
                     var color = highlighted ? SystemColors.HighlightText
                         : gap > 0 ? RivalCompare.WinFill : gap < 0 ? RivalCompare.LoseFill : SystemColors.GrayText;
                     var gapText = cell.Value != null ? gap.ToString("+0.00;-0.00;±0.00") : gap.ToString("+0;-0;±0");
-                    TextRenderer.DrawText(e.Graphics, "(" + gapText + ")", gapFont, new Rectangle(right - gapWidth, b.Top, gapWidth, b.Height), color, flags);
+                    /* Left aligned after the score (its place is kept for the widest gap) */
+                    TextRenderer.DrawText(e.Graphics, "(" + gapText + ")", gapFont, new Rectangle(right - gapWidth + painter.Px(3), b.Top, gapWidth, b.Height), color,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 }
                 right -= gapWidth;
             }

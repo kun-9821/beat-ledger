@@ -742,7 +742,7 @@ namespace BeatLedger
             /* INF and AC show the lamp, the DJ LEVEL and the EX score as marks: the separate columns are off at first */
             Off = new HashSet<string>
             {
-                "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC クリアマーク", "AC DJ LEVEL", "AC EX",
+                "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC クリアマーク", "AC DJ LEVEL", "AC EX", "EX差（INF−AC）",
                 "アーティスト", "BPM", "登場作品", "クリアレート", "追加日", "AC の曲名", "照合",
             },
         };
@@ -841,7 +841,7 @@ namespace BeatLedger
                 new("INF EX", 60, HorizontalAlignment.Right, r => r.ExScore > 0 ? r.ExScore.ToString() : "", r => r.ExScore ?? -1),
                 new("INF ミス", 60, HorizontalAlignment.Right, r => r.ExScore > 0 ? r.MissCount?.ToString() ?? "-" : "", r => r.ExScore > 0 ? r.MissCount ?? int.MaxValue : int.MaxValue),
                 new("比較", 65, HorizontalAlignment.Center, r => Compare(r, IncludeHidden()), r => CompareKey(Compare(r, IncludeHidden()))),
-                new(AcHeader, 150, HorizontalAlignment.Right, r => r.InAc ? CellText(r.AcExScore, r.AcClearMark) : "", r => r.InAc ? r.AcExScore ?? -1 : -2),
+                new(AcHeader, 175, HorizontalAlignment.Right, r => r.InAc ? CellText(r.AcExScore, r.AcClearMark) : "", r => r.InAc ? r.AcExScore ?? -1 : -2),
                 new("AC クリアマーク", 120, HorizontalAlignment.Left, r => Mark(r.AcClearMark), r => r.AcRank ?? -1),
                 new("AC DJ LEVEL", 80, HorizontalAlignment.Left, r => r.AcDjLevel ?? "", r => r.AcDjLevel == null ? -1 : Array.IndexOf(Names.DjLevels, r.AcDjLevel)),
                 new("AC EX", 60, HorizontalAlignment.Right, r => r.AcExScore?.ToString() ?? "", r => r.AcExScore ?? -1),

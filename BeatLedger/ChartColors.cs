@@ -31,7 +31,7 @@ namespace BeatLedger
 
         /// <summary>The chart and Lv columns colored by the chart type (the title only for a LEGGENDARIA)</summary>
         public static bool Colored(string header, Color color) =>
-            header == "譜面" || header == "Lv" || header == "INF Lv" || (header == "曲名" && color == Leggendaria);
+            header == "譜面" || header == "Lv" || header == "INF Lv" || header == "AC Lv" || (header == "曲名" && color == Leggendaria);
 
         /// <summary>Colors the cell of a chart / Lv / title column with the chart's color (the item then keeps the styles of its cells)</summary>
         public static void Paint(ListViewItem item, ListViewItem.ListViewSubItem sub, string header, string chart, bool lamps = true)
