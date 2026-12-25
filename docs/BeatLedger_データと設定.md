@@ -116,7 +116,7 @@ exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・�
 | | `AddChartMenuItem` | 曲スコア一覧・ライバル比較の右クリックメニューの項目（選んだ譜面、使えるかどうかも決められる） |
 | | `AddPlayMenuItem` | プレー履歴・譜面ごとの履歴・自己ベスト更新の右クリックメニューの項目（選んだプレー） |
 | | `AddPlayColumn` | プレー履歴（譜面ごとの履歴・Excel も）の右端の列。表示設定（[GUI 仕様の 10章](BeatLedger_GUI仕様.md)）で出し入れ・並べ替えできる |
-| | `AddScoreColumn` | 曲スコア一覧・ライバル比較の列（`NextToLevel` で Lv の右、`ShownFor` で出す条件、`ShownNote` で表示設定の「表示の条件」に出す短い説明。無ければ「対象のフォルダのみ」）。表示設定で出し入れ・並べ替えできる |
+| | `AddScoreColumn` | 曲スコア一覧・ライバル比較の列（`NextToLevel` で Lv の右、`ShownFor` で出す条件、`ShownNote` で表示設定の「表示の条件」に出す短い説明。無ければ「対象のフォルダのみ」、`HiddenByDefault` で表示設定の初期値をオフ）。表示設定で出し入れ・並べ替えできる |
 | | `ShowChartPlays` | 譜面ごとのプレー履歴を開く |
 | 書き出し | `OnHtmlExport` | HTML 書き出しのファイルを書いたあと（フォルダ・プレイヤー・DB の接続・ログ。書き出しが DB を使っている間なので `WithDatabaseAsync` は使わない） |
 | コマンドライン | `AddCommand` | `BeatLedger.exe <名前> [引数]`（本体のコマンドの名前は使えない。DB は開いていて、Reflux API Server にはつながない。終了コードはプラグインが返す） |

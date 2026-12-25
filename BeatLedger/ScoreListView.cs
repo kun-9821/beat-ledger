@@ -140,15 +140,20 @@
             public string Id => ScoreMark is int idx && idx != SelfMark ? $"rival:{idx}" : Header;
         }
 
-        static Column FromPlugin(Plugins.ScoreColumn p) =>
-            C(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")) with
+        static Column FromPlugin(Plugins.ScoreColumn p)
+        {
+            if (p.HiddenByDefault) { OffColumns.Add(p.Header); }
+            return C(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")) with
             {
                 ShownFor = p.ShownFor, Note = p.ShownFor == null ? null : p.ShownNote ?? "対象のフォルダのみ",
             };
+        }
 
         #region Column sets (表示設定)
-        static readonly HashSet<string> RequiredColumns = new() { "曲名", "譜面", "Lv", "クリアマーク", "DJ LEVEL", "EXスコア" };
-        static readonly HashSet<string> OffColumns = new() { "アーティスト", "BPM", "登場作品" };
+        /* クリアマーク and DJ LEVEL may be hidden: the mark column left of the title draws both */
+        static readonly HashSet<string> RequiredColumns = new() { "曲名", "譜面", "Lv", "EXスコア" };
+        /* Plugin columns with HiddenByDefault are added as they are made */
+        static readonly HashSet<string> OffColumns = new() { "アーティスト", "BPM", "登場作品", "追加日" };
 
         static readonly ColumnSet<Column> SelfSet = new("scores.self", "自分のスコア", c => c.Id, c => c.Header)
         {
