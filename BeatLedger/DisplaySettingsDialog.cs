@@ -15,6 +15,7 @@ namespace BeatLedger
         };
         readonly ComboBox setBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
         readonly List<(DisplayOption option, CheckBox check)> checks = new();
+        readonly List<(DisplayOption option, ComboBox box)> choices = new();
         IColumnSet current;
         bool filling;
 
@@ -96,6 +97,21 @@ namespace BeatLedger
                 var tip = new ToolTip { AutoPopDelay = 30000 };
                 foreach (var o in options)
                 {
+                    if (o.Choices != null)
+                    {
+                        /* A choice of several: the label and a drop-down on one row */
+                        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
+                        var label = new Label { Text = o.Text + ":", AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+                        var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = LogicalToDeviceUnits(220) };
+                        box.Items.AddRange(o.Choices);
+                        box.SelectedIndex = Math.Clamp(o.Choice, 0, o.Choices.Length - 1);
+                        if (o.Tip != null) { tip.SetToolTip(label, o.Tip); tip.SetToolTip(box, o.Tip); }
+                        row.Controls.Add(label);
+                        row.Controls.Add(box);
+                        flow.Controls.Add(row);
+                        choices.Add((o, box));
+                        continue;
+                    }
                     var check = new CheckBox { Text = o.Text, Checked = o.Value, AutoSize = true };
                     if (o.Tip != null) { tip.SetToolTip(check, o.Tip); }
                     flow.Controls.Add(check);
@@ -111,6 +127,7 @@ namespace BeatLedger
             {
                 foreach (var (set, choices) in working) { ColumnLayout.Save(set.Key, choices); }
                 foreach (var (o, check) in checks) { if (check.Checked != o.Value) { o.Set(check.Checked); } }
+                foreach (var (o, box) in choices) { if (box.SelectedIndex != o.Choice) { o.SetChoice(box.SelectedIndex); } }
             };
             var bottom = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 0) };
             bottom.Controls.Add(cancel);

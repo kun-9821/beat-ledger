@@ -202,6 +202,42 @@ namespace BeatLedger
             ShortChartType, on => settings.ShortChartType = on);
         #endregion
 
+        #region クリアマーク shortened (FULLCOMBO CLEAR → FULLCOMBO → FC)
+        /// <summary>0: as it is (FULLCOMBO CLEAR), 1: without CLEAR (FULLCOMBO), 2: two or three letters (FC)</summary>
+        public static int ClearMarkStyle => Math.Clamp(settings?.ClearMarkStyle ?? 0, 0, 2);
+
+        static readonly Dictionary<string, string> Short1 = new()
+        {
+            ["ASSIST CLEAR"] = "ASSIST", ["EASY CLEAR"] = "EASY", ["HARD CLEAR"] = "HARD", ["EXHARD CLEAR"] = "EXHARD",
+            ["FULLCOMBO CLEAR"] = "FULLCOMBO", ["PERFECT CLEAR"] = "PERFECT", [ScoreDatabase.DanClearName] = "段位G",
+        };
+        static readonly Dictionary<string, string> Short2 = new()
+        {
+            ["NO PLAY"] = "NP", ["LOCKED"] = "未解禁", ["NOT DISPLAYED"] = "非表示", ["FAILED"] = "F", ["ASSIST CLEAR"] = "AC", ["EASY CLEAR"] = "EC",
+            ["CLEAR"] = "CL", ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EX", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
+            [ScoreDatabase.DanClearName] = "段位G",
+        };
+        /* Back from any short form to the clear mark (the colors are by the clear mark) */
+        static readonly Dictionary<string, string> FullOf = Short1.Concat(Short2).GroupBy(p => p.Value).ToDictionary(g => g.Key, g => g.First().Key);
+
+        /// <summary>A clear mark as the lists show it (the clear mark columns; sorting stays by the clear mark)</summary>
+        public static string ClearMarkText(string mark) => mark == null ? null
+            : ClearMarkStyle switch { 1 => Short1.GetValueOrDefault(mark, mark), 2 => Short2.GetValueOrDefault(mark, mark), _ => mark };
+
+        /// <summary>The clear mark of a list's text, shortened or not</summary>
+        public static string FullClearMark(string text) => text != null && FullOf.TryGetValue(text, out var full) ? full : text;
+
+        public static readonly string[] ClearMarkStyles = { "フル（FULLCOMBO CLEAR）", "短縮1（FULLCOMBO）", "短縮2（FC）" };
+
+        public static DisplayOption ClearMarkOption => new(
+            "クリアマークの表記",
+            "・クリアマーク・クリアランプの列の書き方です\n・文字の色はそのままです\n・どのタブも同じ設定です",
+            false, null)
+        {
+            Choices = ClearMarkStyles, Choice = ClearMarkStyle, SetChoice = i => settings.ClearMarkStyle = i,
+        };
+        #endregion
+
         /// <summary>The 表示設定... button of a tab's top row</summary>
         public static Button Button(Action open, Padding margin)
         {
@@ -229,6 +265,11 @@ namespace BeatLedger
         }
     }
 
-    /// <summary>A display option (a check) in the 表示設定 window: applied on OK when changed</summary>
-    public sealed record DisplayOption(string Text, string Tip, bool Value, Action<bool> Set);
+    /// <summary>A display option in the 表示設定 window, a check (or with Choices a drop-down): applied on OK when changed</summary>
+    public sealed record DisplayOption(string Text, string Tip, bool Value, Action<bool> Set)
+    {
+        public string[] Choices { get; init; }
+        public int Choice { get; init; }
+        public Action<int> SetChoice { get; init; }
+    }
 }

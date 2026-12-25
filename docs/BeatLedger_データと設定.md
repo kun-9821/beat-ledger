@@ -92,6 +92,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `ColumnWidths` | {} | 各表の列の幅（画面上の場所 → 見出し → 幅。初期値から変えたものだけ） |
 | `ColumnLayouts` | {} | 表示設定で選んだ列（列の組 → `Order`（並び）・`Hidden`（隠す列））。今いない列の分も残す（[GUI 仕様の 10章](BeatLedger_GUI仕様.md)） |
 | `ShortChartType` | false | 「譜面」の列を1文字（B / N / H / A / L）で出す |
+| `ClearMarkStyle` | 0 | クリアマーク・クリアランプの列の書き方（0 = FULLCOMBO CLEAR、1 = FULLCOMBO、2 = FC） |
 | `ExcelAllColumns` | false | Excel の書き出しで、隠している列も書く（書き出す前のウィンドウで選んだ方） |
 | `ShowMastersTab` | false | マスタータブを出す（ゲームのデータの表を確かめるためのもので、スコアの管理には要らないので初期値はオフ。メニューの「表示」→「マスタータブを表示」で切り替える） |
 | `MenuBarVisible` | true | メニューバーを出す（「表示」→「メニューバーを表示」。隠しているときは Alt キーか上の行の「≡」で一時的に出す） |

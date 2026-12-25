@@ -747,7 +747,7 @@ namespace BeatLedger
 
         /// <summary>The 表示設定 window of AC比較 (SP / DP and the lamp table's chart lists share the columns)</summary>
         public static void OpenDisplaySettings(IWin32Window owner) =>
-            ColumnLayout.Open(owner, "AC比較", new[] { AcSet }, 0, ColumnLayout.ShortChartTypeOption);
+            ColumnLayout.Open(owner, "AC比較", new[] { AcSet }, 0, ColumnLayout.ShortChartTypeOption, ColumnLayout.ClearMarkOption);
 
         /// <summary>The columns again as chosen, keeping the sort</summary>
         void SetColumns()
@@ -784,7 +784,7 @@ namespace BeatLedger
 
         static int? ExGap(AcChartRow r) => r.ExScore > 0 && r.AcExScore > 0 ? r.ExScore - r.AcExScore : null;
 
-        static string Mark(string m) => m ?? "";
+        static string Mark(string m) => ColumnLayout.ClearMarkText(m) ?? "";
 
         static string MatchJa(string m) => m switch
         {

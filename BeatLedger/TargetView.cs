@@ -225,7 +225,7 @@ namespace BeatLedger
             new("登場作品", 120, HorizontalAlignment.Left, t => t.Chart.SeriesName, t => t.Chart.SeriesNo),
             new("クリアレート", 80, HorizontalAlignment.Right, t => t.Chart.ClearRate is double v ? v.ToString("F2") + "%" : "", t => t.Chart.ClearRate ?? -1),
             new("追加日", 80, HorizontalAlignment.Left, t => Names.AddedDate(t.Chart.AddedVersion), t => t.Chart.AddedVersion ?? ""),
-            new("クリアマーク", 120, HorizontalAlignment.Left, t => t.Chart.DanClear ? ScoreDatabase.DanClearName : t.Chart.ClearMark,
+            new("クリアマーク", 120, HorizontalAlignment.Left, t => ColumnLayout.ClearMarkText(t.Chart.DanClear ? ScoreDatabase.DanClearName : t.Chart.ClearMark),
                 t => t.Chart.DanClear ? Array.IndexOf(Names.ClearMarks, "FAILED") * 2 + 1 : Array.IndexOf(Names.ClearMarks, t.Chart.ClearMark) * 2),
             new("DJ LEVEL", 75, HorizontalAlignment.Left, t => t.Chart.DjLevel, t => Array.IndexOf(Names.DjLevels, t.Chart.DjLevel)),
             new("EXスコア", 70, HorizontalAlignment.Right, t => Played(t.Chart) ? t.Chart.ExScore?.ToString() : "", t => t.Chart.ExScore ?? -1),
@@ -241,7 +241,7 @@ namespace BeatLedger
 
         static readonly Column[] AcColumns =
         {
-            new("ACのクリアマーク", 120, HorizontalAlignment.Left, t => t.Ac?.AcClearMark ?? "", t => t.Ac?.AcRank ?? -1),
+            new("ACのクリアマーク", 120, HorizontalAlignment.Left, t => ColumnLayout.ClearMarkText(t.Ac?.AcClearMark) ?? "", t => t.Ac?.AcRank ?? -1),
             new("ACのミスカウント", 100, HorizontalAlignment.Right,
                 t => t.Ac?.AcMissCount is int m && m >= 0 ? m.ToString() : t.Ac == null ? "" : "-", t => t.Ac?.AcMissCount is int m && m >= 0 ? m : int.MaxValue),
             /* 0 is a lamp carried over from the previous version without a play: blank as in AC比較 */
@@ -277,7 +277,7 @@ namespace BeatLedger
 
         /// <summary>The 表示設定 window of the tab (SP and DP share the columns)</summary>
         public static void OpenDisplaySettings(IWin32Window owner) =>
-            ColumnLayout.Open(owner, "狙い目", new[] { TargetSet }, 0, ColumnLayout.ShortChartTypeOption);
+            ColumnLayout.Open(owner, "狙い目", new[] { TargetSet }, 0, ColumnLayout.ShortChartTypeOption, ColumnLayout.ClearMarkOption);
 
         void LayoutChanged()
         {

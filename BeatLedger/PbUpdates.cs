@@ -87,8 +87,11 @@ namespace BeatLedger
         public static string GradeText(PbUpdate u) => u.Grade && !u.First ? $"{u.PrevGrade} → {u.NewGrade}"
             : GradeHasBest(u) ? WithBest(u.NewGrade ?? u.Play.Grade ?? "-", BestGrade(u)) : u.NewGrade ?? u.Play.Grade ?? "";
 
-        public static string LampText(PbUpdate u) => u.Lamp && !u.First ? $"{LampName(u.PrevLamp)} → {LampName(u.NewLamp)}"
-            : LampHasBest(u) ? WithBest(LampName(u.NewLamp), LampName(u.PrevLamp)) : LampName(u.NewLamp);
+        /// <summary>The 自己ベスト更新 tab's lamp cell (the clear marks as the 表示設定 writes them)</summary>
+        public static string LampText(PbUpdate u) => u.Lamp && !u.First ? $"{ShownLamp(u.PrevLamp)} → {ShownLamp(u.NewLamp)}"
+            : LampHasBest(u) ? WithBest(ShownLamp(u.NewLamp), ShownLamp(u.PrevLamp)) : ShownLamp(u.NewLamp);
+
+        static string ShownLamp(string lamp) => ColumnLayout.ClearMarkText(LampName(lamp));
 
         public static string ExText(PbUpdate u) => u.Ex && !u.First ? $"{N(u.PrevEx)} → {N(u.Play.ExScore)}（+{u.Play.ExScore - (u.PrevEx ?? 0)}）"
             : ExHasBest(u) ? WithBest(N(u.Play.ExScore), N(u.PrevEx)) : N(u.Play.ExScore);

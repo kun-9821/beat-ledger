@@ -127,6 +127,8 @@ namespace BeatLedger
         public Dictionary<string, ColumnLayoutSetting> ColumnLayouts { get; set; } = new();
         /// <summary>The 譜面 column as one letter (LEGGENDARIA → L) in 曲スコア一覧・ライバル比較・狙い目・AC比較</summary>
         public bool ShortChartType { get; set; }
+        /// <summary>The clear mark columns: 0 FULLCOMBO CLEAR, 1 FULLCOMBO, 2 FC (ColumnLayout.ClearMarkText)</summary>
+        public int ClearMarkStyle { get; set; }
         /// <summary>Excel export: every column of the lists (false: the columns shown, as on screen)</summary>
         public bool ExcelAllColumns { get; set; }
 

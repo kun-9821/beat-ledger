@@ -55,7 +55,7 @@ namespace BeatLedger
         /// Text color of a clear mark: the colors the personal best tab paints the raised lamps with, deepened to be read as text;
         /// null for NO PLAY and the like
         /// </summary>
-        public static Color? Lamp(string clearMark) => clearMark switch
+        public static Color? Lamp(string clearMark) => ColumnLayout.FullClearMark(clearMark) switch
         {
             "FAILED" => Color.FromArgb(120, 120, 120),
             "ASSIST CLEAR" => Color.FromArgb(135, 75, 210),

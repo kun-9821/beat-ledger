@@ -138,7 +138,8 @@ namespace BeatLedger
                     "・更新しなかった欄に、比べた自己ベストを灰色で並べます\n" +
                     "・例: 2244（ベスト 2489）\n" +
                     "・更新した欄は今までどおり「前 → 後」です",
-                    settings.PbShowBest, on => settings.PbShowBest = on));
+                    settings.PbShowBest, on => settings.PbShowBest = on),
+                ColumnLayout.ClearMarkOption);
 
         void LayoutChanged()
         {

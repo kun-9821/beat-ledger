@@ -201,6 +201,7 @@
             options.Add(new("ランプを光らせる", "・FAILED・EXHARD・FULLCOMBO のランプを光らせます\n・フォルダと一覧のマークが対象です\n・曲スコア一覧とライバル比較で同じ設定です",
                 settings?.FolderLampAnimation ?? true, on => settings.FolderLampAnimation = on));
             options.Add(ColumnLayout.ShortChartTypeOption);
+            options.Add(ColumnLayout.ClearMarkOption);
             if (compare) { ColumnLayout.Open(FindForm(), "ライバル比較", new[] { CompareSet }, 0, options.ToArray()); }
             else { ColumnLayout.Open(FindForm(), "曲スコア一覧", new[] { SelfSet, RivalSet }, SelectedRival == null ? 0 : 1, options.ToArray()); }
         }
@@ -301,7 +302,7 @@
             C("プレー回数", 70, HorizontalAlignment.Right, r => r.PlayCount > 0 ? r.PlayCount.ToString() : "", r => r.PlayCount ?? -1),
             C("自分との差", 75, HorizontalAlignment.Right, r => Gap(r) is int g ? g.ToString("+0;-0;0") : "", r => Gap(r) ?? int.MinValue),
             C("自分のEX", 70, HorizontalAlignment.Right, r => r.MyExScore > 0 ? r.MyExScore.ToString() : "", r => r.MyExScore ?? -1),
-            C("自分のクリアマーク", 120, HorizontalAlignment.Left, r => r.Shown(r.MyClearMark), r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
+            C("自分のクリアマーク", 120, HorizontalAlignment.Left, r => ColumnLayout.ClearMarkText(r.Shown(r.MyClearMark)), r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
             C("DJ POINT", 75, HorizontalAlignment.Right, r => Djp(r.DjPoint, r.IsSongBest), r => r.DjPoint ?? -1),
             C("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),
         }).Concat(InfoColumns).ToArray();
@@ -923,7 +924,7 @@
         }
 
         /// <summary>The クリアマーク column: 段位Gクリア between FAILED and ASSIST CLEAR</summary>
-        static string ClearMarkText(ChartRow r) => r.DanClear ? ScoreDatabase.DanClearName : r.Shown(r.ClearMark);
+        static string ClearMarkText(ChartRow r) => ColumnLayout.ClearMarkText(r.DanClear ? ScoreDatabase.DanClearName : r.Shown(r.ClearMark));
         static int ClearMarkKey(ChartRow r) => r.DanClear ? Array.IndexOf(Names.ClearMarks, "FAILED") * 2 + 1 : Array.IndexOf(Names.ClearMarks, r.ClearMark) * 2;
 
         void SaveSettings(Action<ClientSettings> change)
