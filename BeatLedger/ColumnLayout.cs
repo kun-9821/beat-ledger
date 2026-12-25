@@ -214,7 +214,7 @@ namespace BeatLedger
         static readonly Dictionary<string, string> Short2 = new()
         {
             ["NO PLAY"] = "NP", ["LOCKED"] = "未解禁", ["NOT DISPLAYED"] = "非表示", ["FAILED"] = "F", ["ASSIST CLEAR"] = "AC", ["EASY CLEAR"] = "EC",
-            ["CLEAR"] = "CL", ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EX", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
+            ["CLEAR"] = "CL", ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EXH", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
             [ScoreDatabase.DanClearName] = "段位G",
         };
         /* Back from any short form to the clear mark (the colors are by the clear mark) */
