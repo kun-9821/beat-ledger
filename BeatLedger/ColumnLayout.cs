@@ -1,0 +1,234 @@
+namespace BeatLedger
+{
+    /// <summary>
+    /// The columns a table shows and their order, chosen in the 表示設定 window (DisplaySettingsDialog), by column set: the columns of one
+    /// kind of list (曲スコア一覧's own scores, a rival's, ライバル比較, 自己ベスト更新 ...; SP / DP / DOUBLE BATTLE share one).
+    /// client.json keeps the order of every column ever arranged, those not there now included (a plugin taken out, a rival gone), and
+    /// which of them are hidden; a column it doesn't know yet (a new version, a plugin added) goes after the column before it in the
+    /// default order, shown unless it is off by default
+    /// </summary>
+    public sealed class ColumnLayoutSetting
+    {
+        public List<string> Order { get; set; } = new();
+        public List<string> Hidden { get; set; } = new();
+    }
+
+    /// <summary>One column of a set as the 表示設定 window shows it</summary>
+    public sealed class ColumnChoice
+    {
+        public string Id { get; init; }
+        public string Name { get; init; }
+        public bool Required { get; init; }
+        /// <summary>When the column is shown at all (「（〜のときのみ）」), null: always</summary>
+        public string Note { get; init; }
+        public bool Shown { get; set; }
+    }
+
+    /// <summary>A column set for the 表示設定 window, whatever the views' column type</summary>
+    public interface IColumnSet
+    {
+        string Key { get; }
+        string Caption { get; }
+        /// <summary>The columns there now, in the order and with the choices kept</summary>
+        List<ColumnChoice> Choices();
+        /// <summary>The same columns in the default order, shown but those off by default</summary>
+        List<ColumnChoice> DefaultChoices();
+    }
+
+    /// <summary>
+    /// One column set of a view's column type T: which ids are required (always shown) and off by default, and the notes of the columns
+    /// shown only sometimes. Columns() gives the columns there now in the default order (for the window)
+    /// </summary>
+    public sealed class ColumnSet<T> : IColumnSet
+    {
+        public string Key { get; }
+        public string Caption { get; }
+        readonly Func<T, string> id;
+        readonly Func<T, string> name;
+        public ISet<string> Required { get; init; } = new HashSet<string>();
+        public ISet<string> Off { get; init; } = new HashSet<string>();
+        public Func<T, string> Note { get; init; } = _ => null;
+        /// <summary>A column required as long as this is true (ライバル比較: the rival compared with)</summary>
+        public Func<T, bool> Forced { get; init; } = _ => false;
+        public Func<IReadOnlyList<T>> Columns { get; set; }
+
+        public ColumnSet(string key, string caption, Func<T, string> id, Func<T, string> name = null)
+        {
+            Key = key;
+            Caption = caption;
+            this.id = id;
+            this.name = name ?? id;
+        }
+
+        public string IdOf(T column) => id(column);
+
+        bool IsRequired(T c) => Required.Contains(id(c));
+
+        /// <summary>The columns in the kept order, with whether each is shown (required and forced ones always are)</summary>
+        public List<(T column, bool shown)> Arrange(IEnumerable<T> columns)
+        {
+            var cols = columns.ToList();
+            var ids = cols.Select(id).ToList();
+            var kept = ColumnLayout.Get(Key);
+            List<string> order;
+            if (kept == null) { order = ids.ToList(); }
+            else
+            {
+                var present = ids.ToHashSet();
+                order = kept.Order.Where(present.Contains).Distinct().ToList();
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (order.Contains(ids[i])) { continue; }
+                    /* New: right after the nearest column before it in the default order */
+                    int at = 0;
+                    for (int j = i - 1; j >= 0; j--)
+                    {
+                        int k = order.IndexOf(ids[j]);
+                        if (k >= 0) { at = k + 1; break; }
+                    }
+                    order.Insert(at, ids[i]);
+                }
+            }
+            bool Hidden(string x) => kept != null && kept.Order.Contains(x) ? kept.Hidden.Contains(x) : Off.Contains(x);
+            var byId = new Dictionary<string, T>();
+            foreach (var c in cols) { byId.TryAdd(id(c), c); }
+            return order.Select(x => byId[x]).Select(c => (c, IsRequired(c) || Forced(c) || !Hidden(id(c)))).ToList();
+        }
+
+        /// <summary>The columns shown, in the kept order</summary>
+        public T[] Shown(IEnumerable<T> columns) => Arrange(columns).Where(x => x.shown).Select(x => x.column).ToArray();
+
+        /// <summary>Every column (shown or not), in the kept order: Excel's 全部の列</summary>
+        public T[] All(IEnumerable<T> columns) => Arrange(columns).Select(x => x.column).ToArray();
+
+        ColumnChoice Choice(T c, bool shown)
+        {
+            bool forced = Forced(c);
+            return new ColumnChoice
+            {
+                Id = id(c), Name = name(c), Required = IsRequired(c), Shown = shown || IsRequired(c),
+                Note = forced ? "比べる相手のときは必ず表示" : Note(c),
+            };
+        }
+
+        /* A forced column shows its own choice in the window (it is shown anyway while forced) */
+        public List<ColumnChoice> Choices() =>
+            Arrange(Columns()).Select(x => Choice(x.column, Forced(x.column) ? !HiddenByChoice(x.column) : x.shown)).ToList();
+
+        bool HiddenByChoice(T c)
+        {
+            var kept = ColumnLayout.Get(Key);
+            return kept != null && kept.Order.Contains(id(c)) ? kept.Hidden.Contains(id(c)) : Off.Contains(id(c));
+        }
+
+        public List<ColumnChoice> DefaultChoices() => Columns().Select(c => Choice(c, !Off.Contains(id(c)))).ToList();
+    }
+
+    public static class ColumnLayout
+    {
+        static ClientSettings settings;
+
+        /// <summary>A column set or the other display options were changed in the 表示設定 window: the views rebuild their columns</summary>
+        public static event Action Changed;
+
+        /// <summary>Call with the settings before the views are made</summary>
+        public static ClientSettings Attach(ClientSettings value)
+        {
+            settings = value;
+            settings.ColumnLayouts ??= new();
+            return value;
+        }
+
+        public static ColumnLayoutSetting Get(string key) => settings?.ColumnLayouts?.GetValueOrDefault(key);
+
+        /// <summary>Keeps the window's choices of a set (in its order); the columns not there now keep their places and choices</summary>
+        public static void Save(string key, IReadOnlyList<ColumnChoice> choices)
+        {
+            if (settings == null) { return; }
+            var old = Get(key);
+            var order = choices.Select(c => c.Id).ToList();
+            var hidden = choices.Where(c => !c.Shown && !c.Required).Select(c => c.Id).ToList();
+            if (old != null)
+            {
+                var now = order.ToHashSet();
+                for (int i = 0; i < old.Order.Count; i++)
+                {
+                    var x = old.Order[i];
+                    if (now.Contains(x)) { continue; }
+                    /* After the column before it in the old order, at the top when none of them is there */
+                    int at = 0;
+                    for (int j = i - 1; j >= 0; j--)
+                    {
+                        int k = order.IndexOf(old.Order[j]);
+                        if (k >= 0) { at = k + 1; break; }
+                    }
+                    order.Insert(at, x);
+                    now.Add(x);
+                    if (old.Hidden.Contains(x)) { hidden.Add(x); }
+                }
+            }
+            settings.ColumnLayouts[key] = new ColumnLayoutSetting { Order = order, Hidden = hidden };
+        }
+
+        /// <summary>Saves client.json and tells the views</summary>
+        public static void Apply()
+        {
+            try { settings?.Save(); } catch { /* kept until the client is closed */ }
+            Changed?.Invoke();
+        }
+
+        #region 譜面 shortened to one letter (LEGGENDARIA → L)
+        public static bool ShortChartType => settings?.ShortChartType == true;
+
+        /// <summary>The 譜面 column's text: the chart type, or its first letter (the color is by the chart type either way)</summary>
+        public static string ChartTypeText(string chartType) => ShortChartType && !string.IsNullOrEmpty(chartType) ? chartType.Substring(0, 1) : chartType;
+
+        /// <summary>The key a column's width is kept by: the short 譜面 column keeps its own</summary>
+        public static string WidthKey(string header) => header == "譜面" && ShortChartType ? "譜面:短縮" : header;
+
+        /// <summary>The default width of a column: the short 譜面 column is narrow</summary>
+        public static int DefaultWidth(string header, int width) => header == "譜面" && ShortChartType ? 50 : width;
+
+        /// <summary>Adds a list column, its width kept by WidthKey (UiLayout)</summary>
+        public static ColumnHeader AddColumn(ListView list, string header, int width, HorizontalAlignment align)
+        {
+            var key = WidthKey(header);
+            return list.Columns.Add(key, header, UiLayout.Width(list, key, DefaultWidth(header, width)), align, -1);
+        }
+
+        public static DisplayOption ShortChartTypeOption => new(
+            "譜面の種類を1文字で表示（LEGGENDARIA → L など）",
+            "・「譜面」の列を B / N / H / A / L の1文字にします\n・文字の色はそのままです\n・曲スコア一覧・ライバル比較・狙い目・AC比較で同じ設定です",
+            ShortChartType, on => settings.ShortChartType = on);
+        #endregion
+
+        /// <summary>The 表示設定... button of a tab's top row</summary>
+        public static Button Button(Action open, Padding margin)
+        {
+            var b = new Button { Text = "表示設定...", AutoSize = true, Margin = margin };
+            new ToolTip().SetToolTip(b, "・一覧に出す列と並びを選びます\n・ほかの表示のしかたもここで選びます");
+            b.Click += (_, _) => open();
+            return b;
+        }
+
+        /// <summary>表示設定... at the end of a list's right-click menu</summary>
+        public static void AddMenu(ListView list, Action open)
+        {
+            if (list.ContextMenuStrip == null) { return; }
+            list.ContextMenuStrip.Items.Add(new ToolStripSeparator());
+            list.ContextMenuStrip.Items.Add(new ToolStripMenuItem("表示設定（列の表示・並び）...", null, (_, _) => open()));
+        }
+
+        /// <summary>Opens the window; true when OK was pressed (the choices are saved and Changed raised)</summary>
+        public static bool Open(IWin32Window owner, string title, IReadOnlyList<IColumnSet> sets, int selected, params DisplayOption[] options)
+        {
+            using var dialog = new DisplaySettingsDialog(title, sets, selected, options);
+            if (dialog.ShowDialog(owner) != DialogResult.OK) { return false; }
+            Apply();
+            return true;
+        }
+    }
+
+    /// <summary>A display option (a check) in the 表示設定 window: applied on OK when changed</summary>
+    public sealed record DisplayOption(string Text, string Tip, bool Value, Action<bool> Set);
+}

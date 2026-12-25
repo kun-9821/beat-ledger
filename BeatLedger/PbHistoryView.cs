@@ -66,7 +66,6 @@ namespace BeatLedger
         readonly CheckBox chkEx = new() { Text = "EXスコア", AutoSize = true, Checked = true, BackColor = ExColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkMiss = new() { Text = "ミスカウント", AutoSize = true, Checked = true, BackColor = MissColor, Padding = new Padding(6, 4, 4, 0) };
         readonly CheckBox chkFirst = new() { Text = "初記録も含める", AutoSize = true, Checked = false, Padding = new Padding(12, 4, 0, 0) };
-        readonly CheckBox chkShowBest = new() { Text = "自己ベストを併記", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
         readonly CheckBox chkDanAssist = new() { Text = "ASSIST → 段位Gクリアも更新", AutoSize = true, Padding = new Padding(12, 4, 0, 0) };
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
         readonly Button btnBaseline = new() { Text = "基準を取り込む...", AutoSize = true, Margin = new Padding(16, 2, 3, 2) };
@@ -76,7 +75,43 @@ namespace BeatLedger
         ScoreDatabase db;
         /// <summary>Every update of the selected player, before the side / title / kind filters</summary>
         List<PbUpdate> updates = new();
-        int sortColumn = 0;
+        /* The sort column by header (日時 is required, so always there) */
+        string sortHeader = "日時";
+        /* The columns shown, as chosen in the 表示設定 window */
+        Column[] columns;
+
+        static readonly ColumnSet<Column> PbSet = new("pb", "自己ベスト更新", c => c.Header)
+        {
+            Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", "DJ LEVEL", "EXスコア" },
+            Columns = () => Columns,
+        };
+
+        Column SortColumn => columns.FirstOrDefault(c => c.Header == sortHeader) ?? columns.First(c => c.Header == "日時");
+
+        void SetColumns()
+        {
+            columns = PbSet.Shown(Columns);
+            list.BeginUpdate();
+            list.Items.Clear();
+            list.Columns.Clear();
+            foreach (var c in columns) { ColumnLayout.AddColumn(list, c.Header, c.Width, c.Align); }
+            list.EndUpdate();
+        }
+
+        void OpenDisplaySettings() =>
+            ColumnLayout.Open(FindForm(), "自己ベスト更新", new[] { PbSet }, 0,
+                new DisplayOption("自己ベストを併記",
+                    "・更新しなかった欄に、比べた自己ベストを灰色で並べます\n" +
+                    "・例: 2244（ベスト 2489）\n" +
+                    "・更新した欄は今までどおり「前 → 後」です",
+                    settings.PbShowBest, on => settings.PbShowBest = on));
+
+        void LayoutChanged()
+        {
+            PbUpdates.ShowBest = settings.PbShowBest;
+            SetColumns();
+            FillList();
+        }
         bool sortDescending = true;
 
         public PbHistoryView(ClientSettings settings)
@@ -84,16 +119,16 @@ namespace BeatLedger
             Dock = DockStyle.Fill;
             this.settings = settings;
             chkDanAssist.Checked = settings.PbDanAboveAssist;
-            chkShowBest.Checked = settings.PbShowBest;
             PbUpdates.ShowBest = settings.PbShowBest;
             PbUpdates.DanAboveAssist = settings.PbDanAboveAssist;
             boldFont = new Font(list.Font, FontStyle.Bold);
-            foreach (var c in Columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
+            SetColumns();
             list.ColumnClick += (_, e) =>
             {
-                sortDescending = sortColumn == e.Column ? !sortDescending : e.Column == 0;
-                sortColumn = e.Column;
-                list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+                var header = columns[e.Column].Header;
+                sortDescending = sortHeader == header ? !sortDescending : header == "日時";
+                sortHeader = header;
+                list.ListViewItemSorter = new Comparer(SortColumn, sortDescending);
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
@@ -105,6 +140,9 @@ namespace BeatLedger
                 miComment,
                 new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenChartHistory()));
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.PlayMenuItems, () => Selected?.Play, FindForm);
+            ColumnLayout.AddMenu(list, OpenDisplaySettings);
+            ColumnLayout.Changed += LayoutChanged;
+            Disposed += (_, _) => ColumnLayout.Changed -= LayoutChanged;
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miDelete.Enabled = Selected is PbUpdate u && ScreenshotStore.Has(u.Play);
@@ -134,17 +172,6 @@ namespace BeatLedger
             top.Controls.Add(chkEx);
             top.Controls.Add(chkMiss);
             top.Controls.Add(chkFirst);
-            top.Controls.Add(chkShowBest);
-            new ToolTip().SetToolTip(chkShowBest,
-                "そのプレーで更新しなかった欄に、比べた自己ベストを「2244（ベスト 2489）」のように灰色で並べます。\n" +
-                "更新した欄は今までどおり色付き・太字で「前 → 後」です。");
-            chkShowBest.CheckedChanged += (_, _) =>
-            {
-                settings.PbShowBest = chkShowBest.Checked;
-                PbUpdates.ShowBest = chkShowBest.Checked;
-                try { settings.Save(); } catch { /* the choice still applies until the client is closed */ }
-                FillList();
-            };
             top.Controls.Add(chkDanAssist);
             new ToolTip().SetToolTip(chkDanAssist,
                 "段位Gクリア（段位ゲージで完走。ゲームのランプは NO PLAY のまま）の扱い。\n" +
@@ -157,6 +184,7 @@ namespace BeatLedger
                 try { settings.Save(); } catch { /* the choice still applies until the client is closed */ }
                 Reload();
             };
+            top.Controls.Add(ColumnLayout.Button(OpenDisplaySettings, new Padding(12, 2, 3, 2)));
             top.Controls.Add(btnBaseline);
             top.Controls.Add(baselineInfo);
             btnBaseline.Click += (_, _) => ImportBaseline();
@@ -286,10 +314,11 @@ namespace BeatLedger
             }
             list.Items.AddRange(rows.Select(u =>
             {
-                var item = new ListViewItem(Columns[0].Text(u)) { Tag = u, UseItemStyleForSubItems = false, Group = groups[u.Local.Date] };
-                foreach (var c in Columns.Skip(1))
+                var item = new ListViewItem(columns[0].Text(u) ?? "") { Tag = u, UseItemStyleForSubItems = false, Group = groups[u.Local.Date] };
+                for (int i = 0; i < columns.Length; i++)
                 {
-                    var sub = item.SubItems.Add(c.Text(u) ?? "");
+                    var c = columns[i];
+                    var sub = i == 0 ? item.SubItems[0] : item.SubItems.Add(c.Text(u) ?? "");
                     ChartColors.Paint(item, sub, c.Header, u.Play.DifficultyLabel, lamps: false);
                     /* The best beside a value the play didn't update: gray, so the updated (colored) cells stand out */
                     if (c.Dim?.Invoke(u) == true) { sub.ForeColor = SystemColors.GrayText; }
@@ -301,20 +330,21 @@ namespace BeatLedger
                 }
                 return item;
             }).ToArray());
-            list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+            list.ListViewItemSorter = new Comparer(SortColumn, sortDescending);
             list.EndUpdate();
             summary.Text = $"{rows.Count} 件（{rows.Select(u => (u.Play.SongId, u.Play.Difficulty)).Distinct().Count()} 譜面・{groups.Count} 日）"
                 + $"　ランプ {rows.Count(u => u.Lamp)}・DJレベル {rows.Count(u => u.Grade)}・スコア {rows.Count(u => u.Ex)}・ミス {rows.Count(u => u.Miss)}"
                 + "　比較元: ゲーム＝プレー直前のゲームの自己ベスト／基準＝取り込んだ基準のスコア／履歴＝それまでのプレー";
         }
 
-        /// <summary>Every update of every player, newest first, for Excel</summary>
-        public ExcelSheet ExportSheet(string name)
+        /// <summary>Every update of every player, newest first, for Excel: the columns shown (all: every column)</summary>
+        public ExcelSheet ExportSheet(string name, bool all = false)
         {
             var rows = db == null ? new List<PbUpdate>()
                 : Compute(db.GetPlays(null, null, null, null, null, null), db.GetBaselines()).OrderByDescending(u => u.Play.Time).ToList();
-            return new ExcelSheet(name, Columns.Select(c => c.Header), Columns.Select(c => c.Align == HorizontalAlignment.Right),
-                rows.Select(u => Columns.Select(c => c.Text(u) ?? "").ToArray()));
+            var cols = all ? PbSet.All(Columns) : columns;
+            return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
+                rows.Select(u => cols.Select(c => c.Text(u) ?? "").ToArray()));
         }
 
         /// <summary>The player a baseline is for: the selected one, else the current player, else the only player of the history</summary>
@@ -428,10 +458,10 @@ namespace BeatLedger
         }
 
         /// <summary>Redraw the comment cell of a row in place</summary>
-        static void ShowComment(ListViewItem item)
+        void ShowComment(ListViewItem item)
         {
-            int i = Array.FindIndex(Columns, c => c.Header == CommentHeader);
-            if (item.Tag is PbUpdate u) { item.SubItems[i].Text = u.Play.CommentLine; }
+            int i = Array.FindIndex(columns, c => c.Header == CommentHeader);
+            if (i >= 0 && item.Tag is PbUpdate u) { item.SubItems[i].Text = u.Play.CommentLine; }
         }
 
         void DeleteScreenshot()

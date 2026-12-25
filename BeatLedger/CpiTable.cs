@@ -47,7 +47,7 @@ namespace BeatLedger
                 columns.Add(new ScoreColumn
                 {
                     Header = "CPI " + Lamps[i].name.Substring(4), Width = 70, Align = HorizontalAlignment.Right, NextToLevel = true,
-                    ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => cpis.ContainsKey((r.SongId, r.Difficulty))),
+                    ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => cpis.ContainsKey((r.SongId, r.Difficulty))), ShownNote = DifficultyTables.Sp12Note,
                     Text = r => cpis.TryGetValue((r.SongId, r.Difficulty), out var x) ? (x[lamp].value?.ToString("F0") ?? x[lamp].note) : null,
                     SortKey = r => !cpis.TryGetValue((r.SongId, r.Difficulty), out var x) ? -1.0
                         : x[lamp].value ?? (x[lamp].note == "inf" ? 1e9 : 2e9),

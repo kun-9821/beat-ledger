@@ -123,6 +123,12 @@ namespace BeatLedger
         public Dictionary<string, int> Splitters { get; set; } = new();
         /// <summary>Column widths of the tables changed with the mouse, by UiLayout key and column header (SP / DP share one)</summary>
         public Dictionary<string, Dictionary<string, int>> ColumnWidths { get; set; } = new();
+        /// <summary>The columns shown and their order, by column set (ColumnLayout; chosen in the 表示設定 window)</summary>
+        public Dictionary<string, ColumnLayoutSetting> ColumnLayouts { get; set; } = new();
+        /// <summary>The 譜面 column as one letter (LEGGENDARIA → L) in 曲スコア一覧・ライバル比較・狙い目・AC比較</summary>
+        public bool ShortChartType { get; set; }
+        /// <summary>Excel export: every column of the lists (false: the columns shown, as on screen)</summary>
+        public bool ExcelAllColumns { get; set; }
 
         /// <summary>Remembers the core's player's DJ NAME. True when it changed (save the settings then)</summary>
         public bool RememberDjName(string infinitasId, string djName)

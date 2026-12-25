@@ -45,23 +45,18 @@
         readonly ListLamps listLamps;
         /* Normal mode: the clear lamp / DJ LEVEL bars of the shown charts above the list */
         readonly FolderBreakdown breakdown;
-        readonly CheckBox chkDjLevel = new() { Text = "DJ LEVEL", AutoSize = true, Checked = true, Padding = new Padding(8, 4, 0, 0) };
-        readonly CheckBox chkAnimate = new() { Text = "光らせる", AutoSize = true, Checked = true, Padding = new Padding(0, 4, 0, 0) };
         /* Normal mode: list (and count in the folders) LOCKED / NOT DISPLAYED charts too */
         readonly CheckBox chkLocked = new() { Text = "未解禁を含める", AutoSize = true, Padding = new Padding(16, 4, 0, 0) };
         /* Normal mode, SP / DP: 段位Gクリア in クリアマーク別 and the クリアマーク column (ClientSettings.ShowDanClear, shared with 狙い目) */
         readonly CheckBox chkDan = new() { Text = "段位Gクリア", AutoSize = true, Padding = new Padding(16, 4, 0, 0) };
         bool DanShown => !compare && !DoubleBattle.IsDb(playSide) && settings?.ShowDanClear == true && SelectedRival == null;
         ClientSettings settings;
-        /* 光らせる is one setting for every list (曲スコア一覧 SP/DP/DB, ライバル比較): a change on one check is applied to all */
-        static event Action<bool> AnimationChanged;
 
         /// <summary>Settings of the folder lamps (the checks are saved to client.json)</summary>
         public void UseSettings(ClientSettings value)
         {
             settings = value;
-            chkDjLevel.Checked = value.FolderDjLevelLamp;
-            chkAnimate.Checked = value.FolderLampAnimation;
+            if (lamps != null) { lamps.ShowDjLevel = value.FolderDjLevelLamp; }
             if (lamps != null) { lamps.Animate = value.FolderLampAnimation; }
             listLamps.Animate = value.FolderLampAnimation;
             chkLocked.Checked = value.ScoreBreakdownIncludeLocked;
@@ -139,10 +134,109 @@
             public bool Mark { get; init; }
             /// <summary>ライバル比較: a player's column drawn as the mark and the EX score (ListLamps.MarkCell): SelfMark or the rival's index</summary>
             public int? ScoreMark { get; init; }
+            /// <summary>When a ShownFor column is shown, for the 表示設定 window</summary>
+            public string Note { get; init; }
+            /// <summary>The column's id in the column sets (ColumnLayout): the header, a rival's index in ライバル比較</summary>
+            public string Id => ScoreMark is int idx && idx != SelfMark ? $"rival:{idx}" : Header;
         }
 
         static Column FromPlugin(Plugins.ScoreColumn p) =>
-            C(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")) with { ShownFor = p.ShownFor };
+            C(p.Header, p.Width, p.Align, p.Text, p.SortKey ?? (r => p.Text(r) ?? "")) with
+            {
+                ShownFor = p.ShownFor, Note = p.ShownFor == null ? null : p.ShownNote ?? "対象のフォルダのみ",
+            };
+
+        #region Column sets (表示設定)
+        static readonly HashSet<string> RequiredColumns = new() { "曲名", "譜面", "Lv", "クリアマーク", "DJ LEVEL", "EXスコア" };
+        static readonly HashSet<string> OffColumns = new() { "アーティスト", "BPM", "登場作品" };
+
+        static readonly ColumnSet<Column> SelfSet = new("scores.self", "自分のスコア", c => c.Id, c => c.Header)
+        {
+            Required = RequiredColumns, Off = OffColumns, Note = c => c.Note,
+        };
+
+        static readonly ColumnSet<Column> RivalSet = new("scores.rival", "ライバルを表示しているとき", c => c.Id, c => c.Header)
+        {
+            Required = RequiredColumns, Off = OffColumns, Note = c => c.Note, Columns = () => RivalColumns.Where(c => !c.Mark).ToArray(),
+        };
+
+        ColumnSet<Column> compareSet;
+
+        /// <summary>ライバル比較's set: the rival compared with is always shown (beside the gap)</summary>
+        ColumnSet<Column> CompareSet => compareSet ??= new("scores.compare", "ライバル比較", c => c.Id, c => c.Header)
+        {
+            Required = new HashSet<string> { "曲名", "譜面", "Lv", "自分", GapHeader }, Off = OffColumns, Note = c => c.Note,
+            Forced = c => c.ScoreMark is int idx && idx != SelfMark && CompareRival?.Index == idx,
+            Columns = () => CompareColumns(),
+        };
+
+        /// <summary>The set of the columns being shown</summary>
+        ColumnSet<Column> CurrentSet => compare ? CompareSet : SelectedRival == null ? SelfSet : RivalSet;
+
+        /// <summary>The columns of the view's mode before the choices of the set</summary>
+        Column[] Source() => compare ? CompareColumns() : SelectedRival == null ? OwnColumns : RivalColumns;
+
+        /// <summary>The mark column first, then the set's columns in the chosen order (all: hidden ones too)</summary>
+        Column[] Arranged(Column[] cols, bool all = false)
+        {
+            var set = CurrentSet;
+            var rest = cols.Where(c => !c.Mark);
+            return cols.Where(c => c.Mark).Concat(all ? set.All(rest) : set.Shown(rest)).ToArray();
+        }
+
+        void OpenDisplaySettings()
+        {
+            SelfSet.Columns = () => OwnColumns.Where(c => !c.Mark).ToArray();
+            var options = new List<DisplayOption>();
+            if (!compare)
+            {
+                options.Add(new("フォルダランプに DJ LEVEL を出す", "・フォルダのランプの横に DJ LEVEL を出します\n・フォルダでいちばん低い譜面の DJ LEVEL です",
+                    settings?.FolderDjLevelLamp ?? true, on => settings.FolderDjLevelLamp = on));
+            }
+            options.Add(new("ランプを光らせる", "・FAILED・EXHARD・FULLCOMBO のランプを光らせます\n・フォルダと一覧のマークが対象です\n・曲スコア一覧とライバル比較で同じ設定です",
+                settings?.FolderLampAnimation ?? true, on => settings.FolderLampAnimation = on));
+            options.Add(ColumnLayout.ShortChartTypeOption);
+            if (compare) { ColumnLayout.Open(FindForm(), "ライバル比較", new[] { CompareSet }, 0, options.ToArray()); }
+            else { ColumnLayout.Open(FindForm(), "曲スコア一覧", new[] { SelfSet, RivalSet }, SelectedRival == null ? 0 : 1, options.ToArray()); }
+        }
+
+        /// <summary>After the 表示設定 window: the options from the settings, the columns again (keeping the sort), the list again</summary>
+        void LayoutChanged()
+        {
+            if (settings != null)
+            {
+                if (lamps != null && lamps.ShowDjLevel != settings.FolderDjLevelLamp)
+                {
+                    lamps.ShowDjLevel = settings.FolderDjLevelLamp;
+                    if (db != null) { _ = RebuildTreeAsync(); }
+                }
+                /* 光らせる is one setting for every list (曲スコア一覧 SP/DP/DB, ライバル比較) */
+                if (lamps != null) { lamps.Animate = settings.FolderLampAnimation; }
+                listLamps.Animate = settings.FolderLampAnimation;
+            }
+            RefreshColumns(force: true);
+        }
+
+        /// <summary>
+        /// Builds the columns again when the choices give others (force: always; ライバル比較: the rival compared with is always shown),
+        /// keeping the sort, and (reload) lists the folder again. True when they were built again
+        /// </summary>
+        bool RefreshColumns(bool force = false, bool reload = true)
+        {
+            var next = Arranged(Source());
+            if (!force && allColumns != null && next.Select(c => c.Id).SequenceEqual(allColumns.Select(c => c.Id))) { return false; }
+            var sortId = sortColumn >= 0 && sortColumn < columns.Length ? columns[sortColumn].Id : null;
+            bool desc = sortDescending;
+            SetColumns(Source());
+            if (sortId != null) { pendingSort = (sortId, desc); }
+            if (compare) { UpdateGapHeader(); }
+            if (reload && db != null) { listTask = ShowSelectedFolderAsync(); }
+            return true;
+        }
+
+        /// <summary>The sort to set again once the columns are rebuilt (by column id)</summary>
+        (string id, bool desc)? pendingSort;
+        #endregion
 
         static Column C(string header, int width, HorizontalAlignment align, Func<ChartRow, string> text, Func<ChartRow, IComparable> key) =>
             new(header, width, align, text, key);
@@ -154,7 +248,7 @@
             C("アーティスト", 120, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
             C("BPM", 70, HorizontalAlignment.Right, r => r.Bpm, r => r.BpmMax),
             C("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
-            C("譜面", 100, HorizontalAlignment.Left, r => r.ChartType, r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
+            C("譜面", 100, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
             C("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
         }.Concat(Plugins.PluginHost.ScoreColumns.Where(p => p.NextToLevel).Select(FromPlugin)).ToArray();
 
@@ -512,8 +606,11 @@
         {
             standings.SetState(CompareRival, rivalFilter, DjpMode);
             UpdateTreeTips();
+            /* A rival whose column is hidden is shown while compared with */
+            bool rebuilt = RefreshColumns(reload: false);
             UpdateGapHeader();
             tree.Invalidate();
+            if (rebuilt && (!reload || db == null)) { if (db != null) { listTask = ShowSelectedFolderAsync(); } return; }
             if (!reload || db == null) { return; }
             if (DjpMode) { _ = ScopeChangedAsync(); return; } /* the DJP mode's charts depend on the rival */
             if (OutcomeFilter != null) { _ = RebuildTreeAsync(); }
@@ -664,7 +761,10 @@
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.ChartMenuItems,
                 () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as ChartRow : null, FindForm);
+            ColumnLayout.AddMenu(list, OpenDisplaySettings);
             SetColumns(compare ? CompareColumns() : OwnColumns);
+            ColumnLayout.Changed += LayoutChanged;
+            Disposed += (_, _) => ColumnLayout.Changed -= LayoutChanged;
 
             if (compare)
             {
@@ -713,9 +813,7 @@
                     "DJP の数字か帯をクリックするか、譜面の「DJP対象譜面」を選ぶと、一覧が1曲1行になり、各人の DJ POINT と差を並べます（DJP モード）。\n" +
                     "一覧の上は、表示している譜面の自分と比べる相手のクリアランプ・DJ LEVEL の内訳です。一覧の「差」は比べる相手との EX スコアの差（右に青: 勝ち、左に赤: 負け。帯は DJ LEVEL 1つ分（最大 EX スコアの 1/9）の差で端まで）。");
                 top.Controls.Add(help);
-                chkAnimate.Padding = new Padding(16, 4, 0, 0);
-                top.Controls.Add(chkAnimate);
-                tip.SetToolTip(chkAnimate, "FULLCOMBO・EXHARD・FAILED のランプを虹色・点滅で光らせます（一覧の自分とライバルのマーク。曲スコア一覧の「光らせる」と同じ設定です）");
+                top.Controls.Add(ColumnLayout.Button(OpenDisplaySettings, new Padding(16, 2, 3, 2)));
                 rivalBox.SelectedIndexChanged += (_, _) => { if (!changingRival) { RivalChanged(); } };
 
                 /* The filter: which charts, then the clear lamp and the EX score outcomes (both: かつ / または), in one click each */
@@ -767,10 +865,6 @@
 
                 AddScopeButtons(top, tip, new Padding(16, 6, 0, 0));
 
-                top.Controls.Add(new Label { Text = "フォルダランプ:", AutoSize = true, Padding = new Padding(16, 6, 0, 0) });
-                top.Controls.Add(chkDjLevel);
-                top.Controls.Add(chkAnimate);
-                tip.SetToolTip(chkDjLevel, "フォルダのクリアランプの横に、フォルダの DJ LEVEL（いちばん低い譜面のもの）を出します");
                 top.Controls.Add(chkLocked);
                 tip.SetToolTip(chkLocked, "未解禁（LOCKED・未購入）の譜面と、選曲画面に出ない曲（NOT DISPLAYED）の譜面も一覧に出し、フォルダの件数・内訳のグラフにも数えます");
                 if (!DoubleBattle.IsDb(playSide))
@@ -788,17 +882,11 @@
                         if (db != null) { _ = RebuildTreeAsync(); }
                     };
                 }
+                top.Controls.Add(ColumnLayout.Button(OpenDisplaySettings, new Padding(16, 2, 3, 2)));
                 chkLocked.CheckedChanged += (_, _) =>
                 {
                     if (settings == null || settings.ScoreBreakdownIncludeLocked == chkLocked.Checked) { return; } /* loading the settings */
                     SaveSettings(s => s.ScoreBreakdownIncludeLocked = chkLocked.Checked);
-                    if (db != null) { _ = RebuildTreeAsync(); }
-                };
-                tip.SetToolTip(chkAnimate, "FAILED・EXHARD・FULLCOMBO のランプを点滅・虹色に光らせます（フォルダと、一覧の曲名の左のマーク）");
-                chkDjLevel.CheckedChanged += (_, _) =>
-                {
-                    lamps.ShowDjLevel = chkDjLevel.Checked;
-                    SaveSettings(s => s.FolderDjLevelLamp = chkDjLevel.Checked);
                     if (db != null) { _ = RebuildTreeAsync(); }
                 };
                 player.Items.Add("自分");
@@ -810,18 +898,6 @@
                 };
             }
             Controls.Add(top);
-            chkAnimate.CheckedChanged += (_, _) =>
-            {
-                if (settings == null || settings.FolderLampAnimation == chkAnimate.Checked) { return; } /* loading the settings, or applied from another list */
-                SaveSettings(s => s.FolderLampAnimation = chkAnimate.Checked);
-                AnimationChanged?.Invoke(chkAnimate.Checked);
-            };
-            AnimationChanged += on =>
-            {
-                chkAnimate.Checked = on;
-                if (lamps != null) { lamps.Animate = on; }
-                listLamps.Animate = on;
-            };
         }
 
         readonly FlowLayoutPanel topBar = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2) };
@@ -845,16 +921,17 @@
             try { settings.Save(); } catch { /* kept until the client is closed */ }
         }
 
+        /// <summary>The columns of the mode, as chosen in the 表示設定 window (the ShownFor ones are added for the folders they are for)</summary>
         void SetColumns(Column[] cols)
         {
-            allColumns = cols;
-            columns = cols.Where(c => c.ShownFor == null).ToArray();
+            allColumns = Arranged(cols);
+            columns = allColumns.Where(c => c.ShownFor == null).ToArray();
             sortColumn = -1;
             list.ListViewItemSorter = null;
             list.BeginUpdate();
             list.Items.Clear();
             list.Columns.Clear();
-            foreach (var c in columns) { AddColumn(c, UiLayout.Width(list, c.Header, c.Width)); }
+            foreach (var c in columns) { AddColumn(c); }
             list.EndUpdate();
         }
 
@@ -1108,25 +1185,38 @@
         void ShowColumnsFor(List<ChartRow> rows)
         {
             var shown = Shown(rows);
-            if (shown.SequenceEqual(columns)) { return; }
-            var widths = new Dictionary<string, int>();
-            for (int i = 0; i < columns.Length && i < list.Columns.Count; i++) { widths[columns[i].Header] = list.Columns[i].Width; }
-            var sortHeader = sortColumn >= 0 && sortColumn < columns.Length ? columns[sortColumn].Header : null;
-            columns = shown;
-            list.Columns.Clear();
-            foreach (var c in shown)
+            if (!shown.SequenceEqual(columns))
             {
-                AddColumn(c, widths.TryGetValue(c.Header, out var w) ? w : UiLayout.Width(list, c.Header, c.Width));
+                var widths = new Dictionary<string, int>();
+                for (int i = 0; i < columns.Length && i < list.Columns.Count; i++) { widths[columns[i].Id] = list.Columns[i].Width; }
+                var sortKey = sortColumn >= 0 && sortColumn < columns.Length ? columns[sortColumn].Id : null;
+                columns = shown;
+                list.Columns.Clear();
+                foreach (var c in shown) { AddColumn(c, widths.TryGetValue(c.Id, out var w) ? w : null); }
+                sortColumn = sortKey == null ? -1 : Array.FindIndex(shown, c => c.Id == sortKey);
+                list.ListViewItemSorter = null; /* set again with the new columns after the items are added */
             }
-            sortColumn = sortHeader == null ? -1 : Array.FindIndex(shown, c => c.Header == sortHeader);
-            list.ListViewItemSorter = null; /* set again with the new columns after the items are added */
+            /* The sort kept over a rebuild of the columns (RefreshColumns) */
+            if (pendingSort is { } kept)
+            {
+                pendingSort = null;
+                sortColumn = Array.FindIndex(columns, c => c.Id == kept.id);
+                sortDescending = kept.desc;
+            }
         }
 
-        void AddColumn(Column c, int width) =>
-            list.Columns.Add(c.Header, c.Header, c.Mark ? Math.Max(width, listLamps.MinWidth) : width, c.Align, -1).Tag = c.Mark ? ListLamps.NoCopy : null;
+        /// <summary>Adds a list column: the width given, else the remembered one (UiLayout, by ColumnLayout.WidthKey), else the default</summary>
+        void AddColumn(Column c, int? width = null)
+        {
+            var key = ColumnLayout.WidthKey(c.Header);
+            int w = width ?? UiLayout.Width(list, key, ColumnLayout.DefaultWidth(c.Header, c.Width));
+            list.Columns.Add(key, c.Header, c.Mark ? Math.Max(w, listLamps.MinWidth) : w, c.Align, -1).Tag = c.Mark ? ListLamps.NoCopy : null;
+        }
 
-        Column[] Shown(List<ChartRow> rows) =>
-            allColumns.Where(c =>
+        Column[] Shown(List<ChartRow> rows) => Shown(rows, allColumns);
+
+        static Column[] Shown(List<ChartRow> rows, IEnumerable<Column> from) =>
+            from.Where(c =>
             {
                 if (c.ShownFor == null) { return true; }
                 try { return c.ShownFor(rows); }
@@ -1139,18 +1229,19 @@
         /// <summary>Chart scope shown, for the export information</summary>
         public string ScopeLabel => ScopeText;
 
-        /// <summary>Every chart of this side in the chart scope (whatever folder is selected) with the columns shown, for Excel</summary>
-        public ExcelSheet ExportSheet(string name)
+        /// <summary>Every chart of this side in the chart scope (whatever folder is selected) with the columns shown (all: every column), for Excel</summary>
+        public ExcelSheet ExportSheet(string name, bool all = false)
         {
+            var from = all ? Arranged(Source(), all: true) : allColumns;
             if (db == null)
             {
-                var none = columns.Where(c => !c.Mark).ToList();
+                var none = from.Where(c => !c.Mark && c.ShownFor == null).ToList();
                 return new ExcelSheet(name, none.Select(c => c.Header), none.Select(c => c.Align == HorizontalAlignment.Right), Array.Empty<string[]>());
             }
             var rows = db.GetCharts(playSide, ScopeCondition, SelectedRival);
             if (DanShown) { MarkDanClears(rows, CurrentPlayer.InfinitasId); }
             if (compare) { AttachRivals(rows); }
-            var cols = Shown(rows).Where(c => !c.Mark).ToArray();
+            var cols = Shown(rows, from).Where(c => !c.Mark).ToArray();
             return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
                 rows.Select(r => cols.Select(c => c.Text(r) ?? "").ToArray()));
         }

@@ -90,6 +90,9 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `Window` | null | 閉じたときのウィンドウの位置・大きさ（仮想画面の座標なのでディスプレイも。最大化していたときは元の大きさと `Maximized`）。null は初期の大きさで中央 |
 | `Splitters` | {} | 各タブの仕切りの位置（画面上の場所 → 位置） |
 | `ColumnWidths` | {} | 各表の列の幅（画面上の場所 → 見出し → 幅。初期値から変えたものだけ） |
+| `ColumnLayouts` | {} | 表示設定で選んだ列（列の組 → `Order`（並び）・`Hidden`（隠す列））。今いない列の分も残す（[GUI 仕様の 10章](BeatLedger_GUI仕様.md)） |
+| `ShortChartType` | false | 「譜面」の列を1文字（B / N / H / A / L）で出す |
+| `ExcelAllColumns` | false | Excel の書き出しで、隠している列も書く（書き出す前のウィンドウで選んだ方） |
 | `ShowMastersTab` | false | マスタータブを出す（ゲームのデータの表を確かめるためのもので、スコアの管理には要らないので初期値はオフ。メニューの「表示」→「マスタータブを表示」で切り替える） |
 | `MenuBarVisible` | true | メニューバーを出す（「表示」→「メニューバーを表示」。隠しているときは Alt キーか上の行の「≡」で一時的に出す） |
 | `ShowDoubleBattle` | false | DOUBLE BATTLE を出す（[GUI 仕様の 7章](BeatLedger_GUI仕様.md)。DB はやらない人も多いので初期値はオフ） |
@@ -112,7 +115,8 @@ exe のフォルダの `plugins\*.dll` を起動時に読み込む（画面・�
 | 画面 | `AddTab` | Reflux設定の前にタブを足す（画面を作るときに1回だけ作る） |
 | | `AddChartMenuItem` | 曲スコア一覧・ライバル比較の右クリックメニューの項目（選んだ譜面、使えるかどうかも決められる） |
 | | `AddPlayMenuItem` | プレー履歴・譜面ごとの履歴・自己ベスト更新の右クリックメニューの項目（選んだプレー） |
-| | `AddPlayColumn` | プレー履歴（譜面ごとの履歴・Excel も）の右端の列 |
+| | `AddPlayColumn` | プレー履歴（譜面ごとの履歴・Excel も）の右端の列。表示設定（[GUI 仕様の 10章](BeatLedger_GUI仕様.md)）で出し入れ・並べ替えできる |
+| | `AddScoreColumn` | 曲スコア一覧・ライバル比較の列（`NextToLevel` で Lv の右、`ShownFor` で出す条件、`ShownNote` で表示設定の「表示の条件」に出す短い説明。無ければ「対象のフォルダのみ」）。表示設定で出し入れ・並べ替えできる |
 | | `ShowChartPlays` | 譜面ごとのプレー履歴を開く |
 | 書き出し | `OnHtmlExport` | HTML 書き出しのファイルを書いたあと（フォルダ・プレイヤー・DB の接続・ログ。書き出しが DB を使っている間なので `WithDatabaseAsync` は使わない） |
 | コマンドライン | `AddCommand` | `BeatLedger.exe <名前> [引数]`（本体のコマンドの名前は使えない。DB は開いていて、Reflux API Server にはつながない。終了コードはプラグインが返す） |

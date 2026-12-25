@@ -267,6 +267,9 @@ namespace BeatLedger
             form.ShowDialog(owner);
         }
 
+        /// <summary>ScoreColumn.ShownNote of the SP ☆12 tables' columns</summary>
+        public const string Sp12Note = "☆12 だけのフォルダのみ";
+
         /// <summary>
         /// ScoreColumn.ShownFor of a table's columns: when every chart listed is of a level the table rates (SP ☆12: the ☆12 folders,
         /// the table's folders; not 全曲 nor the folders mixing levels) and some has a value

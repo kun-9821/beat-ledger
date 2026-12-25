@@ -125,6 +125,7 @@ namespace BeatLedger
             bar.Controls.AddRange(new Control[]
             {
                 new Label { Text = "AC再現で比べる AC のバージョン:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, help, btnSettings, chkDan,
+                ColumnLayout.Button(() => TargetView.OpenDisplaySettings(FindForm()), new Padding(12, 3, 3, 3)),
                 new Label
                 {
                     AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = SystemColors.GrayText,
@@ -188,7 +189,7 @@ namespace BeatLedger
                 : "AC のスコアが未取り込み");
         }
 
-        public IEnumerable<ExcelSheet> ExportSheets() => new[] { sp.ExportSheet("SP"), dp.ExportSheet("DP") };
+        public IEnumerable<ExcelSheet> ExportSheets(bool all = false) => new[] { sp.ExportSheet("SP", all), dp.ExportSheet("DP", all) };
     }
 
     /// <summary>
@@ -217,7 +218,7 @@ namespace BeatLedger
         static readonly Column[] HeadColumns =
         {
             new("曲名", 260, HorizontalAlignment.Left, t => t.Chart.Title, t => t.Chart.Title),
-            new("譜面", 95, HorizontalAlignment.Left, t => t.Chart.ChartType, t => Array.IndexOf(Names.ChartTypeOrder, t.Chart.ChartType)),
+            new("譜面", 95, HorizontalAlignment.Left, t => ColumnLayout.ChartTypeText(t.Chart.ChartType), t => Array.IndexOf(Names.ChartTypeOrder, t.Chart.ChartType)),
             new("Lv", 40, HorizontalAlignment.Right, t => t.Chart.Level.ToString(), t => t.Chart.Level),
             new("登場作品", 120, HorizontalAlignment.Left, t => t.Chart.SeriesName, t => t.Chart.SeriesNo),
             new("クリアレート", 80, HorizontalAlignment.Right, t => t.Chart.ClearRate is double v ? v.ToString("F2") + "%" : "", t => t.Chart.ClearRate ?? -1),
@@ -262,6 +263,25 @@ namespace BeatLedger
 
         static readonly Column[] ExportColumns = HeadColumns.Concat(DeadColumns).Concat(TailColumns).Concat(AcColumns).ToArray();
 
+        /// <summary>The columns of every list in one set (表示設定): each list shows those of its kind, in the order chosen</summary>
+        static readonly ColumnSet<Column> TargetSet = new("target", "狙い目", c => c.Header)
+        {
+            Required = new HashSet<string> { "曲名", "譜面", "Lv", "クリアマーク", "DJ LEVEL", "EXスコア" },
+            Off = new HashSet<string> { "登場作品" },
+            Note = c => AcColumns.Contains(c) ? "AC再現の一覧のみ" : DeadColumns.Contains(c) ? "途中落ちの一覧のみ" : null,
+            Columns = () => ExportColumns,
+        };
+
+        /// <summary>The 表示設定 window of the tab (SP and DP share the columns)</summary>
+        public static void OpenDisplaySettings(IWin32Window owner) =>
+            ColumnLayout.Open(owner, "狙い目", new[] { TargetSet }, 0, ColumnLayout.ShortChartTypeOption);
+
+        void LayoutChanged()
+        {
+            shownKind = null;
+            ShowSelected();
+        }
+
         readonly string playSide;
         readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
         readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true, HideSelection = false };
@@ -287,6 +307,9 @@ namespace BeatLedger
             list.DoubleClick += (_, _) => OpenHistory();
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(list, true);
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
+            ColumnLayout.AddMenu(list, () => OpenDisplaySettings(FindForm()));
+            ColumnLayout.Changed += LayoutChanged;
+            Disposed += (_, _) => ColumnLayout.Changed -= LayoutChanged;
 
             var right = new Panel { Dock = DockStyle.Fill };
             right.Controls.Add(list);
@@ -481,11 +504,12 @@ namespace BeatLedger
             if (shownKind != c.Kind)
             {
                 shownKind = c.Kind;
-                columns = ColumnsOf(c.Kind);
+                var ofKind = ColumnsOf(c.Kind);
+                columns = TargetSet.Shown(ExportColumns).Where(ofKind.Contains).ToArray();
                 list.BeginUpdate();
                 list.Items.Clear();
                 list.Columns.Clear();
-                foreach (var col in columns) { list.Columns.Add(col.Header, UiLayout.Width(list, col.Header, col.Width), col.Align); }
+                foreach (var col in columns) { ColumnLayout.AddColumn(list, col.Header, col.Width, col.Align); }
                 list.EndUpdate();
             }
             /* Each list opens in its own order (DJ LEVEL: EX short of the level, lamps: miss count); a click on a header sorts it */
@@ -519,11 +543,12 @@ namespace BeatLedger
         }
 
         /// <summary>Every list of this side in one sheet, the list name in the first columns</summary>
-        public ExcelSheet ExportSheet(string name)
+        public ExcelSheet ExportSheet(string name, bool all = false)
         {
-            var headers = new[] { "区分", "狙い" }.Concat(ExportColumns.Select(c => c.Header));
-            var numeric = new[] { false, false }.Concat(ExportColumns.Select(c => c.Align == HorizontalAlignment.Right));
-            var rows = categories.SelectMany(c => c.Rows.Select(t => new[] { c.Group, c.Name }.Concat(ExportColumns.Select(col => col.Text(t) ?? "")).ToArray()));
+            var cols = all ? TargetSet.All(ExportColumns) : TargetSet.Shown(ExportColumns);
+            var headers = new[] { "区分", "狙い" }.Concat(cols.Select(c => c.Header));
+            var numeric = new[] { false, false }.Concat(cols.Select(c => c.Align == HorizontalAlignment.Right));
+            var rows = categories.SelectMany(c => c.Rows.Select(t => new[] { c.Group, c.Name }.Concat(cols.Select(col => col.Text(t) ?? "")).ToArray()));
             return new ExcelSheet(name, headers, numeric, rows.ToList());
         }
 

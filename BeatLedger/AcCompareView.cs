@@ -68,7 +68,8 @@ namespace BeatLedger
             bar.Controls.AddRange(new Control[]
             {
                 new Label { Text = "比べる AC:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, btnDelete,
-                btnImport, btnFolder, btnMatch, chkNormalize, importInfo,
+                btnImport, btnFolder, btnMatch, chkNormalize,
+                ColumnLayout.Button(() => AcChartList.OpenDisplaySettings(FindForm()), new Padding(12, 3, 3, 3)), importInfo,
             });
 
             var sideTabs = new TabControl { Dock = DockStyle.Fill };
@@ -296,11 +297,11 @@ namespace BeatLedger
         }
 
         /// <summary>Lists and lamp tables of both sides (every chart), for Excel</summary>
-        public IEnumerable<ExcelSheet> ExportSheets()
+        public IEnumerable<ExcelSheet> ExportSheets(bool all = false)
         {
             foreach (var v in new[] { sp, dp })
             {
-                yield return v.ExportList(v.PlaySide);
+                yield return v.ExportList(v.PlaySide, all);
                 yield return v.ExportCross(v.PlaySide + "_ランプ対照表");
             }
         }
@@ -660,7 +661,7 @@ namespace BeatLedger
         }
 
         /// <summary>Every chart of the side (whatever folder or filter is selected), for Excel</summary>
-        public ExcelSheet ExportList(string name) => list.ExportSheet(name, AllRows());
+        public ExcelSheet ExportList(string name, bool all = false) => list.ExportSheet(name, AllRows(), all);
 
         List<AcChartRow> AllRows() => HasData ? db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond) + " " + PlayedCond + " " + ScopeCond) : new List<AcChartRow>();
 
@@ -722,9 +723,37 @@ namespace BeatLedger
         record Column(string Header, int Width, HorizontalAlignment Align, Func<AcChartRow, string> Text, Func<AcChartRow, IComparable> Key);
 
         readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true, HideSelection = false, VirtualMode = true };
-        readonly Column[] columns;
+        /* Every column in the default order, and those shown (表示設定) */
+        readonly Column[] allColumns;
+        Column[] columns;
         int sortColumn = -1;
         bool sortDescending;
+
+        static readonly ColumnSet<Column> AcSet = new("ac", "AC比較", c => c.Header)
+        {
+            Required = new HashSet<string>
+            {
+                "曲名", "譜面", "INF Lv", "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC Lv", "AC クリアマーク", "AC DJ LEVEL", "AC EX",
+            },
+            Off = new HashSet<string> { "登場作品" },
+        };
+
+        /// <summary>The 表示設定 window of AC比較 (SP / DP and the lamp table's chart lists share the columns)</summary>
+        public static void OpenDisplaySettings(IWin32Window owner) =>
+            ColumnLayout.Open(owner, "AC比較", new[] { AcSet }, 0, ColumnLayout.ShortChartTypeOption);
+
+        /// <summary>The columns again as chosen, keeping the sort</summary>
+        void SetColumns()
+        {
+            var sortHeader = sortColumn >= 0 && sortColumn < columns?.Length ? columns[sortColumn].Header : null;
+            columns = AcSet.Shown(allColumns);
+            sortColumn = sortHeader == null ? -1 : Array.FindIndex(columns, c => c.Header == sortHeader);
+            list.BeginUpdate();
+            list.Columns.Clear();
+            foreach (var c in columns) { ColumnLayout.AddColumn(list, c.Header, c.Width, c.Align); }
+            list.EndUpdate();
+            list.Invalidate();
+        }
         /* Virtual mode: the rows in display order, items are made when shown
            (also avoids ListView.Items.Clear() of .NET 9, which fails while a UI Automation client is attached) */
         List<AcChartRow> rows = new();
@@ -762,11 +791,11 @@ namespace BeatLedger
 
         public AcChartList()
         {
-            columns = new Column[]
+            allColumns = new Column[]
             {
                 new("曲名", 220, HorizontalAlignment.Left, r => r.Title, r => r.Title),
                 new("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
-                new("譜面", 95, HorizontalAlignment.Left, r => r.ChartType, r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
+                new("譜面", 95, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
                 new("INF Lv", 50, HorizontalAlignment.Right, r => r.InInf ? r.Level?.ToString() : "", r => r.InInf ? r.Level ?? -1 : -1),
                 new("INF クリアマーク", 120, HorizontalAlignment.Left, r => r.InInf ? Mark(r.ClearMark) : "", r => r.InInf ? Array.IndexOf(Names.ClearMarks, r.ClearMark) : -1),
                 new("INF DJ LEVEL", 80, HorizontalAlignment.Left, r => r.InInf ? Mark(r.DjLevel) : "", r => r.InInf ? Array.IndexOf(Names.DjLevels, r.DjLevel) : -1),
@@ -785,7 +814,10 @@ namespace BeatLedger
                 /* The arcade score was changed by hand (AcScoreEditDialog) */
                 new("AC 手編集", 65, HorizontalAlignment.Center, r => r.AcEdited ? "✎" : "", r => r.AcEdited ? 0 : 1),
             };
-            foreach (var c in columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
+            AcSet.Columns ??= () => allColumns;
+            SetColumns();
+            ColumnLayout.Changed += SetColumns;
+            Disposed += (_, _) => ColumnLayout.Changed -= SetColumns;
             list.RetrieveVirtualItem += (_, e) => e.Item = ToItem(rows[e.ItemIndex]);
             /* Editing the arcade score: only where the owner handles it (not in the lamp table's chart lists) */
             var miEdit = new ToolStripMenuItem("AC のスコアを編集...", null, (_, _) => RequestEdit()) { ShortcutKeyDisplayString = "Enter / F2" };
@@ -803,6 +835,7 @@ namespace BeatLedger
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(list, true);
             TableCopy.Attach(list, miEdit);
+            ColumnLayout.AddMenu(list, () => OpenDisplaySettings(FindForm()));
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miEdit.Visible = EditRequested != null;
@@ -842,11 +875,10 @@ namespace BeatLedger
 
         ListViewItem ToItem(AcChartRow r)
         {
-            var item = new ListViewItem(columns[0].Text(r)) { Tag = r, UseItemStyleForSubItems = false };
-            ChartColors.Paint(item, item.SubItems[0], columns[0].Header, r.ChartType);
-            for (int i = 1; i < columns.Length; i++)
+            var item = new ListViewItem(columns[0].Text(r) ?? "") { Tag = r, UseItemStyleForSubItems = false };
+            for (int i = 0; i < columns.Length; i++)
             {
-                var sub = item.SubItems.Add(columns[i].Text(r) ?? "");
+                var sub = i == 0 ? item.SubItems[0] : item.SubItems.Add(columns[i].Text(r) ?? "");
                 ChartColors.Paint(item, sub, columns[i].Header, r.ChartType);
                 if (columns[i].Header == "比較")
                 {
@@ -856,9 +888,13 @@ namespace BeatLedger
             return item;
         }
 
-        public ExcelSheet ExportSheet(string name, List<AcChartRow> rows) =>
-            new(name, columns.Select(c => c.Header), columns.Select(c => c.Align == HorizontalAlignment.Right),
-                rows.Select(r => columns.Select(c => c.Text(r) ?? "").ToArray()));
+        /// <summary>The rows with the columns shown (all: every column), for Excel</summary>
+        public ExcelSheet ExportSheet(string name, List<AcChartRow> rows, bool all = false)
+        {
+            var cols = all ? AcSet.All(allColumns) : columns;
+            return new(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
+                rows.Select(r => cols.Select(c => c.Text(r) ?? "").ToArray()));
+        }
 
         sealed class RowComparer
         {

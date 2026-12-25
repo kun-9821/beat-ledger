@@ -62,8 +62,37 @@ namespace BeatLedger
         readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
         readonly string fixedSong, fixedDifficulty, fixedDbCategory;
         ScoreDatabase db;
-        int sortColumn = 0;
+        /* The sort column by header (日時 is required, so always there) */
+        string sortHeader = "日時";
         bool sortDescending = true;
+        /* The columns shown, as chosen in the 表示設定 window */
+        Column[] columns;
+
+        static readonly ColumnSet<Column> PlaySet = new("plays", "プレー履歴", c => c.Header)
+        {
+            Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", "DJ LEVEL", "EXスコア" },
+            Columns = () => Columns,
+        };
+
+        Column SortColumn => columns.FirstOrDefault(c => c.Header == sortHeader) ?? columns.First(c => c.Header == "日時");
+
+        void SetColumns()
+        {
+            columns = PlaySet.Shown(Columns);
+            list.BeginUpdate();
+            list.Items.Clear();
+            list.Columns.Clear();
+            foreach (var c in columns) { ColumnLayout.AddColumn(list, c.Header, c.Width, c.Align); }
+            list.EndUpdate();
+        }
+
+        void OpenDisplaySettings() => ColumnLayout.Open(FindForm(), "プレー履歴", new[] { PlaySet }, 0);
+
+        void LayoutChanged()
+        {
+            SetColumns();
+            Reload();
+        }
 
         /// <param name="songId">With a chart: show only that chart's plays (all periods)</param>
         /// <param name="dbCategory">With a chart: its DOUBLE BATTLE plays of that category instead of the chart's own</param>
@@ -73,12 +102,13 @@ namespace BeatLedger
             fixedDifficulty = difficulty;
             fixedDbCategory = dbCategory;
             Dock = DockStyle.Fill;
-            foreach (var c in Columns) { list.Columns.Add(c.Header, c.Width, c.Align); }
+            SetColumns();
             list.ColumnClick += (_, e) =>
             {
-                sortDescending = sortColumn == e.Column ? !sortDescending : e.Column == 0;
-                sortColumn = e.Column;
-                list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+                var header = columns[e.Column].Header;
+                sortDescending = sortHeader == header ? !sortDescending : header == "日時";
+                sortHeader = header;
+                list.ListViewItemSorter = new Comparer(SortColumn, sortDescending);
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
@@ -88,6 +118,9 @@ namespace BeatLedger
                 miDelete, miComment);
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.PlayMenuItems,
                 () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as PlayRow : null, FindForm);
+            ColumnLayout.AddMenu(list, OpenDisplaySettings);
+            ColumnLayout.Changed += LayoutChanged;
+            Disposed += (_, _) => ColumnLayout.Changed -= LayoutChanged;
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miDelete.Enabled = list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is PlayRow r && ScreenshotStore.Has(r);
@@ -139,6 +172,7 @@ namespace BeatLedger
 
             Controls.Add(list);
             Controls.Add(summary);
+            top.Controls.Add(ColumnLayout.Button(OpenDisplaySettings, new Padding(12, 2, 3, 2)));
             Controls.Add(top);
         }
 
@@ -197,23 +231,25 @@ namespace BeatLedger
             list.Items.Clear();
             list.Items.AddRange(rows.Select(r =>
             {
-                var item = new ListViewItem(Columns[0].Text(r)) { Tag = r };
-                foreach (var c in Columns.Skip(1)) { ChartColors.Paint(item, item.SubItems.Add(c.Text(r) ?? ""), c.Header, r.DifficultyLabel); }
+                var item = new ListViewItem(columns[0].Text(r) ?? "") { Tag = r };
+                ChartColors.Paint(item, item.SubItems[0], columns[0].Header, r.DifficultyLabel);
+                foreach (var c in columns.Skip(1)) { ChartColors.Paint(item, item.SubItems.Add(c.Text(r) ?? ""), c.Header, r.DifficultyLabel); }
                 return item;
             }).ToArray());
-            list.ListViewItemSorter = new Comparer(Columns[sortColumn], sortDescending);
+            list.ListViewItemSorter = new Comparer(SortColumn, sortDescending);
             list.EndUpdate();
             var days = rows.Select(r => r.Time.ToLocalTime().Date).Distinct().Count();
             summary.Text = $"{rows.Count} プレー（{days} 日）" +
                 (fixedSong == null ? "" : rows.Count > 0 ? $"　最高 EX {rows.Max(r => r.ExScore ?? 0)}" : "");
         }
 
-        /// <summary>Every play of every player, newest first, for Excel</summary>
-        public ExcelSheet ExportSheet(string name)
+        /// <summary>Every play of every player, newest first, for Excel: the columns shown (all: every column)</summary>
+        public ExcelSheet ExportSheet(string name, bool all = false)
         {
             var rows = db?.GetPlays(null, null, null, null, null, null) ?? new List<PlayRow>();
-            return new ExcelSheet(name, Columns.Select(c => c.Header), Columns.Select(c => c.Align == HorizontalAlignment.Right),
-                rows.Select(r => Columns.Select(c => c.Text(r) ?? "").ToArray()));
+            var cols = all ? PlaySet.All(Columns) : columns;
+            return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
+                rows.Select(r => cols.Select(c => c.Text(r) ?? "").ToArray()));
         }
 
         void OpenScreenshot()
@@ -236,10 +272,10 @@ namespace BeatLedger
         }
 
         /// <summary>Redraw the comment cell of a row in place (the rows and the scroll position stay)</summary>
-        static void ShowComment(ListViewItem item)
+        void ShowComment(ListViewItem item)
         {
-            int i = Array.FindIndex(Columns, c => c.Header == CommentHeader);
-            if (item.Tag is PlayRow r) { item.SubItems[i].Text = r.CommentLine; }
+            int i = Array.FindIndex(columns, c => c.Header == CommentHeader);
+            if (i >= 0 && item.Tag is PlayRow r) { item.SubItems[i].Text = r.CommentLine; }
         }
 
         void DeleteScreenshot()

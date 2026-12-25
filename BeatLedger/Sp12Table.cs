@@ -33,13 +33,13 @@ namespace BeatLedger
             /* Right of Lv, in the folders of ☆12 charts only */
             var normal = new ScoreColumn
             {
-                Header = "参考表N", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))),
+                Header = "参考表N", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))), ShownNote = DifficultyTables.Sp12Note,
                 Text = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) ? x.normal : null,
                 SortKey = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) && x.normalValue is double v ? v : -1,
             };
             var hard = new ScoreColumn
             {
-                Header = "参考表H", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))),
+                Header = "参考表H", Width = 85, NextToLevel = true, ShownFor = DifficultyTables.ShownForRatedLevels(() => levels, r => ratings.ContainsKey((r.SongId, r.Difficulty))), ShownNote = DifficultyTables.Sp12Note,
                 Text = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) ? x.hard : null,
                 SortKey = r => ratings.TryGetValue((r.SongId, r.Difficulty), out var x) && x.hardValue is double v ? v : -1,
             };

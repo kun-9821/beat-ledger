@@ -30,6 +30,8 @@ namespace BeatLedger.Plugins
         /// <summary>ApiVersion 2: shown only when true for the charts listed (null: always), e.g. a table of ☆12 only in the folders of
         /// ☆12 charts: DifficultyTables.ShownForRatedLevels</summary>
         public Func<IReadOnlyList<ChartRow>, bool> ShownFor { get; init; }
+        /// <summary>When a ShownFor column is shown, in the 表示設定 window as 「（…）」, e.g. "☆12 の譜面だけを出しているときのみ"; null: a general note</summary>
+        public string ShownNote { get; init; }
     }
 
     /// <summary>A folder a plugin adds to the folder tree: Condition is an SQL expression on v_chart (and the views with its columns)</summary>

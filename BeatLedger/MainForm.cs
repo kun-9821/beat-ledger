@@ -2,7 +2,7 @@ namespace BeatLedger
 {
     public class MainForm : Form
     {
-        readonly ClientSettings settings = ClientSettings.Load();
+        readonly ClientSettings settings = ColumnLayout.Attach(ClientSettings.Load());
         readonly ScoreDatabase db;
         readonly System.Windows.Forms.Timer pollTimer = new();
         ApiClient api;
@@ -489,8 +489,20 @@ namespace BeatLedger
             _ => "すべての表を1シートずつ",
         };
 
+        /// <summary>What a tab's export writes, in one short line (the export window)</summary>
+        static string ExportShort(string tab) => tab switch
+        {
+            "曲スコア一覧" or "ライバル比較" => "SP・DP の全譜面（「譜面」で選んでいる範囲）",
+            "統計" => "SP・DP の表（今の表示のまま）",
+            "プレー履歴" => "全プレイヤー・全期間のプレー",
+            "自己ベスト更新" => "全プレイヤー・全期間の更新（初記録を含む）",
+            "AC比較" => "SP・DP の全譜面とランプ対照表",
+            "狙い目" => "SP・DP のすべての狙い",
+            _ => "すべての表",
+        };
+
         /// <summary>Collects one tab's tables (on the UI thread: the views and the database are not thread safe)</summary>
-        async Task<ExcelBook> BuildBook(string tab)
+        async Task<ExcelBook> BuildBook(string tab, bool allColumns)
         {
             var book = new ExcelBook { Name = tab };
             book.Info.Add(("書き出した日時", DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
@@ -499,14 +511,15 @@ namespace BeatLedger
             if (CurrentPlayer.InfinitasId != null) { book.Info.Add(("INFINITAS ID", Names.FormatInfinitasId(CurrentPlayer.InfinitasId))); }
             var synced = db.GetSynced("all");
             if (synced.HasValue) { book.Info.Add(("データの最終取得", synced.Value.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss"))); }
+            if (tab is not ("統計" or "マスター")) { book.Info.Add(("一覧の列", allColumns ? "すべての列" : "表示している列（表示設定のとおり）")); }
             switch (tab)
             {
                 case "曲スコア一覧":
                     book.Info.Add(("対象", "全譜面（フォルダの選択に関係なく）"));
                     book.Info.Add(("SP の表示", spView.PlayerLabel));
                     book.Info.Add(("DP の表示", dpView.PlayerLabel));
-                    book.Sheets.Add(spView.ExportSheet("SP"));
-                    book.Sheets.Add(dpView.ExportSheet("DP"));
+                    book.Sheets.Add(spView.ExportSheet("SP", allColumns));
+                    book.Sheets.Add(dpView.ExportSheet("DP", allColumns));
                     break;
                 case "統計":
                     book.Info.Add(("SP の表示", spStats.PlayerLabel + (spStats.IncludeLocked ? "（分母に未解禁を含む）" : "（分母は解禁済みのみ）")));
@@ -518,25 +531,25 @@ namespace BeatLedger
                     book.Info.Add(("対象", "全フォルダ（フォルダの選択・絞り込みに関係なく）"));
                     book.Info.Add(("SP の譜面", spCompare.ScopeLabel));
                     book.Info.Add(("DP の譜面", dpCompare.ScopeLabel));
-                    book.Sheets.Add(spCompare.ExportSheet("SP"));
-                    book.Sheets.Add(dpCompare.ExportSheet("DP"));
+                    book.Sheets.Add(spCompare.ExportSheet("SP", allColumns));
+                    book.Sheets.Add(dpCompare.ExportSheet("DP", allColumns));
                     break;
                 case "AC比較":
                     book.Info.Add(("対象", "全譜面（フォルダ・絞り込みに関係なく）"));
                     book.Info.AddRange(acCompare.ExportInfo());
-                    book.Sheets.AddRange(acCompare.ExportSheets());
+                    book.Sheets.AddRange(acCompare.ExportSheets(allColumns));
                     break;
                 case "狙い目":
                     book.Info.AddRange(targets.ExportInfo());
-                    book.Sheets.AddRange(targets.ExportSheets());
+                    book.Sheets.AddRange(targets.ExportSheets(allColumns));
                     break;
                 case "プレー履歴":
                     book.Info.Add(("対象", "全プレイヤー・全期間"));
-                    book.Sheets.Add(history.ExportSheet("全プレー"));
+                    book.Sheets.Add(history.ExportSheet("全プレー", allColumns));
                     break;
                 case "自己ベスト更新":
                     book.Info.Add(("対象", "全プレイヤー・全期間（初記録を含む）"));
-                    book.Sheets.Add(pbHistory.ExportSheet("自己ベスト更新"));
+                    book.Sheets.Add(pbHistory.ExportSheet("自己ベスト更新", allColumns));
                     break;
                 case "マスター":
                     book.Sheets.AddRange(await mastersView.ExportSheets());
@@ -547,7 +560,7 @@ namespace BeatLedger
 
         async Task ExportOne(string tab)
         {
-            if (exporting) { return; }
+            if (exporting || AskExcelColumns(new[] { $"「{tab}」タブを書き出します。", "・" + ExportShort(tab) }) is not bool all) { return; }
             using var dialog = new SaveFileDialog
             {
                 Filter = "Excel ブック (*.xlsx)|*.xlsx",
@@ -555,14 +568,27 @@ namespace BeatLedger
                 InitialDirectory = ExportRoot(),
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) { return; }
-            await Export(new[] { tab }, _ => dialog.FileName, dialog.FileName);
+            await Export(new[] { tab }, _ => dialog.FileName, dialog.FileName, all);
         }
 
         async Task ExportAll()
         {
-            if (exporting) { return; }
+            if (exporting || AskExcelColumns(new[] { "全タブを書き出します（Reflux設定を除く）。", "・1タブ1ブック", @"・ドキュメント\BeatLedger\export\<日時> へ" }) is not bool all) { return; }
             var folder = Path.Combine(ExportRoot(), DateTime.Now.ToString("yyyyMMdd_HHmm"));
-            await Export(ExportTabs.Where(t => t != "マスター" || settings.ShowMastersTab).ToArray(), tab => Path.Combine(folder, ExcelExport.FileName(tab)), folder);
+            await Export(ExportTabs.Where(t => t != "マスター" || settings.ShowMastersTab).ToArray(), tab => Path.Combine(folder, ExcelExport.FileName(tab)), folder, all);
+        }
+
+        /// <summary>The export's options (before anything is collected): every column or those shown; null when canceled</summary>
+        bool? AskExcelColumns(string[] lines)
+        {
+            using var dialog = new ExcelExportDialog(lines, settings.ExcelAllColumns);
+            if (dialog.ShowDialog(this) != DialogResult.OK) { return null; }
+            if (settings.ExcelAllColumns != dialog.AllColumns)
+            {
+                settings.ExcelAllColumns = dialog.AllColumns;
+                try { settings.Save(); } catch { /* kept until the client is closed */ }
+            }
+            return dialog.AllColumns;
         }
 
         static string ExportRoot()
@@ -572,7 +598,7 @@ namespace BeatLedger
             return root;
         }
 
-        async Task Export(IEnumerable<string> tabs, Func<string, string> pathOf, string show)
+        async Task Export(IEnumerable<string> tabs, Func<string, string> pathOf, string show, bool allColumns)
         {
             exporting = true;
             miExportAll.Enabled = false;
@@ -582,7 +608,7 @@ namespace BeatLedger
                 foreach (var tab in tabs)
                 {
                     SetStatus($"Excel に書き出し中: {tab}...");
-                    var book = await WithDb(() => BuildBook(tab));
+                    var book = await WithDb(() => BuildBook(tab, allColumns));
                     var path = pathOf(tab);
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     await Task.Run(() => ExcelExport.Write(book, path));
