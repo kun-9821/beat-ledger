@@ -153,7 +153,7 @@
         /* クリアマーク and DJ LEVEL may be hidden: the mark column left of the title draws both */
         static readonly HashSet<string> RequiredColumns = new() { "曲名", "譜面", "Lv", "EXスコア" };
         /* Plugin columns with HiddenByDefault are added as they are made */
-        static readonly HashSet<string> OffColumns = new() { "アーティスト", "BPM", "登場作品", "追加日" };
+        static readonly HashSet<string> OffColumns = new() { "アーティスト", "BPM", "登場作品", "追加日", "GD" };
 
         static readonly ColumnSet<Column> SelfSet = new("scores.self", "自分のスコア", c => c.Id, c => c.Header)
         {
@@ -276,6 +276,7 @@
             C("クリア/プレー", 85, HorizontalAlignment.Right, r => r.PlayCount > 0 ? $"{r.ClearCount}/{r.PlayCount}" : "", r => r.PlayCount ?? -1),
             C("PG", 50, HorizontalAlignment.Right, r => Dash(r, r.PGreat), r => r.PGreat ?? -1),
             C("GR", 50, HorizontalAlignment.Right, r => Dash(r, r.Great), r => r.Great ?? -1),
+            C("GD", 50, HorizontalAlignment.Right, r => Dash(r, r.Good), r => r.Good ?? -1),
             C("ミスカウント", 80, HorizontalAlignment.Right, r => Played(r) ? (r.MissCount?.ToString() ?? "-") : "", r => r.MissCount ?? int.MaxValue),
             C("BAD", 50, HorizontalAlignment.Right, r => Dash(r, r.Bad), r => r.Bad ?? -1),
             C("POOR", 50, HorizontalAlignment.Right, r => Dash(r, r.Poor), r => r.Poor ?? -1),
@@ -915,6 +916,12 @@
             foreach (var r in rows) { r.DanClear = set.Contains((r.SongId, r.Difficulty)); }
         }
 
+        /// <summary>The GD column: from the plays (ScoreDatabase.FillGoods)</summary>
+        void FillGoods(List<ChartRow> rows, string me)
+        {
+            if (db.ScorePlayer(me) is string player) { db.FillGoods(rows, player); }
+        }
+
         /// <summary>The クリアマーク column: 段位Gクリア between FAILED and ASSIST CLEAR</summary>
         static string ClearMarkText(ChartRow r) => r.DanClear ? ScoreDatabase.DanClearName : r.Shown(r.ClearMark);
         static int ClearMarkKey(ChartRow r) => r.DanClear ? Array.IndexOf(Names.ClearMarks, "FAILED") * 2 + 1 : Array.IndexOf(Names.ClearMarks, r.ClearMark) * 2;
@@ -1128,6 +1135,7 @@
                 {
                     var found = db.GetCharts(playSide, And(And(folderCondition, filter), scopeCondition), rival);
                     if (dan) { MarkDanClears(found, me); }
+                    if (rival == null && !DoubleBattle.IsDb(playSide)) { FillGoods(found, me); }
                     if (!compare) { return (found, null); }
                     AttachRivals(found);
                     var folderAll = found;
@@ -1245,6 +1253,7 @@
             }
             var rows = db.GetCharts(playSide, ScopeCondition, SelectedRival);
             if (DanShown) { MarkDanClears(rows, CurrentPlayer.InfinitasId); }
+            if (SelectedRival == null && !DoubleBattle.IsDb(playSide)) { FillGoods(rows, CurrentPlayer.InfinitasId); }
             if (compare) { AttachRivals(rows); }
             var cols = Shown(rows, from).Where(c => !c.Mark).ToArray();
             return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),

@@ -24,6 +24,8 @@ namespace BeatLedger
         public int? MissCount { get; set; }
         public int? PGreat { get; set; }
         public int? Great { get; set; }
+        /// <summary>曲スコア一覧 only: GOOD of the play the PG / GR came from (ScoreDatabase.FillGoods), null when unknown</summary>
+        public int? Good { get; set; }
         public int? Bad { get; set; }
         public int? Poor { get; set; }
         /// <summary>DJ POINT of this chart, null when not played</summary>
@@ -1299,6 +1301,27 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return set;
         }
 
+
+        /// <summary>
+        /// 曲スコア一覧's GD: the game keeps no judge breakdown of the bests, and the PG / GR shown come from the play of the best EX
+        /// (bestdetail.json) while BAD / POOR may come from another play, and POOR has the empty POORs. So the GOOD of the player's
+        /// latest play of the chart with the same PG and GR (DOUBLE BATTLE and H-RANDOM aside); none when no such play is kept
+        /// </summary>
+        public void FillGoods(IEnumerable<ChartRow> rows, string infinitasId)
+        {
+            using var cmd = Command(@"SELECT song_id, difficulty, pgreat, great, good FROM play
+                WHERE infinitas_id = $id AND pgreat IS NOT NULL AND great IS NOT NULL AND good IS NOT NULL
+                  AND COALESCE(battle, 0) = 0 AND COALESCE(hran, 0) = 0
+                ORDER BY played_at");
+            Bind(cmd, ("$id", infinitasId ?? ""));
+            using var r = cmd.ExecuteReader();
+            var map = new Dictionary<(string, string, int, int), int>();
+            while (r.Read()) { map[(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3))] = r.GetInt32(4); }
+            foreach (var row in rows)
+            {
+                row.Good = row.PGreat is int pg && row.Great is int gr && map.TryGetValue((row.SongId, row.Difficulty, pg, gr), out var gd) ? gd : null;
+            }
+        }
         /// <summary>The player of the kept scores: the core's current one, else the only one with plays (null when unknown)</summary>
         public string ScorePlayer(string current)
         {
