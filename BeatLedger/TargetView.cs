@@ -64,7 +64,7 @@ namespace BeatLedger
     public sealed class TargetTab : UserControl
     {
         readonly ClientSettings settings;
-        readonly ComboBox versionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        readonly ComboBox versionBox = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 });
         readonly TargetView sp = new("SP") { Dock = DockStyle.Fill };
         readonly TargetView dp = new("DP") { Dock = DockStyle.Fill };
         ScoreDatabase db;
@@ -218,10 +218,13 @@ namespace BeatLedger
         static readonly Column[] HeadColumns =
         {
             new("曲名", 260, HorizontalAlignment.Left, t => t.Chart.Title, t => t.Chart.Title),
+            new("アーティスト", 120, HorizontalAlignment.Left, t => t.Chart.Artist, t => t.Chart.Artist),
+            new("BPM", 70, HorizontalAlignment.Right, t => t.Chart.Bpm, t => t.Chart.BpmMax),
             new("譜面", 95, HorizontalAlignment.Left, t => ColumnLayout.ChartTypeText(t.Chart.ChartType), t => Array.IndexOf(Names.ChartTypeOrder, t.Chart.ChartType)),
             new("Lv", 40, HorizontalAlignment.Right, t => t.Chart.Level.ToString(), t => t.Chart.Level),
             new("登場作品", 120, HorizontalAlignment.Left, t => t.Chart.SeriesName, t => t.Chart.SeriesNo),
             new("クリアレート", 80, HorizontalAlignment.Right, t => t.Chart.ClearRate is double v ? v.ToString("F2") + "%" : "", t => t.Chart.ClearRate ?? -1),
+            new("追加日", 80, HorizontalAlignment.Left, t => Names.AddedDate(t.Chart.AddedVersion), t => t.Chart.AddedVersion ?? ""),
             new("クリアマーク", 120, HorizontalAlignment.Left, t => t.Chart.DanClear ? ScoreDatabase.DanClearName : t.Chart.ClearMark,
                 t => t.Chart.DanClear ? Array.IndexOf(Names.ClearMarks, "FAILED") * 2 + 1 : Array.IndexOf(Names.ClearMarks, t.Chart.ClearMark) * 2),
             new("DJ LEVEL", 75, HorizontalAlignment.Left, t => t.Chart.DjLevel, t => Array.IndexOf(Names.DjLevels, t.Chart.DjLevel)),
@@ -267,7 +270,7 @@ namespace BeatLedger
         static readonly ColumnSet<Column> TargetSet = new("target", "狙い目", c => c.Header)
         {
             Required = new HashSet<string> { "曲名", "譜面", "Lv", "クリアマーク", "DJ LEVEL", "EXスコア" },
-            Off = new HashSet<string> { "登場作品" },
+            Off = new HashSet<string> { "アーティスト", "BPM", "登場作品", "追加日" },
             Note = c => AcColumns.Contains(c) ? "AC再現の一覧のみ" : DeadColumns.Contains(c) ? "途中落ちの一覧のみ" : null,
             Columns = () => ExportColumns,
         };

@@ -12,7 +12,13 @@ namespace BeatLedger
     public sealed class PbHistoryView : UserControl
     {
         record Column(string Header, int Width, HorizontalAlignment Align, Func<PbUpdate, string> Text, Func<PbUpdate, IComparable> Key,
-            Func<PbUpdate, Color?> Back = null, Func<PbUpdate, bool> Dim = null);
+            Func<PbUpdate, Color?> Back = null, Func<PbUpdate, bool> Dim = null)
+        {
+            /// <summary>The text in the Excel sheet when it differs from the list's (日時: the list groups the rows by day)</summary>
+            public Func<PbUpdate, string> SheetText { get; init; }
+        }
+
+        static string N(int? v) => v?.ToString() ?? "";
 
         /// <summary>Background of a raised lamp, by the new lamp</summary>
         static readonly Dictionary<string, Color> LampColors = new()
@@ -35,9 +41,13 @@ namespace BeatLedger
 
         static readonly Column[] Columns =
         {
-            new("日時", 120, HorizontalAlignment.Left, u => u.Local.ToString("yyyy/MM/dd HH:mm"), u => u.Local),
+            /* The day is the group's heading: the time only (the Excel sheet has no groups: the date too) */
+            new("日時", 60, HorizontalAlignment.Left, u => u.Local.ToString("HH:mm"), u => u.Local) { SheetText = u => u.Local.ToString("yyyy/MM/dd HH:mm") },
             new("画像", 40, HorizontalAlignment.Center, u => ScreenshotStore.Has(u.Play) ? "○" : "", u => ScreenshotStore.Has(u.Play)),
             new("曲名", 230, HorizontalAlignment.Left, u => u.Play.Title, u => u.Play.Title),
+            new("アーティスト", 120, HorizontalAlignment.Left, u => u.Play.Chart?.Artist ?? "", u => u.Play.Chart?.Artist ?? ""),
+            new("BPM", 70, HorizontalAlignment.Right, u => u.Play.Chart?.Bpm ?? "", u => u.Play.Chart?.BpmMax ?? -1),
+            new("登場作品", 120, HorizontalAlignment.Left, u => u.Play.Chart?.SeriesName ?? "", u => u.Play.Chart?.SeriesNo ?? -1),
             new("譜面", 50, HorizontalAlignment.Left, u => u.Play.DifficultyLabel, u => u.Play.DifficultyLabel),
             new("DB部門", 60, HorizontalAlignment.Left, u => u.Play.DbCategory == null ? "" : DoubleBattle.Name(u.Play.DbCategory),
                 u => u.Play.DbCategory == null ? -1 : Array.FindIndex(DoubleBattle.Categories, c => c.code == u.Play.DbCategory)),
@@ -53,12 +63,31 @@ namespace BeatLedger
             /* The player's comment on the play (PlayComments), on one line */
             new(CommentHeader, 180, HorizontalAlignment.Left, u => u.Play.CommentLine, u => u.Play.CommentLine),
             new("オプション", 230, HorizontalAlignment.Left, u => u.Play.Options, u => u.Play.Options),
+            /* The play's details, as in プレー履歴 */
+            new("PG", 45, HorizontalAlignment.Right, u => N(u.Play.PGreat), u => u.Play.PGreat ?? -1),
+            new("GR", 45, HorizontalAlignment.Right, u => N(u.Play.Great), u => u.Play.Great ?? -1),
+            new("GD", 40, HorizontalAlignment.Right, u => N(u.Play.Good), u => u.Play.Good ?? -1),
+            new("BD", 40, HorizontalAlignment.Right, u => N(u.Play.Bad), u => u.Play.Bad ?? -1),
+            new("PR", 40, HorizontalAlignment.Right, u => N(u.Play.Poor), u => u.Play.Poor ?? -1),
+            new("CB", 40, HorizontalAlignment.Right, u => N(u.Play.ComboBreak), u => u.Play.ComboBreak ?? -1),
+            new("FAST", 45, HorizontalAlignment.Right, u => N(u.Play.Fast), u => u.Play.Fast ?? -1),
+            new("SLOW", 45, HorizontalAlignment.Right, u => N(u.Play.Slow), u => u.Play.Slow ?? -1),
+            new("ゲージ", 50, HorizontalAlignment.Right, u => u.Play.GaugePercent.HasValue ? u.Play.GaugePercent + "%" : "", u => u.Play.GaugePercent ?? -1),
+            new("途中終了", 60, HorizontalAlignment.Left, u => PlayEnd.Label(u.Play), u => PlayEnd.Label(u.Play)),
+            new("終了位置", 120, HorizontalAlignment.Left, u => u.Play.EndText,
+                u => u.Play.EndNote is int n && u.Play.Notes is int all ? all - n : int.MinValue),
+            new("ノーツ", 50, HorizontalAlignment.Right, u => N(u.Play.Notes), u => u.Play.Notes ?? -1),
+            new("アシスト除外", 130, HorizontalAlignment.Left, u => u.Play.Assisted?.Label ?? "", u => u.Play.Assisted?.Removed ?? -1),
+            new("正味ノーツ", 70, HorizontalAlignment.Right, u => u.Play.Assisted is { } a ? (a.Estimated ? "≈" : "") + a.Net : "", u => u.Play.Assisted?.Net ?? -1),
             new("プレイヤー", 130, HorizontalAlignment.Left, u => Names.FormatInfinitasId(u.Play.InfinitasId), u => u.Play.InfinitasId ?? ""),
+            /* Not play data */
+            new("クリアレート", 80, HorizontalAlignment.Right, u => u.Play.Chart?.ClearRate is double r ? r.ToString("F2") + "%" : "", u => u.Play.Chart?.ClearRate ?? -1),
+            new("追加日", 80, HorizontalAlignment.Left, u => Names.AddedDate(u.Play.Chart?.AddedVersion), u => u.Play.Chart?.AddedVersion ?? ""),
         };
 
         readonly TreeView tree = new() { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
         readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true };
-        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        readonly ComboBox player = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 });
         readonly ComboBox side = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
         readonly TextBox search = new() { Width = 200, PlaceholderText = "曲名で絞り込み" };
         readonly CheckBox chkLamp = new() { Text = "クリアランプ", AutoSize = true, Checked = true, Padding = new Padding(6, 4, 0, 0) };
@@ -83,6 +112,11 @@ namespace BeatLedger
         static readonly ColumnSet<Column> PbSet = new("pb", "自己ベスト更新", c => c.Header)
         {
             Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", "DJ LEVEL", "EXスコア" },
+            Off = new HashSet<string>
+            {
+                "アーティスト", "BPM", "登場作品", "比較元", "プレイヤー", "PG", "GR", "GD", "BD", "PR", "CB", "FAST", "SLOW", "ゲージ", "途中終了", "終了位置",
+                "ノーツ", "アシスト除外", "正味ノーツ", "クリアレート", "追加日",
+            },
             Columns = () => Columns,
         };
 
@@ -234,6 +268,7 @@ namespace BeatLedger
                 {
                     var baselines = db.GetBaselines();
                     var found = Compute(db.GetPlays(id, null, null, null, null, null), baselines);
+                    AttachCharts(found);
                     var ids = db.GetPlayers();
                     var basePlayer = id ?? me ?? (ids.Count == 1 ? ids[0] : null);
                     return (found, basePlayer != null && baselines.takenAt.TryGetValue(basePlayer, out var at)
@@ -342,9 +377,16 @@ namespace BeatLedger
         {
             var rows = db == null ? new List<PbUpdate>()
                 : Compute(db.GetPlays(null, null, null, null, null, null), db.GetBaselines()).OrderByDescending(u => u.Play.Time).ToList();
+            if (db != null) { AttachCharts(rows); }
             var cols = all ? PbSet.All(Columns) : columns;
             return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
-                rows.Select(u => cols.Select(c => c.Text(u) ?? "").ToArray()));
+                rows.Select(u => cols.Select(c => (c.SheetText ?? c.Text)(u) ?? "").ToArray()));
+        }
+
+        /// <summary>The song information of the extra columns (アーティスト, BPM, ...), on the reading thread</summary>
+        void AttachCharts(List<PbUpdate> rows)
+        {
+            db.AttachCharts(rows.Select(u => u.Play));
         }
 
         /// <summary>The player a baseline is for: the selected one, else the current player, else the only player of the history</summary>

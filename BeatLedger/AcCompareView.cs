@@ -12,7 +12,7 @@ namespace BeatLedger
         readonly Label importInfo = new() { AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = SystemColors.GrayText };
         readonly CheckBox chkNormalize = new() { Text = "曲名を正規化しても照合", AutoSize = true, Padding = new Padding(8, 4, 0, 0) };
         readonly ToolTip infoTip = new() { AutoPopDelay = 30000 };
-        readonly ComboBox versionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        readonly ComboBox versionBox = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 });
         readonly Button btnDelete = new() { Text = "削除...", AutoSize = true };
         ScoreDatabase db;
         List<AcImportInfo> imports = new();
@@ -622,6 +622,7 @@ namespace BeatLedger
                 (shown, counts, record) = await db.ReadAsync(() =>
                 {
                     var rows = db.GetAcCharts(PlaySide, ver, condition, filter);
+                    db.AttachCharts(rows);
                     var folderAll = db.GetAcCharts(PlaySide, ver, condition, scopeCond);
                     return (rows, AcCounts.Of(folderAll, hidden).Text, AcRecord.Of(folderAll, hidden, played).Text);
                 });
@@ -663,7 +664,13 @@ namespace BeatLedger
         /// <summary>Every chart of the side (whatever folder or filter is selected), for Excel</summary>
         public ExcelSheet ExportList(string name, bool all = false) => list.ExportSheet(name, AllRows(), all);
 
-        List<AcChartRow> AllRows() => HasData ? db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond) + " " + PlayedCond + " " + ScopeCond) : new List<AcChartRow>();
+        List<AcChartRow> AllRows()
+        {
+            if (!HasData) { return new List<AcChartRow>(); }
+            var rows = db.GetAcCharts(PlaySide, acVer.Value, null, Presets[0].Sql(InfCond, AcCond) + " " + PlayedCond + " " + ScopeCond);
+            db.AttachCharts(rows);
+            return rows;
+        }
 
         public ExcelSheet ExportCross(string name)
         {
@@ -735,7 +742,7 @@ namespace BeatLedger
             {
                 "曲名", "譜面", "INF Lv", "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC Lv", "AC クリアマーク", "AC DJ LEVEL", "AC EX",
             },
-            Off = new HashSet<string> { "登場作品" },
+            Off = new HashSet<string> { "アーティスト", "BPM", "登場作品", "クリアレート", "追加日" },
         };
 
         /// <summary>The 表示設定 window of AC比較 (SP / DP and the lamp table's chart lists share the columns)</summary>
@@ -794,6 +801,8 @@ namespace BeatLedger
             allColumns = new Column[]
             {
                 new("曲名", 220, HorizontalAlignment.Left, r => r.Title, r => r.Title),
+                new("アーティスト", 120, HorizontalAlignment.Left, r => r.Artist ?? "", r => r.Artist ?? ""),
+                new("BPM", 70, HorizontalAlignment.Right, r => r.Chart?.Bpm ?? "", r => r.Chart?.BpmMax ?? -1),
                 new("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
                 new("譜面", 95, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
                 new("INF Lv", 50, HorizontalAlignment.Right, r => r.InInf ? r.Level?.ToString() : "", r => r.InInf ? r.Level ?? -1 : -1),
@@ -813,6 +822,8 @@ namespace BeatLedger
                 new("照合", 95, HorizontalAlignment.Left, r => MatchJa(r.AcMatch), r => r.AcMatch ?? ""),
                 /* The arcade score was changed by hand (AcScoreEditDialog) */
                 new("AC 手編集", 65, HorizontalAlignment.Center, r => r.AcEdited ? "✎" : "", r => r.AcEdited ? 0 : 1),
+                new("クリアレート", 80, HorizontalAlignment.Right, r => r.Chart?.ClearRate is double v ? v.ToString("F2") + "%" : "", r => r.Chart?.ClearRate ?? -1),
+                new("追加日", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.Chart?.AddedVersion), r => r.Chart?.AddedVersion ?? ""),
             };
             AcSet.Columns ??= () => allColumns;
             SetColumns();

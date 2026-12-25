@@ -66,6 +66,8 @@ namespace BeatLedger
     {
         /// <summary>INFINITAS song, null for arcade songs INFINITAS doesn't have</summary>
         public string SongId { get; set; }
+        /// <summary>The INF chart's song information for the extra columns (ScoreDatabase.AttachCharts), null for AC-only charts or when not read</summary>
+        public ChartInfo Chart { get; set; }
         public string Difficulty { get; set; }
         public string ChartType { get; set; }
         public string Title { get; set; }
@@ -140,6 +142,18 @@ namespace BeatLedger
         public string EndText => $"{EndNote}/{Notes}{(EndMeasure is int m and > 0 ? $"（{m}小節）" : "")}";
     }
 
+    /// <summary>A chart's song information that is not play data (ScoreDatabase.GetChartInfos)</summary>
+    public sealed class ChartInfo
+    {
+        public string Artist { get; init; }
+        public string Bpm { get; init; }
+        public int BpmMax { get; init; }
+        public int SeriesNo { get; init; }
+        public string SeriesName { get; init; }
+        public double? ClearRate { get; init; }
+        public string AddedVersion { get; init; }
+    }
+
     /// <summary>One play of the play table</summary>
     public class PlayRow
     {
@@ -201,6 +215,8 @@ namespace BeatLedger
         public string ResultKind { get; set; }
         /// <summary>DOUBLE BATTLE category code (DoubleBattle.Categories), null for other plays</summary>
         public string DbCategory { get; set; }
+        /// <summary>The chart's song information for the lists' extra columns (ScoreDatabase.AttachCharts), null when not read</summary>
+        public ChartInfo Chart { get; set; }
         /// <summary>DOUBLE BATTLE: the lamp the game showed (Lamp is the client's, AUTO SCRATCH counted as no assist)</summary>
         public string GameLamp { get; set; }
         public string Assist { get; set; }
@@ -1321,6 +1337,50 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             {
                 row.Good = row.PGreat is int pg && row.Great is int gr && map.TryGetValue((row.SongId, row.Difficulty, pg, gr), out var gd) ? gd : null;
             }
+        }
+
+        /// <summary>
+        /// Song and chart information that is not play data, for lists of plays (the 自己ベスト更新 tab's extra columns), by song and
+        /// difficulty: one scan of the charts, without the scores
+        /// </summary>
+        public Dictionary<(string song, string diff), ChartInfo> GetChartInfos()
+        {
+            using var cmd = Command(@"SELECT c.song_id, c.difficulty, s.artist, c.bpm, c.bpm_max, s.series_no,
+                    COALESCE(se.name, 'Ver.' || s.series_no), cr.rate, c.added_version
+                FROM chart c
+                JOIN song s ON s.song_id = c.song_id
+                LEFT JOIN series se ON se.series_no = s.series_no
+                LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficulty");
+            using var r = cmd.ExecuteReader();
+            var map = new Dictionary<(string, string), ChartInfo>();
+            while (r.Read())
+            {
+                map[(r.GetString(0), r.GetString(1))] = new ChartInfo
+                {
+                    Artist = r.IsDBNull(2) ? "" : r.GetString(2),
+                    Bpm = r.IsDBNull(3) ? "" : r.GetString(3),
+                    BpmMax = r.IsDBNull(4) ? 0 : r.GetInt32(4),
+                    SeriesNo = r.GetInt32(5),
+                    SeriesName = r.GetString(6),
+                    ClearRate = r.IsDBNull(7) ? null : r.GetDouble(7),
+                    AddedVersion = r.IsDBNull(8) ? null : r.GetString(8),
+                };
+            }
+            return map;
+        }
+
+        /// <summary>Sets each play's Chart (the song information of the lists' extra columns)</summary>
+        public void AttachCharts(IEnumerable<PlayRow> plays)
+        {
+            var infos = GetChartInfos();
+            foreach (var p in plays) { p.Chart = infos.GetValueOrDefault((p.SongId, p.Difficulty)); }
+        }
+
+        /// <summary>Sets each AC comparison row's Chart (the INF chart's song information)</summary>
+        public void AttachCharts(IEnumerable<AcChartRow> rows)
+        {
+            var infos = GetChartInfos();
+            foreach (var r in rows) { r.Chart = infos.GetValueOrDefault((r.SongId, r.Difficulty)); }
         }
         /// <summary>The player of the kept scores: the core's current one, else the only one with plays (null when unknown)</summary>
         public string ScorePlayer(string current)

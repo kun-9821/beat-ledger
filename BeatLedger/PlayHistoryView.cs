@@ -19,6 +19,9 @@ namespace BeatLedger
             new("日時", 140, HorizontalAlignment.Left, r => r.Time.ToLocalTime().ToString("yyyy/MM/dd HH:mm"), r => r.Time),
             new("画像", 40, HorizontalAlignment.Center, r => ScreenshotStore.Has(r) ? "○" : "", r => ScreenshotStore.Has(r)),
             new("曲名", 230, HorizontalAlignment.Left, r => r.Title, r => r.Title),
+            new("アーティスト", 120, HorizontalAlignment.Left, r => r.Chart?.Artist ?? "", r => r.Chart?.Artist ?? ""),
+            new("BPM", 70, HorizontalAlignment.Right, r => r.Chart?.Bpm ?? "", r => r.Chart?.BpmMax ?? -1),
+            new("登場作品", 120, HorizontalAlignment.Left, r => r.Chart?.SeriesName ?? "", r => r.Chart?.SeriesNo ?? -1),
             new("譜面", 50, HorizontalAlignment.Left, r => r.DifficultyLabel, r => r.DifficultyLabel),
             /* DOUBLE BATTLE category (DoubleBattle) */
             new("DB部門", 60, HorizontalAlignment.Left, r => r.DbCategory == null ? "" : DoubleBattle.Name(r.DbCategory),
@@ -48,10 +51,13 @@ namespace BeatLedger
             new("正味ノーツ", 70, HorizontalAlignment.Right, r => r.Assisted is { } a ? (a.Estimated ? "≈" : "") + a.Net : "", r => r.Assisted?.Net ?? -1),
             new("オプション", 230, HorizontalAlignment.Left, r => r.Options, r => r.Options),
             new("プレイヤー", 130, HorizontalAlignment.Left, r => Names.FormatInfinitasId(r.InfinitasId), r => r.InfinitasId ?? ""),
+            /* Not play data */
+            new("クリアレート", 80, HorizontalAlignment.Right, r => r.Chart?.ClearRate is double v ? v.ToString("F2") + "%" : "", r => r.Chart?.ClearRate ?? -1),
+            new("追加日", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.Chart?.AddedVersion), r => r.Chart?.AddedVersion ?? ""),
         };
 
         readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true };
-        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        readonly ComboBox player = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 });
         readonly ComboBox period = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
         /// <summary>From / to day of the period (both ends included). Unchecked = open. Typed or picked from the calendar</summary>
         readonly DateTimePicker fromDay = DayPicker(), toDay = DayPicker();
@@ -68,9 +74,13 @@ namespace BeatLedger
         /* The columns shown, as chosen in the 表示設定 window */
         Column[] columns;
 
+        /* The song information (ScoreDatabase.AttachCharts): off at first, read only when one of them is shown */
+        static readonly HashSet<string> ChartInfoColumns = new() { "アーティスト", "BPM", "登場作品", "クリアレート", "追加日" };
+
         static readonly ColumnSet<Column> PlaySet = new("plays", "プレー履歴", c => c.Header)
         {
             Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", "DJ LEVEL", "EXスコア" },
+            Off = ChartInfoColumns,
             Columns = () => Columns,
         };
 
@@ -227,6 +237,7 @@ namespace BeatLedger
             var rows = db.GetPlays(((PlayerItem)player.SelectedItem).Id, from?.ToUniversalTime(),
                 fixedSong != null || side.SelectedIndex == 0 ? null : (string)side.SelectedItem,
                 fixedSong == null ? search.Text : null, fixedSong, fixedDifficulty, to?.AddDays(1).ToUniversalTime(), fixedDbCategory);
+            if (columns.Any(c => ChartInfoColumns.Contains(c.Header))) { db.AttachCharts(rows); }
             list.BeginUpdate();
             list.Items.Clear();
             list.Items.AddRange(rows.Select(r =>
@@ -247,6 +258,7 @@ namespace BeatLedger
         public ExcelSheet ExportSheet(string name, bool all = false)
         {
             var rows = db?.GetPlays(null, null, null, null, null, null) ?? new List<PlayRow>();
+            if (db != null) { db.AttachCharts(rows); }
             var cols = all ? PlaySet.All(Columns) : columns;
             return new ExcelSheet(name, cols.Select(c => c.Header), cols.Select(c => c.Align == HorizontalAlignment.Right),
                 rows.Select(r => cols.Select(c => c.Text(r) ?? "").ToArray()));

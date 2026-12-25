@@ -21,7 +21,7 @@
         bool firstLoad = true;
         List<ChartRow> allRows = new();
         List<RivalInfo> rivals = new();
-        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+        readonly ComboBox player = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 });
         int? SelectedRival => player.SelectedItem is RivalInfo rv ? rv.Index : (int?)null;
         /* As of a past day: the day (null = now) and the player whose history it is */
         readonly DateTimePicker asOfPicker = new() { Format = DateTimePickerFormat.Short, Width = 135 };

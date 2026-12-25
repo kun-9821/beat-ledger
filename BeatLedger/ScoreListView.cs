@@ -13,9 +13,9 @@
         readonly TreeView tree;
         readonly ListView list;
         readonly Label summary;
-        readonly ComboBox player = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+        readonly ComboBox player = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 });
         /* Compare mode: the rival compared with, the filter and its buttons, the win / lose / draw table, the tree's bars */
-        readonly ComboBox rivalBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+        readonly ComboBox rivalBox = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 });
         RivalCompare.Filter rivalFilter = RivalCompare.Filter.Default;
         SegmentedButtons targetButtons, clearButtons, scoreButtons, joinButtons, djpButtons, treeAxisButtons;
         /* The filter row's EX score / clear lamp part and its DJP part (shown in the DJP mode instead) */
