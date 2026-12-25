@@ -51,7 +51,8 @@ namespace BeatLedger
         readonly ToolStripMenuItem miExportTab = new("このタブをExcelに書き出し(&E)...");
         readonly ToolStripMenuItem miExportAll = new("全タブをExcelに書き出し(&A)...");
         readonly ToolStripMenuItem miExportHtml = new("HTMLエクスポート(&H)...");
-        readonly ToolStripMenuItem miCsv = new("公式CSV(&O)");
+        readonly ToolStripMenuItem miCsv = new("INFINITAS の公式CSV(&O)");
+        readonly ToolStripMenuItem miAcCsv = new("AC のスコアCSV(&C)");
         readonly ToolStripMenuItem miDoubleBattle = new("DOUBLE BATTLE を表示(&D)") { CheckOnClick = true };
         readonly ToolStripMenuItem miMasters = new("マスタータブを表示(&T)") { CheckOnClick = true };
         readonly ToolStripMenuItem miMenuBar = new("メニューバーを表示(&M)") { CheckOnClick = true };
@@ -244,6 +245,8 @@ namespace BeatLedger
             mainTabs.TabPages.Add(targetPage);
             mainTabs.TabPages.Add(SidePage("ライバル比較", spCompare, dpCompare));
             acCompare = new AcCompareTab(settings) { Dock = DockStyle.Fill };
+            /* The ファイル menu is made before the tabs: its AC のスコアCSV items here */
+            acCompare.FillMenu(miAcCsv);
             acCompare.Status += SetStatus;
             var acPage = new TabPage("AC比較");
             acPage.Controls.Add(acCompare);
@@ -324,7 +327,7 @@ namespace BeatLedger
             var file = new ToolStripMenuItem("ファイル(&F)");
             file.DropDownItems.AddRange(new ToolStripItem[]
             {
-                miExportHtml, new ToolStripSeparator(), miExportTab, miExportAll, new ToolStripSeparator(), miCsv, new ToolStripSeparator(),
+                miExportHtml, new ToolStripSeparator(), miExportTab, miExportAll, new ToolStripSeparator(), miCsv, miAcCsv, new ToolStripSeparator(),
                 new ToolStripMenuItem("終了(&X)", null, (_, _) => Close()),
             });
             /* このタブ: the shown tab, named in the item (none for Reflux設定 and the plugins' tabs) */

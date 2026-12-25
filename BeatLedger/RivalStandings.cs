@@ -219,7 +219,7 @@ namespace BeatLedger
             }
             if (rivals.Count == 0)
             {
-                TextRenderer.DrawText(g, "ライバルがいません（ゲームのライバルは同期で入ります。他の人の公式CSVは「ファイル」→「公式CSV」から取り込めます）",
+                TextRenderer.DrawText(g, "ライバルがいません（ゲームのライバルは同期で入ります。他の人の公式CSVは「ファイル」→「INFINITAS の公式CSV」から取り込めます）",
                     Font, new Rectangle(Px(8), HeaderHeight, Width, RowHeight), SystemColors.GrayText, Flags);
                 g.DrawLine(line, 0, Height - 1, Width, Height - 1);
                 return;

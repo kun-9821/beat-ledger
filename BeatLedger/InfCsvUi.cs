@@ -142,7 +142,7 @@ namespace BeatLedger
                 }
                 if (me.Contains(id) && MessageBox.Show(owner,
                         $"{Path.GetFileName(path)} は自分（{Names.FormatInfinitasId(id)}）の CSV です。CSVライバルとして取り込みますか？\n" +
-                        "（自分の過去の履歴を埋めるなら、上の「公式CSV」ボタンの「自分の公式CSVを取り込む」です）",
+                        "（自分の過去の履歴を埋めるなら、メニューの「ファイル」→「INFINITAS の公式CSV」の「自分の公式CSVを取り込む」です）",
                         "公式CSVの取り込み", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) { continue; }
                 if (!names.TryGetValue(id, out var name))
                 {

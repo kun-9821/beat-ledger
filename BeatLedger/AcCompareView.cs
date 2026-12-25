@@ -13,7 +13,6 @@ namespace BeatLedger
         readonly CheckBox chkNormalize = new() { Text = "曲名を正規化しても照合", AutoSize = true, Padding = new Padding(8, 4, 0, 0) };
         readonly ToolTip infoTip = new() { AutoPopDelay = 30000 };
         readonly ComboBox versionBox = DropDownFit.Attach(new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 });
-        readonly Button btnDelete = new() { Text = "削除...", AutoSize = true };
         ScoreDatabase db;
         List<AcImportInfo> imports = new();
         bool filling;
@@ -33,15 +32,8 @@ namespace BeatLedger
         public AcCompareTab(ClientSettings settings)
         {
             this.settings = settings;
-            var btnImport = new Button { Text = "CSVを取り込む...", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
-            var btnFolder = new Button { Text = "フォルダから取り込む...", AutoSize = true };
-            var btnMatch = new Button { Text = "曲の照合を確認...", AutoSize = true };
-            infoTip.SetToolTip(btnImport, "KONAMI のサイトからダウンロードした AC のスコア CSV（SP・DP）を取り込みます");
-            infoTip.SetToolTip(btnDelete, "選んでいる AC のバージョンの取り込みを削除します");
-            btnImport.Click += (_, _) => Import();
-            btnFolder.Click += (_, _) => ImportFolder();
+            var btnMatch = new Button { Text = "曲の照合を確認...", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
             btnMatch.Click += (_, _) => ShowMatches();
-            btnDelete.Click += (_, _) => DeleteVersion();
             versionBox.SelectedIndexChanged += (_, _) =>
             {
                 if (filling) { return; }
@@ -49,9 +41,6 @@ namespace BeatLedger
                 try { settings.Save(); } catch (Exception e) { Status?.Invoke($"設定の保存に失敗: {e.Message}"); }
                 ShowVersion();
             };
-            new ToolTip().SetToolTip(btnFolder,
-                "選んだフォルダの下（サブフォルダも）にある …_sp_score.csv・…_dp_score.csv をすべて取り込みます。\n" +
-                "AC のバージョンは CSV の中身（いちばん新しい曲のバージョン）で決まるので、フォルダ名は何でもかまいません。");
             chkNormalize.Checked = settings.AcNormalizeTitles;
             chkNormalize.CheckedChanged += (_, _) =>
             {
@@ -63,12 +52,12 @@ namespace BeatLedger
                 "OFF（初期値）: INF の曲名か music-alias.tsv の別名と完全に一致したものだけを同じ曲とみなします。\n" +
                 "ON: 全角英数字・波ダッシュ・ダッシュ・三点リーダなどをそろえてからも比べます（照合の確認画面で「機械的な正規化」と表示）。");
 
-            /* One row (wraps only when the window is narrow): the version, then the import operations */
+            /* One row (wraps only when the window is narrow): the version and the matching (importing and deleting are in the ファイル menu) */
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(2, 2, 2, 0), WrapContents = true };
             bar.Controls.AddRange(new Control[]
             {
-                new Label { Text = "比べる AC:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox, btnDelete,
-                btnImport, btnFolder, btnMatch, chkNormalize,
+                new Label { Text = "比べる AC:", AutoSize = true, Padding = new Padding(4, 7, 0, 0) }, versionBox,
+                btnMatch, chkNormalize,
                 ColumnLayout.Button(() => AcChartList.OpenDisplaySettings(FindForm()), new Padding(12, 3, 3, 3)), importInfo,
             });
 
@@ -127,11 +116,10 @@ namespace BeatLedger
         Task ShowVersion()
         {
             var ver = SelectedVersion;
-            btnDelete.Enabled = ver != null;
             var files = imports.Where(i => i.VersionNo == ver).ToList();
             /* Short on the row (the date of the last play), the rest in the tooltip */
             importInfo.Text = ver == null
-                ? "AC のスコア CSV はまだ取り込まれていません"
+                ? "AC のスコア CSV はまだ取り込まれていません（メニューの「ファイル」→「AC のスコアCSV」から取り込めます）"
                 : string.Join("　", files.Select(i => $"{i.Side} 最終プレー {DateOnly(i.NewestPlay)}"));
             var detail = ver == null
                 ? "KONAMI のサイトの「スコアデータのダウンロード」の SP・DP の CSV を取り込んでください"
@@ -146,6 +134,32 @@ namespace BeatLedger
             return Task.WhenAll(new[] { sp, dp }.Select(v => v.SetVersion(db, ver, ver == null ? null : VersionName(ver.Value), files.Any(i => i.Side == v.PlaySide))));
         }
 
+
+        /// <summary>The AC のスコアCSV submenu of the ファイル menu: importing (files, a folder) and deleting the version selected here</summary>
+        public void FillMenu(ToolStripMenuItem parent)
+        {
+            if (parent.DropDown is ToolStripDropDownMenu dd) { dd.ShowItemToolTips = true; }
+            parent.DropDownItems.Add(new ToolStripMenuItem("CSVを取り込む...", null, (_, _) => Import())
+            {
+                ToolTipText = "・KONAMI のサイトからダウンロードした AC のスコア CSV（SP・DP）を取り込みます",
+            });
+            parent.DropDownItems.Add(new ToolStripMenuItem("フォルダから取り込む...", null, (_, _) => ImportFolder())
+            {
+                ToolTipText = "・選んだフォルダの下（サブフォルダも）の …_sp_score.csv・…_dp_score.csv をすべて取り込みます\n" +
+                              "・AC のバージョンは CSV の中身で決まるので、フォルダ名は何でもかまいません",
+            });
+            parent.DropDownItems.Add(new ToolStripSeparator());
+            var delete = new ToolStripMenuItem("削除...", null, (_, _) => DeleteVersion());
+            parent.DropDownItems.Add(delete);
+            /* The version selected in the AC比較 tab, named in the item */
+            parent.DropDownOpening += (_, _) =>
+            {
+                var ver = SelectedVersion;
+                delete.Enabled = ver != null;
+                delete.Text = ver == null ? "削除..." : $"「{VersionName(ver.Value)}」の取り込みを削除...";
+                delete.ToolTipText = "・AC比較タブの「比べる AC」で選んでいるバージョンの取り込みを削除します";
+            };
+        }
         bool CanImport()
         {
             if (db == null) { return false; }
@@ -496,7 +510,7 @@ namespace BeatLedger
             if (!HasData)
             {
                 sideSummary.Text = acVer == null
-                    ? "AC のスコア CSV を取り込むと、ここに INF と AC の比較が出ます"
+                    ? "AC のスコア CSV を取り込むと、ここに INF と AC の比較が出ます（メニューの「ファイル」→「AC のスコアCSV」）"
                     : $"{acVerName} の {PlaySide} の CSV は取り込まれていません";
                 await RebuildTreeAsync();
                 return;
