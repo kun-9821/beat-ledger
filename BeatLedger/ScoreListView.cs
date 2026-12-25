@@ -768,6 +768,12 @@
                         : r.Rivals != null && r.Rivals.TryGetValue(idx, out var s) && s.lamp is "F" or "EX" or "FC" or "PFC"),
             };
             Disposed += (_, _) => listLamps.Dispose();
+            /* A header dragged: the column moved in the set shown now (the mark column stays first) */
+            ColumnLayout.AttachHeaderDrag(list, () =>
+            {
+                SelfSet.Columns = () => OwnColumns.Where(c => !c.Mark).ToArray();
+                return CurrentSet;
+            }, i => columns != null && i < columns.Length && !columns[i].Mark ? columns[i].Id : null);
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.ChartMenuItems,
                 () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as ChartRow : null, FindForm);

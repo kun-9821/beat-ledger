@@ -319,12 +319,8 @@ namespace BeatLedger
             miExportTab.Click += async (_, _) => { if (ExportTabOf(mainTabs.SelectedTab) is string tab) { await ExportOne(tab); } };
             miExportAll.ToolTipText = "全タブ（Reflux設定を除く）を、1タブ1ブックで ドキュメント\\BeatLedger\\export\\<日時> に書き出します";
             miExportAll.Click += async (_, _) => await ExportAll();
-            miCsv.DropDown = csvUi.OwnMenu();
-            miCsv.ToolTipText =
-                "KONAMI の公式サイトの INFINITAS のスコア CSV:\n" +
-                "・自分の CSV を取り込むと、統計の「時点」で履歴の始まりより前の日付も見られます（最終スコア更新時刻から）\n" +
-                "・他の人の CSV を CSVライバルとして取り込むと、ライバル比較に並びます（ゲームのライバルとは別。削除もここから）\n" +
-                "・自分とゲームのライバルのスコアを、公式に似せた形式（公式風CSV）で書き出せます（コマンドライン: BeatLedger.exe --export-csv）";
+            csvUi.FillMenu(miCsv);
+            /* No tooltip on the item itself: it covered the submenu (the items have their own) */
             var file = new ToolStripMenuItem("ファイル(&F)");
             file.DropDownItems.AddRange(new ToolStripItem[]
             {

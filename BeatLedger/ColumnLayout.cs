@@ -253,6 +253,44 @@ namespace BeatLedger
         };
         #endregion
 
+
+        /// <summary>
+        /// Dragging a column header moves the column as the 表示設定 window would: the native move is undone, the new place is saved
+        /// in the column set (next to its new neighbor; hidden columns keep their places) and the views make their columns again, so the
+        /// copies, the Excel sheets and the window keep the order shown. The first fixedLeading columns (the mark column) stay where they are
+        /// </summary>
+        /// <param name="set">The set of the columns shown now</param>
+        /// <param name="idAt">The set's id of the column at an index of the list, null for a column not in the set</param>
+        public static void AttachHeaderDrag(ListView list, Func<IColumnSet> set, Func<int, string> idAt)
+        {
+            list.AllowColumnReorder = true;
+            list.ColumnReordered += (_, e) =>
+            {
+                e.Cancel = true;
+                int from = e.OldDisplayIndex, to = e.NewDisplayIndex;
+                if (from == to || settings == null) { return; }
+                /* The columns are made in display order: an index of the list is its display index */
+                var ids = Enumerable.Range(0, list.Columns.Count).Select(idAt).ToList();
+                if (ids[from] is not string moved || ids[to] == null) { return; }
+                ids.RemoveAt(from);
+                ids.Insert(to, moved);
+                var shown = ids.Where(x => x != null).ToList();
+                int at = shown.IndexOf(moved);
+                var target = set();
+                if (target == null) { return; }
+                var choices = target.Choices();
+                var item = choices.FirstOrDefault(c => c.Id == moved);
+                if (item == null) { return; }
+                choices.Remove(item);
+                /* After the column now before it, else before the column now after it */
+                int place = at > 0 ? choices.FindIndex(c => c.Id == shown[at - 1]) + 1
+                    : at + 1 < shown.Count ? choices.FindIndex(c => c.Id == shown[at + 1]) : choices.Count;
+                choices.Insert(Math.Clamp(place, 0, choices.Count), item);
+                Save(target.Key, choices);
+                /* Not while the list is handling the drag */
+                list.BeginInvoke(Apply);
+            };
+        }
         /// <summary>The 表示設定... button of a tab's top row</summary>
         public static Button Button(Action open, Padding margin)
         {

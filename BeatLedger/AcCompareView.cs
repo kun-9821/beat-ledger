@@ -882,6 +882,7 @@ namespace BeatLedger
                 list.Invalidate();
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(list, true);
+            ColumnLayout.AttachHeaderDrag(list, () => AcSet, i => columns != null && i < columns.Length ? columns[i].Header : null);
             TableCopy.Attach(list, miEdit);
             ColumnLayout.AddMenu(list, () => OpenDisplaySettings(FindForm()));
             list.ContextMenuStrip.Opening += (_, _) =>

@@ -124,6 +124,7 @@ namespace BeatLedger
                 ?.SetValue(list, true);
             var miDelete = new ToolStripMenuItem("リザルト画像を削除...", null, (_, _) => DeleteScreenshot());
             var miComment = new ToolStripMenuItem("コメントを編集...", null, (_, _) => EditComment()) { ShortcutKeyDisplayString = "F2" };
+            ColumnLayout.AttachHeaderDrag(list, () => PlaySet, i => columns != null && i < columns.Length ? columns[i].Header : null);
             TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" },
                 miDelete, miComment);
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.PlayMenuItems,

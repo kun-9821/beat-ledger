@@ -309,6 +309,7 @@ namespace BeatLedger
             list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { OpenHistory(); e.Handled = true; } };
             list.DoubleClick += (_, _) => OpenHistory();
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(list, true);
+            ColumnLayout.AttachHeaderDrag(list, () => TargetSet, i => i < columns.Length ? columns[i].Header : null);
             TableCopy.Attach(list, new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenHistory()) { ShortcutKeyDisplayString = "Enter" });
             ColumnLayout.AddMenu(list, () => OpenDisplaySettings(FindForm()));
             ColumnLayout.Changed += LayoutChanged;
