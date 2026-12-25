@@ -181,6 +181,9 @@
         /// <summary>The columns of the view's mode before the choices of the set</summary>
         Column[] Source() => compare ? CompareColumns() : SelectedRival == null ? OwnColumns : RivalColumns;
 
+        /// <summary>The tab of the settings kept by tab (the 譜面 column as one letter)</summary>
+        string Tab => compare ? ColumnLayout.CompareTab : ColumnLayout.ScoresTab;
+
         /// <summary>The mark column first, then the set's columns in the chosen order (all: hidden ones too)</summary>
         Column[] Arranged(Column[] cols, bool all = false)
         {
@@ -198,9 +201,8 @@
                 options.Add(new("フォルダランプに DJ LEVEL を出す", "・フォルダのランプの横に DJ LEVEL を出します\n・フォルダでいちばん低い譜面の DJ LEVEL です",
                     settings?.FolderDjLevelLamp ?? true, on => settings.FolderDjLevelLamp = on));
             }
-            options.Add(new("ランプを光らせる", "・FAILED・EXHARD・FULLCOMBO のランプを光らせます\n・フォルダと一覧のマークが対象です\n・曲スコア一覧とライバル比較で同じ設定です",
-                settings?.FolderLampAnimation ?? true, on => settings.FolderLampAnimation = on));
-            options.Add(ColumnLayout.ShortChartTypeOption);
+            options.Add(ColumnLayout.LampAnimationOption);
+            options.Add(ColumnLayout.ShortChartTypeOption(Tab));
             options.Add(ColumnLayout.ClearMarkOption);
             if (compare) { ColumnLayout.Open(FindForm(), "ライバル比較", new[] { CompareSet }, 0, options.ToArray()); }
             else { ColumnLayout.Open(FindForm(), "曲スコア一覧", new[] { SelfSet, RivalSet }, SelectedRival == null ? 0 : 1, options.ToArray()); }
@@ -254,7 +256,7 @@
             C("アーティスト", 120, HorizontalAlignment.Left, r => r.Artist, r => r.Artist),
             C("BPM", 70, HorizontalAlignment.Right, r => r.Bpm, r => r.BpmMax),
             C("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
-            C("譜面", 100, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
+            C("譜面", 100, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(ColumnLayout.ScoresTab, r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
             C("Lv", 40, HorizontalAlignment.Right, r => r.Level.ToString(), r => r.Level),
         }.Concat(Plugins.PluginHost.ScoreColumns.Where(p => p.NextToLevel).Select(FromPlugin)).ToArray();
 
@@ -333,7 +335,8 @@
         Column[] CompareColumns()
         {
             /* No mark column: 自分 has the mark as the rivals do, side by side with them */
-            var cols = ChartColumns.Where(c => !c.Mark).ToList();
+            var cols = ChartColumns.Where(c => !c.Mark)
+                .Select(c => c.Header == "譜面" ? c with { Text = r => ColumnLayout.ChartTypeText(ColumnLayout.CompareTab, r.ChartType) } : c).ToList();
             /* In the DJP mode the players' columns and the gap are the songs' DJ POINT (the rival's chart beside it when it isn't this one) */
             cols.Add(C("自分", 125, HorizontalAlignment.Right,
                 r => DjpMode ? (RivalCompare.MyDjp(r) is var d && d > 0 ? d.ToString("F2") : "")
@@ -1222,8 +1225,8 @@
         /// <summary>Adds a list column: the width given, else the remembered one (UiLayout, by ColumnLayout.WidthKey), else the default</summary>
         void AddColumn(Column c, int? width = null)
         {
-            var key = ColumnLayout.WidthKey(c.Header);
-            int w = width ?? UiLayout.Width(list, key, ColumnLayout.DefaultWidth(c.Header, c.Width));
+            var key = ColumnLayout.WidthKey(c.Header, Tab);
+            int w = width ?? UiLayout.Width(list, key, ColumnLayout.DefaultWidth(c.Header, c.Width, Tab));
             list.Columns.Add(key, c.Header, c.Mark ? Math.Max(w, listLamps.MinWidth) : w, c.Align, -1).Tag = c.Mark ? ListLamps.NoCopy : null;
         }
 

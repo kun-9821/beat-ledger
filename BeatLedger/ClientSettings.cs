@@ -125,10 +125,12 @@ namespace BeatLedger
         public Dictionary<string, Dictionary<string, int>> ColumnWidths { get; set; } = new();
         /// <summary>The columns shown and their order, by column set (ColumnLayout; chosen in the 表示設定 window)</summary>
         public Dictionary<string, ColumnLayoutSetting> ColumnLayouts { get; set; } = new();
-        /// <summary>The 譜面 column as one letter (LEGGENDARIA → L) in 曲スコア一覧・ライバル比較・狙い目・AC比較</summary>
+        /// <summary>The 譜面 column as one letter in every tab: the setting before ShortChartTypes (read only as the default)</summary>
         public bool ShortChartType { get; set; }
+        /// <summary>The 譜面 column as one letter, by tab (ColumnLayout.ScoresTab ...; absent: on but in 曲スコア一覧)</summary>
+        public Dictionary<string, bool> ShortChartTypes { get; set; }
         /// <summary>The clear mark columns: 0 FULLCOMBO CLEAR, 1 FULLCOMBO, 2 FC (ColumnLayout.ClearMarkText)</summary>
-        public int ClearMarkStyle { get; set; }
+        public int ClearMarkStyle { get; set; } = 1;
         /// <summary>Excel export: every column of the lists (false: the columns shown, as on screen)</summary>
         public bool ExcelAllColumns { get; set; }
 

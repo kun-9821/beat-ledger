@@ -80,7 +80,7 @@ namespace BeatLedger
         static readonly ColumnSet<Column> PlaySet = new("plays", "プレー履歴", c => c.Header)
         {
             Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", "DJ LEVEL", "EXスコア" },
-            Off = ChartInfoColumns,
+            Off = new HashSet<string>(ChartInfoColumns) { "アシスト除外", "正味ノーツ", "プレイヤー" },
             Columns = () => Columns,
         };
 

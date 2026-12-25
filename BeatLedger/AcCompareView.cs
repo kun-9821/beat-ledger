@@ -738,16 +738,19 @@ namespace BeatLedger
 
         static readonly ColumnSet<Column> AcSet = new("ac", "AC比較", c => c.Header)
         {
-            Required = new HashSet<string>
+            Required = new HashSet<string> { "曲名", "譜面", "INF Lv", InfHeader, "AC Lv", AcHeader },
+            /* INF and AC show the lamp, the DJ LEVEL and the EX score as marks: the separate columns are off at first */
+            Off = new HashSet<string>
             {
-                "曲名", "譜面", "INF Lv", "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC Lv", "AC クリアマーク", "AC DJ LEVEL", "AC EX",
+                "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC クリアマーク", "AC DJ LEVEL", "AC EX",
+                "アーティスト", "BPM", "登場作品", "クリアレート", "追加日", "AC の曲名", "照合",
             },
-            Off = new HashSet<string> { "アーティスト", "BPM", "登場作品", "クリアレート", "追加日" },
         };
 
         /// <summary>The 表示設定 window of AC比較 (SP / DP and the lamp table's chart lists share the columns)</summary>
         public static void OpenDisplaySettings(IWin32Window owner) =>
-            ColumnLayout.Open(owner, "AC比較", new[] { AcSet }, 0, ColumnLayout.ShortChartTypeOption, ColumnLayout.ClearMarkOption);
+            ColumnLayout.Open(owner, "AC比較", new[] { AcSet }, 0,
+                ColumnLayout.LampAnimationOption, ColumnLayout.ShortChartTypeOption(ColumnLayout.AcTab), ColumnLayout.ClearMarkOption);
 
         /// <summary>The columns again as chosen, keeping the sort</summary>
         void SetColumns()
@@ -757,14 +760,40 @@ namespace BeatLedger
             sortColumn = sortHeader == null ? -1 : Array.FindIndex(columns, c => c.Header == sortHeader);
             list.BeginUpdate();
             list.Columns.Clear();
-            foreach (var c in columns) { ColumnLayout.AddColumn(list, c.Header, c.Width, c.Align); }
+            foreach (var c in columns) { ColumnLayout.AddColumn(list, c.Header, c.Width, c.Align, ColumnLayout.AcTab); }
             list.EndUpdate();
+            if (lamps != null) { lamps.Animate = ColumnLayout.LampAnimation; }
             list.Invalidate();
         }
         /* Virtual mode: the rows in display order, items are made when shown
            (also avoids ListView.Items.Clear() of .NET 9, which fails while a UI Automation client is attached) */
         List<AcChartRow> rows = new();
         public Func<bool> IncludeHidden = () => false;
+
+        /* The players' columns of ライバル比較 for INF and AC: the DJ LEVEL and lamp as marks, the EX score and, for AC, INF's gap to it */
+        const string InfHeader = "INF", AcHeader = "AC";
+        ListLamps lamps;
+
+        static readonly Dictionary<string, string> ShortMark = new()
+        {
+            ["NO PLAY"] = "", ["LOCKED"] = "未解禁", ["NOT DISPLAYED"] = "非表示", ["FAILED"] = "F", ["ASSIST CLEAR"] = "AC", ["EASY CLEAR"] = "EC", ["CLEAR"] = "CL",
+            ["HARD CLEAR"] = "HC", ["EXHARD CLEAR"] = "EXH", ["FULLCOMBO CLEAR"] = "FC", ["PERFECT CLEAR"] = "PFC",
+        };
+
+        /// <summary>The INF / AC cell as text (copies, Excel, and the rows not drawn as marks): "2284 HC"</summary>
+        static string CellText(int? ex, string mark) =>
+            $"{(ex > 0 ? ex.ToString() : "")} {ShortMark.GetValueOrDefault(mark ?? "", mark ?? "")}".Trim();
+
+        /* The rows as ListLamps draws them */
+        static ChartRow InfRow(AcChartRow r) => new() { ClearMark = r.ClearMark ?? "NO PLAY", DjLevel = r.DjLevel ?? "", ExScore = r.ExScore, Notes = r.Notes ?? 0 };
+        static ChartRow AcRow(AcChartRow r) =>
+            new() { ClearMark = r.AcClearMark ?? "NO PLAY", DjLevel = r.AcDjLevel ?? "", ExScore = r.AcExScore > 0 ? r.AcExScore : null, Notes = r.Notes ?? 0 };
+
+        ListLamps.ScoreCell? MarkCell(ListViewItem item, int col) =>
+            col >= columns.Length || item.Tag is not AcChartRow r ? null
+            : columns[col].Header == InfHeader ? (r.InInf ? new ListLamps.ScoreCell(InfRow(r), null, false) : null)
+            : columns[col].Header == AcHeader ? (r.InAc ? new ListLamps.ScoreCell(AcRow(r), ExGap(r), true) : null)
+            : null;
 
         static readonly Color InfBetter = Color.FromArgb(0, 120, 0), AcBetter = Color.FromArgb(190, 30, 30);
 
@@ -804,13 +833,15 @@ namespace BeatLedger
                 new("アーティスト", 120, HorizontalAlignment.Left, r => r.Artist ?? "", r => r.Artist ?? ""),
                 new("BPM", 70, HorizontalAlignment.Right, r => r.Chart?.Bpm ?? "", r => r.Chart?.BpmMax ?? -1),
                 new("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
-                new("譜面", 95, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
+                new("譜面", 95, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(ColumnLayout.AcTab, r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
                 new("INF Lv", 50, HorizontalAlignment.Right, r => r.InInf ? r.Level?.ToString() : "", r => r.InInf ? r.Level ?? -1 : -1),
+                new(InfHeader, 125, HorizontalAlignment.Right, r => r.InInf ? CellText(r.ExScore, r.ClearMark) : "", r => r.InInf ? r.ExScore ?? -1 : -2),
                 new("INF クリアマーク", 120, HorizontalAlignment.Left, r => r.InInf ? Mark(r.ClearMark) : "", r => r.InInf ? Array.IndexOf(Names.ClearMarks, r.ClearMark) : -1),
                 new("INF DJ LEVEL", 80, HorizontalAlignment.Left, r => r.InInf ? Mark(r.DjLevel) : "", r => r.InInf ? Array.IndexOf(Names.DjLevels, r.DjLevel) : -1),
                 new("INF EX", 60, HorizontalAlignment.Right, r => r.ExScore > 0 ? r.ExScore.ToString() : "", r => r.ExScore ?? -1),
                 new("INF ミス", 60, HorizontalAlignment.Right, r => r.ExScore > 0 ? r.MissCount?.ToString() ?? "-" : "", r => r.ExScore > 0 ? r.MissCount ?? int.MaxValue : int.MaxValue),
                 new("比較", 65, HorizontalAlignment.Center, r => Compare(r, IncludeHidden()), r => CompareKey(Compare(r, IncludeHidden()))),
+                new(AcHeader, 150, HorizontalAlignment.Right, r => r.InAc ? CellText(r.AcExScore, r.AcClearMark) : "", r => r.InAc ? r.AcExScore ?? -1 : -2),
                 new("AC クリアマーク", 120, HorizontalAlignment.Left, r => Mark(r.AcClearMark), r => r.AcRank ?? -1),
                 new("AC DJ LEVEL", 80, HorizontalAlignment.Left, r => r.AcDjLevel ?? "", r => r.AcDjLevel == null ? -1 : Array.IndexOf(Names.DjLevels, r.AcDjLevel)),
                 new("AC EX", 60, HorizontalAlignment.Right, r => r.AcExScore?.ToString() ?? "", r => r.AcExScore ?? -1),
@@ -826,6 +857,12 @@ namespace BeatLedger
                 new("追加日", 80, HorizontalAlignment.Left, r => Names.AddedDate(r.Chart?.AddedVersion), r => r.Chart?.AddedVersion ?? ""),
             };
             AcSet.Columns ??= () => allColumns;
+            lamps = new ListLamps(list)
+            {
+                ItemCell = MarkCell,
+                ItemCellAnimated = (item, col) => MarkCell(item, col) is { } c && LampPainter.Animated(ListLamps.Of(c.Shown).lamp),
+            };
+            Disposed += (_, _) => lamps.Dispose();
             SetColumns();
             ColumnLayout.Changed += SetColumns;
             Disposed += (_, _) => ColumnLayout.Changed -= SetColumns;

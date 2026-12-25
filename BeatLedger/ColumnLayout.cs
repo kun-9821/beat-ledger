@@ -177,31 +177,46 @@ namespace BeatLedger
             Changed?.Invoke();
         }
 
-        #region 譜面 shortened to one letter (LEGGENDARIA → L)
-        public static bool ShortChartType => settings?.ShortChartType == true;
+        #region 譜面 shortened to one letter (LEGGENDARIA → L), a setting of each tab
+        /// <summary>The tabs with the setting (keys of client.json's ShortChartTypes)</summary>
+        public const string ScoresTab = "scores", CompareTab = "compare", TargetTab = "target", AcTab = "ac";
+
+        /// <summary>Whether the tab's 譜面 column is one letter: on at first but in 曲スコア一覧 (the older one setting on: every tab)</summary>
+        public static bool ShortChartType(string tab) =>
+            tab != null && (settings?.ShortChartTypes != null && settings.ShortChartTypes.TryGetValue(tab, out var on) ? on
+                : settings?.ShortChartType == true || tab != ScoresTab);
 
         /// <summary>The 譜面 column's text: the chart type, or its first letter (the color is by the chart type either way)</summary>
-        public static string ChartTypeText(string chartType) => ShortChartType && !string.IsNullOrEmpty(chartType) ? chartType.Substring(0, 1) : chartType;
+        public static string ChartTypeText(string tab, string chartType) =>
+            ShortChartType(tab) && !string.IsNullOrEmpty(chartType) ? chartType.Substring(0, 1) : chartType;
 
         /// <summary>The key a column's width is kept by: the short 譜面 column keeps its own</summary>
-        public static string WidthKey(string header) => header == "譜面" && ShortChartType ? "譜面:短縮" : header;
+        public static string WidthKey(string header, string tab = null) => header == "譜面" && ShortChartType(tab) ? "譜面:短縮" : header;
 
         /// <summary>The default width of a column: the short 譜面 column is narrow</summary>
-        public static int DefaultWidth(string header, int width) => header == "譜面" && ShortChartType ? 50 : width;
+        public static int DefaultWidth(string header, int width, string tab = null) => header == "譜面" && ShortChartType(tab) ? 50 : width;
 
         /// <summary>Adds a list column, its width kept by WidthKey (UiLayout)</summary>
-        public static ColumnHeader AddColumn(ListView list, string header, int width, HorizontalAlignment align)
+        public static ColumnHeader AddColumn(ListView list, string header, int width, HorizontalAlignment align, string tab = null)
         {
-            var key = WidthKey(header);
-            return list.Columns.Add(key, header, UiLayout.Width(list, key, DefaultWidth(header, width)), align, -1);
+            var key = WidthKey(header, tab);
+            return list.Columns.Add(key, header, UiLayout.Width(list, key, DefaultWidth(header, width, tab)), align, -1);
         }
 
-        public static DisplayOption ShortChartTypeOption => new(
+        public static DisplayOption ShortChartTypeOption(string tab) => new(
             "譜面の種類を1文字で表示（LEGGENDARIA → L など）",
-            "・「譜面」の列を B / N / H / A / L の1文字にします\n・文字の色はそのままです\n・曲スコア一覧・ライバル比較・狙い目・AC比較で同じ設定です",
-            ShortChartType, on => settings.ShortChartType = on);
+            "・「譜面」の列を B / N / H / A / L の1文字にします\n・文字の色はそのままです\n・このタブだけの設定です",
+            ShortChartType(tab), on => (settings.ShortChartTypes ??= new())[tab] = on);
         #endregion
 
+
+        /// <summary>Whether the FAILED / EXHARD / FULLCOMBO marks flash (曲スコア一覧・ライバル比較・AC比較)</summary>
+        public static bool LampAnimation => settings?.FolderLampAnimation ?? true;
+
+        public static DisplayOption LampAnimationOption => new(
+            "ランプを光らせる",
+            "・FAILED・EXHARD・FULLCOMBO のランプを光らせます\n・フォルダと一覧のマークが対象です\n・曲スコア一覧・ライバル比較・AC比較で同じ設定です",
+            LampAnimation, on => settings.FolderLampAnimation = on);
         #region クリアマーク shortened (FULLCOMBO CLEAR → FULLCOMBO → FC)
         /// <summary>0: as it is (FULLCOMBO CLEAR), 1: without CLEAR (FULLCOMBO), 2: two or three letters (FC)</summary>
         public static int ClearMarkStyle => Math.Clamp(settings?.ClearMarkStyle ?? 0, 0, 2);

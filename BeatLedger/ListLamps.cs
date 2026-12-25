@@ -148,11 +148,20 @@ namespace BeatLedger
         /// <summary>Whether such a cell's mark moves (checked every frame, so cheaply): the cell is redrawn then</summary>
         public Func<ChartRow, int, bool> MarkCellAnimated { get; set; }
 
+        /// <summary>MarkCell for a list whose items are not ChartRow (AC比較: INF and AC side by side): the cell by the item and column</summary>
+        public Func<ListViewItem, int, ScoreCell?> ItemCell { get; set; }
+
+        /// <summary>Whether such a cell's mark moves</summary>
+        public Func<ListViewItem, int, bool> ItemCellAnimated { get; set; }
+
         Font gapFont;
 
-        bool DrawMarkCell(DrawListViewSubItemEventArgs e, ChartRow r)
+        bool DrawMarkCell(DrawListViewSubItemEventArgs e, ChartRow r) =>
+            MarkCell?.Invoke(r, e.ColumnIndex) is ScoreCell cell && DrawScoreCell(e, cell);
+
+        /// <summary>Draws a ScoreCell (false: not drawn, the text is drawn as usual)</summary>
+        bool DrawScoreCell(DrawListViewSubItemEventArgs e, ScoreCell cell)
         {
-            if (MarkCell?.Invoke(r, e.ColumnIndex) is not ScoreCell cell) { return false; }
             var combo = Of(cell.Shown);
             if (combo.lamp <= 0 && combo.dj <= 0) { return false; } /* NO PLAY, 未解禁, 非表示: the text as it is */
             var b = e.Bounds;
@@ -219,6 +228,8 @@ namespace BeatLedger
             {
                 if (DrawCell?.Invoke(e) == true) { return; }
                 if (e.ColumnIndex != 0 && e.Item?.Tag is ChartRow cr && DrawMarkCell(e, cr)) { return; }
+                /* Lists of other rows (AC比較): the cell from the item */
+                if (e.Item != null && e.Item.Tag is not ChartRow && ItemCell?.Invoke(e.Item, e.ColumnIndex) is ScoreCell ic && DrawScoreCell(e, ic)) { return; }
                 if (!DrawMax(e)) { e.DrawDefault = true; }
                 return;
             }
@@ -238,7 +249,7 @@ namespace BeatLedger
 
         void Tick()
         {
-            if (!list.IsHandleCreated || !list.Visible || (!HasColumn && MarkCellAnimated == null) || list.Items.Count == 0) { return; }
+            if (!list.IsHandleCreated || !list.Visible || (!HasColumn && MarkCellAnimated == null && ItemCellAnimated == null) || (list.VirtualMode ? list.VirtualListSize : list.Items.Count) == 0) { return; }
             int frame = LampPainter.CurrentFrame;
             if (frame == shownFrame) { return; }
             shownFrame = frame;
@@ -251,7 +262,15 @@ namespace BeatLedger
                 var item = list.Items[i];
                 var b = item.Bounds;
                 if (b.Top > height) { break; }
-                if (item.Tag is not ChartRow r) { continue; }
+                if (item.Tag is not ChartRow r)
+                {
+                    if (ItemCellAnimated == null) { continue; }
+                    for (int c = 0; c < list.Columns.Count && c < item.SubItems.Count; c++)
+                    {
+                        if (list.Columns[c].Width > 0 && ItemCellAnimated(item, c)) { list.Invalidate(item.SubItems[c].Bounds); }
+                    }
+                    continue;
+                }
                 if (width > 0 && LampPainter.Animated(Of(r).lamp))
                 {
                     list.Invalidate(new Rectangle(b.Left, b.Top, width, b.Height));

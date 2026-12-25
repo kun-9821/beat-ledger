@@ -220,7 +220,7 @@ namespace BeatLedger
             new("曲名", 260, HorizontalAlignment.Left, t => t.Chart.Title, t => t.Chart.Title),
             new("アーティスト", 120, HorizontalAlignment.Left, t => t.Chart.Artist, t => t.Chart.Artist),
             new("BPM", 70, HorizontalAlignment.Right, t => t.Chart.Bpm, t => t.Chart.BpmMax),
-            new("譜面", 95, HorizontalAlignment.Left, t => ColumnLayout.ChartTypeText(t.Chart.ChartType), t => Array.IndexOf(Names.ChartTypeOrder, t.Chart.ChartType)),
+            new("譜面", 95, HorizontalAlignment.Left, t => ColumnLayout.ChartTypeText(ColumnLayout.TargetTab, t.Chart.ChartType), t => Array.IndexOf(Names.ChartTypeOrder, t.Chart.ChartType)),
             new("Lv", 40, HorizontalAlignment.Right, t => t.Chart.Level.ToString(), t => t.Chart.Level),
             new("登場作品", 120, HorizontalAlignment.Left, t => t.Chart.SeriesName, t => t.Chart.SeriesNo),
             new("クリアレート", 80, HorizontalAlignment.Right, t => t.Chart.ClearRate is double v ? v.ToString("F2") + "%" : "", t => t.Chart.ClearRate ?? -1),
@@ -277,7 +277,7 @@ namespace BeatLedger
 
         /// <summary>The 表示設定 window of the tab (SP and DP share the columns)</summary>
         public static void OpenDisplaySettings(IWin32Window owner) =>
-            ColumnLayout.Open(owner, "狙い目", new[] { TargetSet }, 0, ColumnLayout.ShortChartTypeOption, ColumnLayout.ClearMarkOption);
+            ColumnLayout.Open(owner, "狙い目", new[] { TargetSet }, 0, ColumnLayout.ShortChartTypeOption(ColumnLayout.TargetTab), ColumnLayout.ClearMarkOption);
 
         void LayoutChanged()
         {
@@ -512,7 +512,7 @@ namespace BeatLedger
                 list.BeginUpdate();
                 list.Items.Clear();
                 list.Columns.Clear();
-                foreach (var col in columns) { ColumnLayout.AddColumn(list, col.Header, col.Width, col.Align); }
+                foreach (var col in columns) { ColumnLayout.AddColumn(list, col.Header, col.Width, col.Align, ColumnLayout.TargetTab); }
                 list.EndUpdate();
             }
             /* Each list opens in its own order (DJ LEVEL: EX short of the level, lamps: miss count); a click on a header sorts it */
