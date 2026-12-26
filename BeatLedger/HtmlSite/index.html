@@ -36,6 +36,7 @@
       <label title="フォルダのクリアランプの横に、フォルダの DJ LEVEL（いちばん低い譜面のもの）を出します"><input type="checkbox" id="sl-dj" checked> DJ LEVEL</label>
       <label title="FAILED・EXHARD・FULLCOMBO のランプを点滅・虹色に光らせます"><input type="checkbox" id="sl-anim" checked> 光らせる</label>
     </span>
+    <button type="button" class="more colbtn" data-cols="scores" title="一覧に出す列とその並び、表示のしかたを選びます"><span class="wide-only">表示設定</span><span class="narrow-only">列</span></button>
     <label class="lockedopt" title="未解禁（LOCKED・未購入）の譜面と、選曲画面に出ない曲（NOT DISPLAYED）の譜面も一覧に出し、フォルダの件数・内訳のグラフにも数えます"><input type="checkbox" id="sl-locked"> <span class="wide-only">未解禁を含める</span><span class="narrow-only">未解禁含む</span></label>
   </div>
   <div class="body">
@@ -60,6 +61,7 @@
     <select id="pb-period" class="narrow-only" aria-label="期間"></select>
     <label><span class="wide-only">種別 </span><select id="pb-side" aria-label="種別"><option value="">すべて</option><option>SP</option><option>DP</option><option value="DB" class="db-only">DB</option></select></label>
     <button type="button" id="pb-more" class="narrow-only more" aria-expanded="false">絞り込み ▼</button>
+    <button type="button" class="more colbtn" data-cols="pb" title="一覧に出す列とその並び、表示のしかたを選びます"><span class="wide-only">表示設定</span><span class="narrow-only">列</span></button>
     <button type="button" id="pb-pickmode" class="more" title="タップで行を選び、選んだ分だけのリンクを作ります（PC では Ctrl+クリック・Shift+クリックでも選べます）">選択</button>
     <div class="extra">
     <input id="pb-search" type="search" placeholder="曲名・コメントで絞り込み">
@@ -101,6 +103,7 @@
     <select id="pl-period" class="narrow-only" aria-label="期間"></select>
     <label><span class="wide-only">種別 </span><select id="pl-side" aria-label="種別"><option value="">すべて</option><option>SP</option><option>DP</option><option value="DB" class="db-only">DB</option></select></label>
     <button type="button" id="pl-more" class="narrow-only more" aria-expanded="false">絞り込み ▼</button>
+    <button type="button" class="more colbtn" data-cols="plays" title="一覧に出す列とその並び、表示のしかたを選びます"><span class="wide-only">表示設定</span><span class="narrow-only">列</span></button>
     <button type="button" id="pl-pickmode" class="more" title="タップで行を選び、選んだ分だけのリンクを作ります（PC では Ctrl+クリック・Shift+クリックでも選べます）">選択</button>
     <div class="extra">
     <input id="pl-search" type="search" placeholder="曲名・コメントで絞り込み">
@@ -171,6 +174,7 @@
     <button type="button" id="ac-find" class="more narrow-only" title="曲名で絞り込み" aria-label="検索">🔍</button>
     <span class="seg" id="ac-view"><button type="button" data-v="list"><span class="wide-only">譜面一覧（左 INF・右 AC）</span><span class="narrow-only">一覧</span></button><button type="button" data-v="cross"><span class="wide-only">ランプ対照表</span><span class="narrow-only">対照表</span></button></span>
     <label class="ac-presetlabel"><span class="wide-only">絞り込み </span><select id="ac-preset"></select></label>
+    <button type="button" class="more colbtn" data-cols="ac" title="一覧に出す列とその並び、表示のしかたを選びます"><span class="wide-only">表示設定</span><span class="narrow-only">列</span></button>
     <button type="button" id="ac-more" class="more narrow-only" title="NO PLAY・未解禁の扱いと、曲数・勝敗の内訳">⚙ ▼</button>
     <span class="extra">
     <label><input type="checkbox" id="ac-played" checked> 片方が NO PLAY の譜面を除く</label>
@@ -212,6 +216,23 @@
     <button id="lbClose" type="button" title="閉じる（Esc）">✕</button>
   </div>
   <div class="lb-image"><img id="lbImg" alt=""></div>
+</div>
+<div id="colDialog" class="dialog" hidden>
+  <div class="dlg-box small cols">
+    <div class="dlg-bar"><span id="colTitle"></span><button id="colClose" type="button" title="閉じる（Esc）">✕</button></div>
+    <div class="dlg-body text">
+      <div class="col-head"><span class="seg" id="colMode"><button type="button" data-v="pc">PC</button><button type="button" data-v="phone">スマホ</button></span>
+        <span class="note">PC とスマホ（幅の狭い画面）で別に覚えます</span></div>
+      <ul class="col-notes note">
+        <li>チェックした列を出します</li>
+        <li>↑ ↓ で並べ替えます</li>
+        <li>このブラウザに、このページの分だけ覚えます</li>
+      </ul>
+      <ul id="colList" class="col-list"></ul>
+      <div id="colOptions" class="col-options"></div>
+      <div class="col-foot"><button type="button" id="colReset" class="more">この組を初期設定に戻す</button><button type="button" id="colOk" class="more">閉じる</button></div>
+    </div>
+  </div>
 </div>
 <div id="dialog" class="dialog" hidden>
   <div class="dlg-box">

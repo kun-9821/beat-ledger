@@ -25,7 +25,7 @@
   ];
 
   var phone = window.matchMedia('(max-width: 760px)');
-  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, played: true, scope: 'all', sel: '', open: {}, sort: -1, desc: false };
+  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, played: true, scope: 'all', sel: '', open: {}, sortId: null, desc: false };
   var cache = {};
 
   function version(no) { return A.versions.filter(function (v) { return v.no === no; })[0]; }
@@ -52,7 +52,7 @@
       var hidden = !RSM.unlocked(c);
       var r = {
         i: c.i, k: null, title: c.title, typeIdx: c.typeIdx, type: c.type, seriesNo: c.seriesNo, seriesName: c.seriesName, songKey: c.songId,
-        best: c.best, inInf: true, infHidden: hidden, level: c.level, cm: c.cm, dl: c.dl, ex: c.ex, miss: c.miss, infRank: hidden ? 0 : MARK_RANK[c.cm] || 0,
+        best: c.best, inInf: true, infHidden: hidden, level: c.level, notes: c.notes, cm: c.cm, dl: c.dl, ex: c.ex, miss: c.miss, infRank: hidden ? 0 : MARK_RANK[c.cm] || 0,
         inAc: false, acRank: null, acTitle: null, match: null
       };
       var a = acByChart[c.i];
@@ -158,46 +158,62 @@
   function lvDiff(r) { return r.inInf && r.inAc && r.level !== r.acLevel; }
   function num(v) { return v == null ? '' : v; }
 
+  /* The chart of a row for the song columns: the INFINITAS chart, or (an arcade-only chart of a song INFINITAS has) one of the song's */
+  function chartOf(r) { return r.i != null ? RSM.charts[r.i] : songs[r.songKey] || null; }
+  var SONG = RSM.songCols(chartOf);
+  SONG.rate = RSM.songCols(function (r) { return r.i != null ? RSM.charts[r.i] : null; }).rate;
+  function infMaxMinus(r) { return RSM.maxMinus({ dl: r.dl, ex: r.ex, notes: r.notes }); }
+  function acMaxMinus(r) { return RSM.maxMinus({ dl: r.acDl, ex: r.acEx, notes: r.notes }); }
+  /* Lv: INF's (AC's for arcade-only charts), with AC's when it differs: 4（AC 5） */
+  function levelHtml(r) {
+    if (!r.inInf) { return num(r.acLevel); }
+    return r.inAc && r.acLevel != null && r.acLevel !== r.level ? r.level + '<span class="note">（AC ' + r.acLevel + '）</span>' : r.level;
+  }
+  /* A phone: shorter headings (two lines) */
+  function narrowH(wide, narrow) { return '<span class="wide-only">' + esc(wide) + '</span><span class="narrow-only">' + narrow + '</span>'; }
+  function col(id, narrow, c) { c.id = id; c.h = narrow ? narrowH(id, narrow) : esc(id); return c; }
+  /* The client's AC比較 columns (ids, order): INF and AC as marks (the lamp, DJ LEVEL, EX; AC with the gap to INF) */
   var COLS = [
-    { h: '曲名', cls: 'title', key: function (r) { return r.title.toLowerCase(); }, html: function (r) { return '<span title="' + esc(r.title) + '">' + esc(r.title) + '</span>'; } },
-    { h: '登場作品', key: function (r) { return r.seriesNo; }, html: function (r) { return esc(r.seriesName); } },
-    { h: '譜面', key: function (r) { return r.typeIdx; }, html: function (r) { return r.type; } },
-    { h: 'INF Lv', cls: 'r', key: function (r) { return r.inInf ? r.level : -1; }, html: function (r) { return r.inInf ? r.level : ''; } },
-    { h: 'INF クリアマーク', key: function (r) { return r.inInf ? RSM.clearMarks.indexOf(r.cm) : -1; }, html: function (r) { return r.inInf ? r.cm : ''; },
-      td: function (r) { return r.inInf ? RSM.markClass(r.cm) : ''; } },
-    { h: 'INF DJ LEVEL', key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? r.dl : ''; } },
-    { h: 'INF EX', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return r.ex > 0 ? r.ex : ''; } },
-    { h: 'INF ミス', cls: 'r', key: function (r) { return r.ex > 0 && r.miss != null ? r.miss : 1e9; }, html: function (r) { return r.ex > 0 ? num(r.miss == null ? '-' : r.miss) : ''; } },
-    { h: '比較', cls: 'c', key: function (r) { return COMPARE_KEY[compare(r)]; }, html: function (r) { return compare(r); },
-      td: function (r) { var c = compare(r); return c === 'INF▲' ? 'cmp-inf' : c === 'AC▲' ? 'cmp-ac' : 'cmp'; } },
-    { h: 'AC クリアマーク', key: function (r) { return r.acRank == null ? -1 : r.acRank; }, html: function (r) { return r.acCm || ''; },
-      td: function (r) { return r.inAc ? RSM.markClass(r.acCm) : ''; } },
-    { h: 'AC DJ LEVEL', key: function (r) { return r.acDl == null ? -1 : RSM.djLevels.indexOf(r.acDl); }, html: function (r) { return r.acDl || ''; } },
-    { h: 'AC EX', cls: 'r', key: function (r) { return r.acEx == null ? -1 : r.acEx; }, html: function (r) { return num(r.acEx); } },
-    { h: 'AC ミス', cls: 'r', key: function (r) { return r.acEx > 0 && r.acMiss != null ? r.acMiss : 1e9; }, html: function (r) { return r.acEx > 0 ? num(r.acMiss == null ? '-' : r.acMiss) : ''; } },
-    { h: 'AC Lv', cls: 'r', key: function (r) { return r.acLevel == null ? -1 : r.acLevel; }, html: function (r) { return num(r.acLevel); } },
-    { h: 'EX差（INF−AC）', cls: 'r', key: function (r) { var g = exGap(r); return g == null ? -1e9 : g; },
-      html: function (r) { var g = exGap(r); return g == null ? '' : g > 0 ? '+' + g : String(g); } },
-    { h: 'Lv違い', cls: 'c', key: function (r) { return lvDiff(r) ? 0 : 1; }, html: function (r) { return lvDiff(r) ? '≠' : ''; } },
-    { h: 'AC の曲名', key: function (r) { return r.acTitle || ''; }, html: function (r) { return esc(r.acTitle || ''); } },
-    { h: '照合', key: function (r) { return r.match || ''; }, html: function (r) { return MATCH_JA[r.match] || ''; } }
+    col('曲名', null, { cls: 'title', key: function (r) { return r.title.toLowerCase(); }, html: function (r) { return '<span title="' + esc(r.title) + '">' + esc(r.title) + '</span>'; } }),
+    SONG.artist, SONG.bpm, SONG.series,
+    col('譜面', '譜', { key: function (r) { return r.typeIdx; }, html: function (r) { return RSM.typeText(r.type, 'ac'); } }),
+    col('Lv', null, { cls: 'r', key: function (r) { var v = r.inInf ? r.level : r.acLevel; return v == null ? -1 : v; }, html: levelHtml }),
+    col('INF Lv', 'INF<br>Lv', { cls: 'r', key: function (r) { return r.inInf ? r.level : -1; }, html: function (r) { return r.inInf ? r.level : ''; } }),
+    col('INF', null, { cls: 'r', key: function (r) { return r.inInf ? r.ex == null ? -1 : r.ex : -2; },
+      html: function (r) { return r.inInf ? RSM.scoreCell(r.cm, r.dl, infMaxMinus(r), r.ex) : ''; } }),
+    col('INF クリアマーク', 'INF<br>クリア', { key: function (r) { return r.inInf ? RSM.clearMarks.indexOf(r.cm) : -1; }, html: function (r) { return r.inInf ? RSM.markHtml(r.cm) : ''; },
+      td: function (r) { return r.inInf ? RSM.markClass(r.cm) : ''; } }),
+    col('INF DJ LEVEL', 'INF<br>DJ', { key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? RSM.wn(r.dl, RSM.shortMark(r.dl)) : ''; } }),
+    col('INF EX', 'INF<br>EX', { cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return r.ex > 0 ? r.ex : ''; } }),
+    col('INF ミス', 'INF<br>ミス', { cls: 'r', key: function (r) { return r.ex > 0 && r.miss != null ? r.miss : 1e9; }, html: function (r) { return r.ex > 0 ? num(r.miss == null ? '-' : r.miss) : ''; } }),
+    col('比較', null, { cls: 'c', key: function (r) { return COMPARE_KEY[compare(r)]; }, html: function (r) { return compare(r); },
+      td: function (r) { var c = compare(r); return c === 'INF▲' ? 'cmp-inf' : c === 'AC▲' ? 'cmp-ac' : 'cmp'; } }),
+    col('AC', null, { key: function (r) { return r.inAc ? r.acEx == null ? -1 : r.acEx : -2; },
+      html: function (r) { return r.inAc ? RSM.scoreCell(r.acCm, r.acDl, acMaxMinus(r), r.acEx, exGap(r)) : ''; } }),
+    col('AC クリアマーク', 'AC<br>クリア', { key: function (r) { return r.acRank == null ? -1 : r.acRank; }, html: function (r) { return r.acCm ? RSM.markHtml(r.acCm) : ''; },
+      td: function (r) { return r.inAc ? RSM.markClass(r.acCm) : ''; } }),
+    col('AC DJ LEVEL', 'AC<br>DJ', { key: function (r) { return r.acDl == null ? -1 : RSM.djLevels.indexOf(r.acDl); }, html: function (r) { return r.acDl ? RSM.wn(r.acDl, RSM.shortMark(r.acDl)) : ''; } }),
+    col('AC EX', 'AC<br>EX', { cls: 'r', key: function (r) { return r.acEx == null ? -1 : r.acEx; }, html: function (r) { return num(r.acEx); } }),
+    col('AC ミス', 'AC<br>ミス', { cls: 'r', key: function (r) { return r.acEx > 0 && r.acMiss != null ? r.acMiss : 1e9; }, html: function (r) { return r.acEx > 0 ? num(r.acMiss == null ? '-' : r.acMiss) : ''; } }),
+    col('AC Lv', 'AC<br>Lv', { cls: 'r', key: function (r) { return r.acLevel == null ? -1 : r.acLevel; }, html: function (r) { return num(r.acLevel); } }),
+    col('EX差（INF−AC）', 'EX差', { cls: 'r', key: function (r) { var g = exGap(r); return g == null ? -1e9 : g; },
+      html: function (r) { var g = exGap(r); return g == null ? '' : g > 0 ? '+' + g : String(g); } }),
+    col('Lv違い', 'Lv≠', { cls: 'c', key: function (r) { return lvDiff(r) ? 0 : 1; }, html: function (r) { return lvDiff(r) ? '≠' : ''; } }),
+    col('AC の曲名', null, { key: function (r) { return r.acTitle || ''; }, html: function (r) { return esc(r.acTitle || ''); } }),
+    col('照合', null, { key: function (r) { return r.match || ''; }, html: function (r) { return MATCH_JA[r.match] || ''; } }),
+    SONG.rate
   ];
   function rowClass(r) { return r.inInf && r.infHidden ? 'dim' : ''; }
-  /* A phone: shorter headings (two lines) and values; the song, the chart, both clear marks, the comparison and the EX scores on the left */
-  function narrowH(wide, narrow) { return '<span class="wide-only">' + esc(wide) + '</span><span class="narrow-only">' + narrow + '</span>'; }
-  [[2, '譜', function (r) { return RSM.wn(r.type, r.type.charAt(0)); }], [3, 'Lv'],
-    [4, 'INF<br>クリア', function (r) { return r.inInf ? RSM.wn(r.cm, RSM.shortMark(r.cm)) : ''; }],
-    [5, 'INF<br>DJ', function (r) { return r.inInf ? RSM.wn(r.dl, RSM.shortMark(r.dl)) : ''; }],
-    [6, 'INF<br>EX'], [7, 'INF<br>ミス'],
-    [9, 'AC<br>クリア', function (r) { return r.acCm ? RSM.wn(r.acCm, RSM.shortMark(r.acCm)) : ''; }],
-    [10, 'AC<br>DJ', function (r) { return r.acDl ? RSM.wn(r.acDl, RSM.shortMark(r.acDl)) : ''; }],
-    [11, 'AC<br>EX'], [12, 'AC<br>ミス'], [13, 'AC<br>Lv'], [14, 'EX差'], [15, 'Lv≠']
-  ].forEach(function (x) {
-    var c = COLS[x[0]];
-    c.h = narrowH(c.h, x[1]);
-    if (x[2]) { c.html = x[2]; }
+  /* 表示設定 as the client's (ids, required, off at first). A phone shows at first the song, the chart, Lv, INF, the comparison and AC */
+  var SET = RSM.colSet('ac', 'AC比較', {
+    ids: function () { return COLS.map(RSM.colId); },
+    required: ['曲名', '譜面', 'INF', 'AC'],
+    off: ['INF Lv', 'AC Lv', 'Lv違い', 'INF クリアマーク', 'INF DJ LEVEL', 'INF EX', 'AC クリアマーク', 'AC DJ LEVEL', 'AC EX', 'EX差（INF−AC）',
+      'アーティスト', 'BPM', '登場作品', 'クリアレート', 'AC の曲名', '照合'],
+    phone: ['曲名', '譜面', 'Lv', 'INF', '比較', 'AC'],
+    options: [RSM.shortTypeOption('ac'), RSM.markOption],
+    onChange: function () { if (!$('tab-ac').hidden) { render(); } }
   });
-  var PHONE_COLS = [0, 2, 3, 4, 9, 8, 6, 11, 14, 5, 10, 7, 12, 13, 15, 1, 16, 17].map(function (i) { return COLS[i]; });
 
   /* Lamp table: INF clear mark (rows) × AC clear mark (columns) */
   var INF_MARKS = ['PERFECT CLEAR', 'FULLCOMBO CLEAR', 'EXHARD CLEAR', 'HARD CLEAR', 'CLEAR', 'EASY CLEAR', 'ASSIST CLEAR', 'FAILED', 'NO PLAY'];
@@ -245,7 +261,7 @@
     var td = e.target.closest('td.num');
     if (!td || !crossCells) { return; }
     var rows = crossCells(td.dataset.r, td.dataset.c);
-    if (rows.length) { RSM.showCharts(state.side + ' INF ' + td.dataset.r + ' × AC ' + td.dataset.c, rows, COLS, rowClass); }
+    if (rows.length) { RSM.showCharts(state.side + ' INF ' + td.dataset.r + ' × AC ' + td.dataset.c, rows, SET.shown(COLS), rowClass); }
   });
 
   function defaultFolder() {
@@ -332,9 +348,9 @@
     $('ac-cross-note').hidden = list;
     if (list) {
       /* The sort stays on its column when the columns are reordered (a phone) */
-      var cols = phone.matches ? PHONE_COLS : COLS;
-      if (state.sortCol) { state.sort = cols.indexOf(state.sortCol); }
-      RSM.table($('ac-list'), cols, state.sort < 0 ? rows.slice().sort(RSM.byTitle) : rows, state, function () { state.sortCol = cols[state.sort]; render(); }, rowClass);
+      var cols = SET.shown(COLS);
+      var byTitle = state.sortId == null || RSM.colIndex(cols, state.sortId) < 0;
+      RSM.table($('ac-list'), cols, byTitle ? rows.slice().sort(RSM.byTitle) : rows, state, render, rowClass);
     } else {
       renderCross(rows);
     }
@@ -368,12 +384,12 @@
     if (on) { $('ac-search').focus(); }
   });
   var FOLDERS_KEY = 'rsm.acFolders';
-  var foldersOpen = (function () { try { return localStorage.getItem(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
+  var foldersOpen = (function () { try { return RSM.load(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
   function setFolders(open) {
     foldersOpen = open;
     $('tab-ac').classList.toggle('folders-open', open);
     $('ac-folders').setAttribute('aria-expanded', open ? 'true' : 'false');
-    try { localStorage.setItem(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
+    try { RSM.save(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
   }
   setFolders(foldersOpen);
   $('ac-folders').addEventListener('click', function () { setFolders(!foldersOpen); render(); });

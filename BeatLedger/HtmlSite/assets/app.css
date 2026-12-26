@@ -521,3 +521,28 @@ td[data-n]::after {
   .lightbox.docked .lb-image { flex: none; }
   .lightbox.docked .lb-image img { max-height: calc(60vh - 90px); }
 }
+
+/* 表示設定: the columns of a list with a check and ↑ ↓, the options under them */
+.dlg-box.cols { max-height: min(720px, 100% - 16px); }
+.col-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
+.dlg-body.text ul.col-notes { margin: 6px 0; padding-left: 18px; }
+.dlg-body.text ul.col-notes li { margin: 0; }
+ul.col-list { list-style: none; margin: 6px 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
+.dlg-body.text ul.col-list li { display: flex; align-items: center; gap: 4px; margin: 0; padding: 1px 6px; border-top: 1px solid var(--line); }
+.dlg-body.text ul.col-list li:first-child { border-top: none; }
+ul.col-list label { flex: 1 1 auto; min-width: 0; padding: 3px 0; }
+ul.col-list button.mv { flex: none; width: 30px; padding: 1px 0; }
+.col-options { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.col-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
+/* A score cell: the lamp mark, the EX score right-aligned in its slot and the gap after it */
+.sc { display: inline-flex; align-items: center; white-space: nowrap; }
+.sc .fl { margin-right: 2px; }
+.sc-ex { display: inline-block; min-width: 2.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.sc-gap { display: inline-block; min-width: 3.6em; margin-left: 3px; text-align: left; font-variant-numeric: tabular-nums; color: var(--muted); }
+.sc-gap.up { color: #1e5ac8; }
+.sc-gap.down { color: #c8281e; }
+.still-lamps .fl .bar { animation: none; }
+@media (max-width: 760px) {
+  .sc-ex { min-width: 2.3em; }
+  .sc-gap { min-width: 3em; margin-left: 2px; }
+}

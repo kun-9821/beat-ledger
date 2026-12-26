@@ -77,36 +77,53 @@
   function num(k, h) {
     return { h: h, cls: 'r', key: function (r) { return r[k] == null ? -1 : r[k]; }, html: function (r) { return esc(N(r[k])); } };
   }
+  var SONG = RSM.songCols(function (r) { return r.chart >= 0 ? RSM.charts[r.chart] : null; });
   var COLS = [
-    { h: '', key: function (r) { return r.ord; },
+    { id: '#', h: '', key: function (r) { return r.ord; },
       html: function (r) { return '<span class="chk"></span><button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
     { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
+    SONG.artist, SONG.bpm, SONG.series,
     { h: '譜面', key: function (r) { return r.dfs; },
       html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(N(r.lv)); } },
-    { h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return LAMPS.indexOf(r.lamp); },
-      html: function (r) { return phone.matches ? '<span title="' + esc(lampName(r.lamp)) + '">' + esc(SHORT[r.lamp] || lampName(r.lamp)) + '</span>' : esc(lampName(r.lamp)); },
+    { id: 'クリアランプ', h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return LAMPS.indexOf(r.lamp); },
+      html: function (r) { return phone.matches ? '<span title="' + esc(lampName(r.lamp)) + '">' + esc(SHORT[r.lamp] || lampName(r.lamp)) + '</span>' : esc(RSM.markText(lampName(r.lamp))); },
       td: function (r) { return r.lamp && r.lamp !== 'NP' ? 'lamp-' + r.lamp : ''; } },
     { h: 'DJ LEVEL', key: function (r) { return GRADES.indexOf(r.dl); }, html: function (r) { return esc(N(r.dl)); } },
     { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return esc(N(r.ex)); } },
     { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return r.ms == null ? '-' : r.ms; } },
-    { h: '<span class="wide-only">自己ベスト</span><span class="narrow-only">更新</span>', cls: 'c', key: function (r) { return r.pbKey ? 1 : 0; },
+    { id: '自己ベスト', h: '<span class="wide-only">自己ベスト</span><span class="narrow-only">更新</span>', cls: 'c', key: function (r) { return r.pbKey ? 1 : 0; },
       html: function (r) { return r.pbKey ? '<button type="button" class="linkbtn pbl" data-i="' + r.i + '" title="自己ベスト更新タブのこの行を開きます">更新</button>' : ''; } },
     { h: 'コメント', cls: 'comment', key: function (r) { return r.cml; }, html: function (r) { return r.cm ? '<span title="' + esc(r.cm) + '">' + esc(r.cml) + '</span>' : ''; } },
     num('pg', 'PG'), num('gr', 'GR'), num('gd', 'GD'), num('bd', 'BD'), num('pr', 'PR'), num('cb', 'CB'), num('fast', 'FAST'), num('slow', 'SLOW'),
     { h: 'ゲージ', cls: 'r', key: function (r) { return r.gauge == null ? -1 : r.gauge; }, html: function (r) { return r.gauge == null ? '' : r.gauge + '%'; } },
     { h: '途中終了', key: function (r) { return r.end; }, html: function (r) { return esc(r.end); } },
     { h: '終了位置', key: function (r) { return r.endAt; }, html: function (r) { return esc(r.endAt); } },
-    { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } }
+    { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } },
+    SONG.rate
   ];
+  /* 表示設定: 🔗 and 画像 stay first (a phone hides 画像: a tap on the row shows the result); the rest as the client's (ids, required,
+     off at first). A phone shows at first the song, the chart, Lv, the lamp, DJ LEVEL, EX, the miss count and 自己ベスト */
+  var FIXED = COLS.slice(0, 2), LIST = COLS.slice(2);
+  var SET = RSM.colSet('plays', 'プレー履歴', {
+    ids: function () { return LIST.map(RSM.colId); },
+    required: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LEVEL', 'EXスコア'],
+    off: ['アーティスト', 'BPM', '登場作品', 'クリアレート'],
+    phone: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LEVEL', 'EXスコア', 'ミス', '自己ベスト'],
+    options: [RSM.markOption],
+    onChange: function () { if (!$('tab-plays').hidden) { render(); } }
+  });
+  /* The columns drawn now; the sorted one by its id (null: in the order played) */
+  var cols = COLS;
+  function sortCol() { var i = state.sortId == null ? -1 : RSM.colIndex(cols, state.sortId); return i < 0 ? null : cols[i]; }
 
   /* chart: the chart (RSM.charts) whose plays are shown instead of the filtered ones (all periods).
      target: the key of the row picked (clicked, or given in the address), or of a day (20261217): its rows.
      sel: the keys of the rows chosen (kept across the periods) → the order they were chosen in (1, 2, ...: the link lists them so);
      view: the rows of a link to several (#plays/sel/...), in the order of the link until a column is sorted (linkOrder) */
-  var state = { period: null, sort: -1, desc: true, open: {}, chart: null, all: false, target: '', sel: {}, anchor: null, picking: false, view: null, viewIds: '',
+  var state = { period: null, sortId: null, desc: true, open: {}, chart: null, all: false, target: '', sel: {}, anchor: null, picking: false, view: null, viewIds: '',
     linkOrder: true };
   var selSeq = 0;
   var shown = [];
@@ -171,8 +188,10 @@
   }
 
   function renderHead() {
-    $('pl-list').tHead.innerHTML = '<tr>' + COLS.map(function (c, i) {
-      var arrow = !(state.view && state.linkOrder) && state.sort === i ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
+    cols = FIXED.concat(SET.shown(LIST));
+    var sorted = sortCol();
+    $('pl-list').tHead.innerHTML = '<tr>' + cols.map(function (c, i) {
+      var arrow = !(state.view && state.linkOrder) && c === sorted ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
       return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + '>' + c.h + arrow + '</th>';
     }).join('') + '</tr>';
   }
@@ -186,7 +205,7 @@
      its rows in the order of the link (the order chosen), a day's heading over each run of plays of one day, until a column is sorted */
   function renderList(list) {
     var rowsIn = list.filter(inPeriod);
-    var col = state.sort >= 0 ? COLS[state.sort] : null, dir = state.desc ? -1 : 1;
+    var col = sortCol(), dir = state.desc ? -1 : 1;
     var byLink = state.view && state.linkOrder;
     var days = {}, groups = [];
     rowsIn.forEach(function (r) {
@@ -219,13 +238,13 @@
       g.forEach(function (r) { charts[r.ti + '\t' + r.df] = 1; if (r.pbKey) { pbs++; } });
       var date = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
       var dk = d.replace(/-/g, '');
-      h += '<tr class="day' + (dk === state.target ? ' target-day' : '') + '" data-d="' + dk + '"><td colspan="' + COLS.length + '">'
+      h += '<tr class="day' + (dk === state.target ? ' target-day' : '') + '" data-d="' + dk + '"><td colspan="' + cols.length + '">'
         + (links ? '<button type="button" class="link" title="この日のプレーへのリンクをコピー">🔗</button> ' : '')
         + d.replace(/-/g, '/') + '（' + WD[date.getDay()] + '）　' + g.length + ' プレー（'
         + Object.keys(charts).length + ' 譜面）' + (pbs ? '　自己ベスト更新 ' + pbs : '') + '</td></tr>';
       g.forEach(function (r) {
         shown.push(r);
-        h += '<tr data-i="' + r.i + '"' + rowClass(r) + '>' + COLS.map(function (c) {
+        h += '<tr data-i="' + r.i + '"' + rowClass(r) + '>' + cols.map(function (c) {
           var cls = [c.cls || '', c.td ? c.td(r) : ''].join(' ').trim();
           return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + c.html(r) + '</td>';
         }).join('') + '</tr>';
@@ -233,7 +252,7 @@
       count += g.length;
     }
     if (cut) {
-      h += '<tr class="day"><td colspan="' + COLS.length + '">ここまで ' + count + ' プレー（全 ' + rowsIn.length + ' プレー）　'
+      h += '<tr class="day"><td colspan="' + cols.length + '">ここまで ' + count + ' プレー（全 ' + rowsIn.length + ' プレー）　'
         + '<button type="button" class="more" id="pl-showall">残りも表示</button></td></tr>';
     }
     $('pl-list').tBodies[0].innerHTML = h;
@@ -348,8 +367,8 @@
     /* Numbers from the largest first; the days stay newest first. The link's own order first: the first click sorts as usual */
     var byLink = state.view && state.linkOrder;
     if (state.view) { state.linkOrder = false; }
-    state.desc = !byLink && state.sort === c ? !state.desc : COLS[c].cls === 'r' || c === 0;
-    state.sort = c;
+    state.desc = !byLink && sortCol() === cols[c] ? !state.desc : cols[c].cls === 'r' || c === 0;
+    state.sortId = RSM.colId(cols[c]);
     renderHead();
     renderList(filtered());
   });
@@ -407,7 +426,7 @@
   function wide() { return window.matchMedia('(min-width: 761px)').matches; }
   function applySize() {
     var share = null;
-    try { share = Number(localStorage.getItem(sizeKey())) || null; } catch (e) { /* no storage */ }
+    try { share = Number(RSM.load(sizeKey())) || null; } catch (e) { /* no storage */ }
     $('lightbox').style.flexBasis = docked() && wide() && share ? (share * 100).toFixed(1) + '%' : '';
   }
   function setStack(on) {
@@ -417,7 +436,7 @@
   }
   $('pl-layout').addEventListener('click', function () {
     setStack(!stacked());
-    try { localStorage.setItem(LAYOUT_KEY, stacked() ? 'stack' : 'side'); } catch (e) { /* only for this visit */ }
+    try { RSM.save(LAYOUT_KEY, stacked() ? 'stack' : 'side'); } catch (e) { /* only for this visit */ }
   });
   window.addEventListener('resize', function () { if (docked()) { applySize(); } });
   (function () {
@@ -429,12 +448,12 @@
       var share = stacked() ? (rect.bottom - e.clientY) / rect.height : (rect.right - e.clientX) / rect.width;
       share = Math.min(0.85, Math.max(0.15, share));
       $('lightbox').style.flexBasis = (share * 100).toFixed(1) + '%';
-      try { localStorage.setItem(sizeKey(), share.toFixed(3)); } catch (err) { /* only for this visit */ }
+      try { RSM.save(sizeKey(), share.toFixed(3)); } catch (err) { /* only for this visit */ }
     });
     function end() { dragging = false; split.classList.remove('drag'); }
     split.addEventListener('pointerup', end);
     split.addEventListener('pointercancel', end);
-    split.addEventListener('dblclick', function () { try { localStorage.removeItem(sizeKey()); } catch (e) { /* no storage */ } applySize(); });
+    split.addEventListener('dblclick', function () { try { RSM.remove(sizeKey()); } catch (e) { /* no storage */ } applySize(); });
   })();
 
   function openImage(i) {
@@ -566,7 +585,7 @@
   }
 
   var savedLayout = null;
-  try { savedLayout = localStorage.getItem(LAYOUT_KEY); } catch (e) { /* no storage */ }
+  try { savedLayout = RSM.load(LAYOUT_KEY); } catch (e) { /* no storage */ }
   setStack(savedLayout !== 'side');
 
   /* #plays, #plays/2026-12 (a month) or #plays/2026 (a year), #plays/2026-12/20261217_12008_DPL_p3 (a play; also without the month),

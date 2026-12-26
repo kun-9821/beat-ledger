@@ -45,7 +45,7 @@
     bar.title = 'ドラッグで幅を変えます（ダブルクリックで元に戻す）';
     tree.parentNode.insertBefore(bar, tree.nextSibling);
     function apply(w) { if (w) { tree.style.setProperty('--tree-w', w + 'px'); } else { tree.style.removeProperty('--tree-w'); } }
-    try { apply(parseInt(localStorage.getItem(key), 10) || 0); } catch (e) { }
+    try { apply(parseInt(RSM.load(key), 10) || 0); } catch (e) { }
     var dragging = false, w = 0;
     bar.addEventListener('pointerdown', function (e) {
       if (e.button !== 0) { return; }
@@ -60,11 +60,11 @@
     function end() {
       if (!dragging) { return; }
       dragging = false; bar.classList.remove('drag');
-      try { if (w) { localStorage.setItem(key, String(w)); } } catch (e) { }
+      try { if (w) { RSM.save(key, String(w)); } } catch (e) { }
     }
     bar.addEventListener('pointerup', end);
     bar.addEventListener('pointercancel', end);
-    bar.addEventListener('dblclick', function () { w = 0; apply(0); try { localStorage.removeItem(key); } catch (e) { } });
+    bar.addEventListener('dblclick', function () { w = 0; apply(0); try { RSM.remove(key); } catch (e) { } });
   });
 
   /* 曲スコア一覧・統計・AC比較: 🔗 at the right of the filters copies the link to the view shown (the address) */

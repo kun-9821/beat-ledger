@@ -6,24 +6,40 @@
   var RSM = window.RSM, $ = RSM.$;
   var COLS = ['title', 'artist', 'bpm', 'series', 'type', 'level', 'rate', 'mark', 'djLevel', 'ex', 'djpm', 'count', 'pg', 'gr', 'miss', 'bad', 'poor', 'djp', 'sdjp']
     .map(function (k) { return RSM.col[k]; });
-  /* A phone: the song, the chart, the clear mark, DJ LEVEL and EX on the left; the artist, BPM and series at the right end */
   var phone = window.matchMedia('(max-width: 760px)');
-  var PHONE_COLS = ['title', 'type', 'level', 'mark', 'djLevel', 'ex', 'djpm', 'miss', 'count', 'rate', 'djp', 'sdjp', 'pg', 'gr', 'bad', 'poor', 'artist', 'bpm', 'series']
-    .map(function (k) { return RSM.col[k]; });
   /* DOUBLE BATTLE: no clear rate or DJ POINT */
   var DB_COLS = COLS.filter(function (c) { return [RSM.col.rate, RSM.col.djp, RSM.col.sdjp].indexOf(c) < 0; });
   /* The prefix of the difficulty scopes: SP / DP, DB for the DOUBLE BATTLE categories */
   function prefix(side) { return RSM.isDb(side) ? 'DB' : side; }
-  var state = { side: 'SP', scope: 'all', sel: '', open: {}, sort: -1, desc: false };
+  var state = { side: 'SP', scope: 'all', sel: '', open: {}, sortId: null, desc: false };
+
+  /* 表示設定: the columns as the client's (ids, required, off at first); the difficulty tables' columns right of Lv (a phone: after EX).
+     A phone shows at first the song, the chart, Lv, the clear mark, DJ LEVEL and EX (and the tables) */
+  function tableIds() {
+    var ids = [];
+    RSM.tables.forEach(function (t) { t.cols.forEach(function (c) { if (ids.indexOf(c.h) < 0) { ids.push(c.h); } }); });
+    return ids;
+  }
+  var SET = RSM.colSet('scores', '曲スコア一覧', {
+    ids: function () {
+      var ids = COLS.map(RSM.colId), at = ids.indexOf('Lv') + 1;
+      return ids.slice(0, at).concat(tableIds(), ids.slice(at));
+    },
+    required: ['曲名', '譜面', 'Lv', 'EXスコア'],
+    off: ['アーティスト', 'BPM', '登場作品'],
+    phone: ['曲名', '譜面', 'Lv', 'クリアマーク', 'DJ LEVEL', 'EXスコア'].concat(tableIds()),
+    options: [RSM.shortTypeOption('scores'), RSM.markOption],
+    onChange: function () { if (!$('tab-scores').hidden) { render(); } }
+  });
 
   /* The folder lamp options, remembered by the viewer's browser */
   var DJ_KEY = 'rsm.folderDjLevel', ANIM_KEY = 'rsm.folderLampAnimation';
-  function load(key) { try { return localStorage.getItem(key) !== '0'; } catch (e) { return true; } }
-  function save(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* only for this visit */ } }
+  function load(key) { try { return RSM.load(key) !== '0'; } catch (e) { return true; } }
+  function save(key, on) { try { RSM.save(key, on ? '1' : '0'); } catch (e) { /* only for this visit */ } }
   var showDj = load(DJ_KEY), animate = load(ANIM_KEY);
   /* 未解禁を含める: list (and count in the folders and the breakdown) LOCKED / NOT DISPLAYED charts too */
   var LOCKED_KEY = 'rsm.scoreBreakdownLocked';
-  var showLocked = (function () { try { return localStorage.getItem(LOCKED_KEY) === '1'; } catch (e) { return false; } })();
+  var showLocked = (function () { try { return RSM.load(LOCKED_KEY) === '1'; } catch (e) { return false; } })();
 
   /* Chart scopes of a side: key, caption, tooltip, caption on a phone */
   function scopes(side) {
@@ -92,18 +108,18 @@
   }
   (function () {
     var d = $('sl-breakdown');
-    try { if (localStorage.getItem(BD_OPEN_KEY) === '0') { d.open = false; } } catch (e) { /* open */ }
+    try { if (RSM.load(BD_OPEN_KEY) === '0') { d.open = false; } } catch (e) { /* open */ }
     d.addEventListener('toggle', function () {
-      try { localStorage.setItem(BD_OPEN_KEY, d.open ? '1' : '0'); } catch (e) { /* only for this visit */ }
+      try { RSM.save(BD_OPEN_KEY, d.open ? '1' : '0'); } catch (e) { /* only for this visit */ }
       if (d.open) { fitBreakdown(); }
     });
     /* 1段で表示: the two bars side by side */
-    var oneRow = (function () { try { return localStorage.getItem(BD_ONEROW_KEY) === '1'; } catch (e) { return false; } })();
+    var oneRow = (function () { try { return RSM.load(BD_ONEROW_KEY) === '1'; } catch (e) { return false; } })();
     d.classList.toggle('onerow', oneRow);
     $('sl-bd-onerow').checked = oneRow;
     $('sl-bd-onerow').addEventListener('change', function () {
       d.classList.toggle('onerow', this.checked);
-      try { localStorage.setItem(BD_ONEROW_KEY, this.checked ? '1' : '0'); } catch (e) { /* only for this visit */ }
+      try { RSM.save(BD_ONEROW_KEY, this.checked ? '1' : '0'); } catch (e) { /* only for this visit */ }
       fitBreakdown();
     });
     $('sl-bd-bars').addEventListener('click', function (e) {
@@ -170,20 +186,10 @@
     var all = state.sel ? scopeCharts(state.sel) : [];
     var text = $('sl-search').value.trim().toLowerCase();
     var rows = text ? all.filter(function (r) { return r.title.toLowerCase().indexOf(text) >= 0 || r.artist.toLowerCase().indexOf(text) >= 0; }) : all;
-    if (state.sort < 0) { rows = rows.slice().sort(RSM.byTitle); }
-    /* The difficulty tables' columns right of Lv, for the charts listed (not DOUBLE BATTLE); the sort stays on its column */
-    var base = RSM.isDb(state.side) ? DB_COLS : COLS;
-    var cols = (phone.matches ? PHONE_COLS : COLS).filter(function (c) { return base.indexOf(c) >= 0; });
-    if (!RSM.isDb(state.side)) {
-      /* A phone has them after EX */
-      var at = cols.indexOf(phone.matches ? RSM.col.ex : RSM.col.level) + 1;
-      cols = cols.slice(0, at).concat(RSM.tableCols(all), cols.slice(at));
-    }
-    if (state.sort >= 0) {
-      state.sort = cols.map(function (c) { return c.h; }).indexOf(state.sortH);
-      if (state.sort < 0) { rows = rows.slice().sort(RSM.byTitle); }
-    }
-    RSM.table($('sl-list'), cols, rows, state, function () { state.sortH = cols[state.sort] ? cols[state.sort].h : null; render(); }, RSM.dimRow);
+    /* The columns chosen (表示設定), with the difficulty tables' columns for the charts listed (not DOUBLE BATTLE); the sort stays on its column */
+    var cols = SET.shown(RSM.isDb(state.side) ? DB_COLS : COLS.concat(RSM.tableCols(all)));
+    if (state.sortId == null || RSM.colIndex(cols, state.sortId) < 0) { rows = rows.slice().sort(RSM.byTitle); }
+    RSM.table($('sl-list'), cols, rows, state, render, RSM.dimRow);
     $('sl-empty').hidden = rows.length > 0;
     $('sl-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
     var label = state.sel === 'all' ? '全曲' : RSM.folderLabel(state.sel);
@@ -212,12 +218,12 @@
   /* A phone: the folder tree (and the folder lamp options) folded under a button showing the folder, closed when a folder is picked;
      the search box under 🔍 */
   var FOLDERS_KEY = 'rsm.scoreFolders';
-  var foldersOpen = (function () { try { return localStorage.getItem(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
+  var foldersOpen = (function () { try { return RSM.load(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
   function setFolders(open) {
     foldersOpen = open;
     $('tab-scores').classList.toggle('folders-open', open);
     $('sl-folders').setAttribute('aria-expanded', open ? 'true' : 'false');
-    try { localStorage.setItem(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
+    try { RSM.save(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
   }
   setFolders(foldersOpen);
   $('sl-folders').addEventListener('click', function () { setFolders(!foldersOpen); render(); });
@@ -232,7 +238,9 @@
   $('sl-dj').checked = showDj;
   $('sl-anim').checked = animate;
   $('sl-dj').addEventListener('change', function () { showDj = this.checked; save(DJ_KEY, showDj); render(); });
-  $('sl-anim').addEventListener('change', function () { animate = this.checked; save(ANIM_KEY, animate); render(); });
+  $('sl-anim').addEventListener('change', function () { animate = this.checked; save(ANIM_KEY, animate); document.body.classList.toggle('still-lamps', !animate); render(); });
+  /* The lamp marks in the other lists (AC比較) follow 光らせる too */
+  document.body.classList.toggle('still-lamps', !animate);
   $('sl-locked').checked = showLocked;
   $('sl-locked').addEventListener('change', function () { showLocked = this.checked; save(LOCKED_KEY, showLocked); render(); });
 

@@ -12,7 +12,7 @@
   var VIEWS = { bars: ['帯グラフ', '帯'], overall: ['全体（譜面種別）', '全体'], level: ['Lv別', 'Lv'], series: ['シリーズ別', 'シリーズ'], folder: ['フォルダ×譜面種別', 'フォルダ'] };
   /* Sections folded by a tap on their heading (remembered by the viewer's browser) */
   var CLOSED_KEY = 'rsm.statsClosed';
-  var closed = (function () { try { return JSON.parse(localStorage.getItem(CLOSED_KEY) || '{}') || {}; } catch (e) { return {}; } })();
+  var closed = (function () { try { return JSON.parse(RSM.load(CLOSED_KEY) || '{}') || {}; } catch (e) { return {}; } })();
 
   function count(rs, f) { var n = 0; rs.forEach(function (r) { if (f(r)) { n++; } }); return n; }
   function sum(rs, f) { var s = 0; rs.forEach(function (r) { s += f(r) || 0; }); return s; }
@@ -176,7 +176,7 @@
   var bars = (function () {
     var b = { sel: '', open: {}, color: 'lamp', count: false, reverse: false, cols: { lamp: null, dj: null }, w: {} };
     try {
-      var saved = JSON.parse(localStorage.getItem(BARS_KEY) || '{}') || {};
+      var saved = JSON.parse(RSM.load(BARS_KEY) || '{}') || {};
       b.color = ['lamp', 'dj', 'pair', 'split'].indexOf(saved.color) >= 0 ? saved.color : saved.dj ? 'dj' : 'lamp'; b.count = !!saved.count; b.reverse = !!saved.reverse;
       if (saved.cols) { b.cols.lamp = saved.cols.lamp || null; b.cols.dj = saved.cols.dj || null; }
       /* B or better was added (shown by default): a choice equal to the former defaults (A .. MAX-) gets it once */
@@ -186,7 +186,7 @@
     return b;
   })();
   function saveBars() {
-    try { localStorage.setItem(BARS_KEY, JSON.stringify({ color: bars.color, count: bars.count, reverse: bars.reverse, cols: bars.cols, w: bars.w, djB: true })); } catch (e) { /* only for this visit */ }
+    try { RSM.save(BARS_KEY, JSON.stringify({ color: bars.color, count: bars.count, reverse: bars.reverse, cols: bars.cols, w: bars.w, djB: true })); } catch (e) { /* only for this visit */ }
   }
   var barSegs = [], shareCells = [];
   var LAMP = 'クリアランプ', DJ = 'DJ LEVEL';
@@ -473,12 +473,12 @@
   /* A phone: the two checks folded under ⚙, the folder tree under the folder's button (closed when a folder is picked) */
   $('st-more').addEventListener('click', function () { $('tab-stats').querySelector('.filters').classList.toggle('open'); });
   var FOLDERS_KEY = 'rsm.statsFolders';
-  var foldersOpen = (function () { try { return localStorage.getItem(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
+  var foldersOpen = (function () { try { return RSM.load(FOLDERS_KEY) === '1'; } catch (e) { return false; } })();
   function setFolders(open) {
     foldersOpen = open;
     $('tab-stats').classList.toggle('folders-open', open);
     $('st-folders').setAttribute('aria-expanded', open ? 'true' : 'false');
-    try { localStorage.setItem(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
+    try { RSM.save(FOLDERS_KEY, open ? '1' : '0'); } catch (e) { /* only for this visit */ }
   }
   setFolders(foldersOpen);
   $('st-folders').addEventListener('click', function () { setFolders(!foldersOpen); render(); });
@@ -492,7 +492,7 @@
     if (sec) {
       closed[sec.dataset.k] = !closed[sec.dataset.k];
       if (!closed[sec.dataset.k]) { delete closed[sec.dataset.k]; }
-      try { localStorage.setItem(CLOSED_KEY, JSON.stringify(closed)); } catch (e2) { /* only for this visit */ }
+      try { RSM.save(CLOSED_KEY, JSON.stringify(closed)); } catch (e2) { /* only for this visit */ }
       renderTable();
       return;
     }
