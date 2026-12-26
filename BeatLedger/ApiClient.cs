@@ -97,6 +97,22 @@ namespace BeatLedger
             return true;
         }
 
+        /// <summary>
+        /// Keep the image of a play that waits in the game PC's pending folder (the kinds of result Reflux API Manager doesn't keep
+        /// wait there for a while). False when it isn't there (expired, never taken, or a core without pending images)
+        /// </summary>
+        public async Task<bool> KeepScreenshotAsync(string key, CancellationToken ct = default)
+        {
+            using var res = await http.PostAsync("api/screenshot/keep?key=" + Uri.EscapeDataString(key), new ByteArrayContent(Array.Empty<byte>()), ct);
+            if (res.StatusCode == System.Net.HttpStatusCode.NotFound) { return false; }
+            if (!res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadAsStringAsync(ct);
+                throw new HttpRequestException($"{(int)res.StatusCode} {body}");
+            }
+            return true;
+        }
+
         async Task<T> Get<T>(string path, CancellationToken ct)
         {
             using var res = await http.GetAsync(path, ct);

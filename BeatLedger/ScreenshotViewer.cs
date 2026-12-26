@@ -88,6 +88,44 @@ namespace BeatLedger
             Available = new HashSet<string>(Available.Where(k => k != key));
         }
 
+        /// <summary>
+        /// Keep the images that wait in the game PC's pending folder for the plays without one, then refresh the list of images.
+        /// Tells how it went. True when any was kept
+        /// </summary>
+        public static bool KeepPending(IWin32Window owner, IEnumerable<PlayRow> plays)
+        {
+            var rows = plays.Where(r => !Has(r)).Distinct().ToList();
+            if (rows.Count == 0) { return false; }
+            int kept = 0, missing = 0;
+            try
+            {
+                var client = Client?.Invoke() ?? throw new InvalidOperationException("Reflux API Server に接続していません");
+                /* Small requests: waiting on the UI thread keeps the callers simple */
+                foreach (var r in rows)
+                {
+                    if (Task.Run(() => client.KeepScreenshotAsync(KeyOf(r))).GetAwaiter().GetResult()) { kept++; } else { missing++; }
+                }
+                if (kept > 0) { SetAvailable(Task.Run(() => client.GetScreenshotsAsync()).GetAwaiter().GetResult()); }
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show(owner, (kept > 0 ? $"{kept} 件を残したところで止まりました。\n" : "") +
+                    "残せませんでした: " + (e is InvalidOperationException ? e.Message : e.GetBaseException().Message),
+                    "保留中のリザルト画像", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return kept > 0;
+            }
+            if (missing > 0)
+            {
+                MessageBox.Show(owner, (kept > 0 ? $"{kept} 件を残しました。\n" : "") +
+                    $"{missing} 件は保留にありませんでした。\n\n" +
+                    "・保留の期限（Reflux API Manager の設定、初期値 1 日）を過ぎて消えた\n" +
+                    "・撮っていない（撮影がオフ、クイックリトライ など）\n" +
+                    "・Reflux API Server・Reflux API Manager が保留に対応していない古い版",
+                    "保留中のリザルト画像", MessageBoxButtons.OK, kept > 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            }
+            return kept > 0;
+        }
+
         /// <summary>Ask, then delete the image of a play. True when it was deleted</summary>
         public static bool ConfirmDelete(IWin32Window owner, PlayRow r) => ConfirmDelete(owner, new[] { r });
 

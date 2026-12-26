@@ -123,10 +123,11 @@ namespace BeatLedger
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
             var miDelete = new ToolStripMenuItem("リザルト画像を削除...", null, (_, _) => DeleteScreenshot());
+            var miKeep = new ToolStripMenuItem("保留中のリザルト画像を残す", null, (_, _) => KeepPendingScreenshots());
             var miComment = new ToolStripMenuItem("コメントを編集...", null, (_, _) => EditComment()) { ShortcutKeyDisplayString = "F2" };
             ColumnLayout.AttachHeaderDrag(list, () => PlaySet, i => columns != null && i < columns.Length ? columns[i].Header : null);
             TableCopy.Attach(list, new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" },
-                miDelete, miComment);
+                miKeep, miDelete, miComment);
             Plugins.PluginHost.AddRowMenu(list.ContextMenuStrip, Plugins.PluginHost.PlayMenuItems,
                 () => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as PlayRow : null, FindForm);
             ColumnLayout.AddMenu(list, OpenDisplaySettings);
@@ -135,6 +136,7 @@ namespace BeatLedger
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miDelete.Enabled = list.SelectedItems.Cast<ListViewItem>().Any(i => i.Tag is PlayRow r && ScreenshotStore.Has(r));
+                miKeep.Enabled = ScreenshotStore.AvailableKnown && list.SelectedItems.Cast<ListViewItem>().Any(i => i.Tag is PlayRow r && !ScreenshotStore.Has(r));
                 miComment.Enabled = list.SelectedItems.Count > 0;
             };
             list.DoubleClick += (_, _) => OpenScreenshot();
@@ -289,6 +291,12 @@ namespace BeatLedger
         {
             int i = Array.FindIndex(columns, c => c.Header == CommentHeader);
             if (i >= 0 && item.Tag is PlayRow r) { item.SubItems[i].Text = r.CommentLine; }
+        }
+
+        void KeepPendingScreenshots()
+        {
+            var rows = list.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).OfType<PlayRow>().ToList();
+            if (ScreenshotStore.KeepPending(FindForm(), rows)) { RefreshScreenshots(); }
         }
 
         void DeleteScreenshot()

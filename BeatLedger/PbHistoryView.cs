@@ -168,10 +168,12 @@ namespace BeatLedger
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(list, true);
             var miDelete = new ToolStripMenuItem("リザルト画像を削除...", null, (_, _) => DeleteScreenshot());
+            var miKeep = new ToolStripMenuItem("保留中のリザルト画像を残す", null, (_, _) => KeepPendingScreenshots());
             var miComment = new ToolStripMenuItem("コメントを編集...", null, (_, _) => EditComment()) { ShortcutKeyDisplayString = "F2" };
             ColumnLayout.AttachHeaderDrag(list, () => PbSet, i => columns != null && i < columns.Length ? columns[i].Header : null);
             TableCopy.Attach(list,
                 new ToolStripMenuItem("リザルト画像を開く", null, (_, _) => OpenScreenshot()) { ShortcutKeyDisplayString = "Enter" },
+                miKeep,
                 miDelete,
                 miComment,
                 new ToolStripMenuItem("この譜面のプレー履歴", null, (_, _) => OpenChartHistory()));
@@ -182,6 +184,7 @@ namespace BeatLedger
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miDelete.Enabled = list.SelectedItems.Cast<ListViewItem>().Any(i => i.Tag is PbUpdate u && ScreenshotStore.Has(u.Play));
+                miKeep.Enabled = ScreenshotStore.AvailableKnown && list.SelectedItems.Cast<ListViewItem>().Any(i => i.Tag is PbUpdate u && !ScreenshotStore.Has(u.Play));
                 miComment.Enabled = Selected != null;
             };
             list.DoubleClick += (_, _) => OpenScreenshot();
@@ -506,6 +509,12 @@ namespace BeatLedger
         {
             int i = Array.FindIndex(columns, c => c.Header == CommentHeader);
             if (i >= 0 && item.Tag is PbUpdate u) { item.SubItems[i].Text = u.Play.CommentLine; }
+        }
+
+        void KeepPendingScreenshots()
+        {
+            var plays = list.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).OfType<PbUpdate>().Select(u => u.Play).ToList();
+            if (ScreenshotStore.KeepPending(FindForm(), plays)) { RefreshScreenshots(); }
         }
 
         void DeleteScreenshot()
