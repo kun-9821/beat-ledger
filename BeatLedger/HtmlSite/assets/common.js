@@ -474,11 +474,11 @@
     mark: { h: RSM.wn('クリアマーク', 'クリア'), key: function (r) { return RSM.clearMarks.indexOf(r.cm); }, html: function (r) { return RSM.wn(r.cm, RSM.shortMark(r.cm)); }, td: function (r) { return RSM.markClass(r.cm); } },
     djLevel: { h: RSM.wn('DJ LV', 'DJ'), key: function (r) { return RSM.djLevels.indexOf(r.dl); }, html: function (r) { return RSM.djHtml(r.dl); }, td: function (r) { return RSM.maxMinus(r) ? 'maxm' : ''; } },
     djpm: { h: RSM.wn('DJ LEVEL±', 'DJ±'), key: nextGap, html: RSM.djPlusMinus },
-    ex: { h: RSM.wn('EXスコア', 'EX'), cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return RSM.played(r) && r.ex != null ? r.ex : ''; } },
-    count: { h: 'クリア/プレー', cls: 'r', key: function (r) { return r.pc == null ? -1 : r.pc; }, html: function (r) { return r.pc > 0 ? r.cc + '/' + r.pc : ''; } },
+    ex: { h: 'EXSc', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return RSM.played(r) && r.ex != null ? r.ex : ''; } },
+    count: { h: 'クリア/<br>プレー', cls: 'r', key: function (r) { return r.pc == null ? -1 : r.pc; }, html: function (r) { return r.pc > 0 ? r.cc + '/' + r.pc : ''; } },
     pg: { h: 'PG', cls: 'r', key: function (r) { return r.pg == null ? -1 : r.pg; }, html: function (r) { return dash(r, r.pg); } },
     gr: { h: 'GR', cls: 'r', key: function (r) { return r.gr == null ? -1 : r.gr; }, html: function (r) { return dash(r, r.gr); } },
-    miss: { h: RSM.wn('ミスカウント', 'ミス'), cls: 'r', key: function (r) { return r.miss == null ? 1e9 : r.miss; }, html: function (r) { return dash(r, r.miss); } },
+    miss: { h: 'ミス', cls: 'r', key: function (r) { return r.miss == null ? 1e9 : r.miss; }, html: function (r) { return dash(r, r.miss); } },
     bad: { h: 'BAD', cls: 'r', key: function (r) { return r.bad == null ? -1 : r.bad; }, html: function (r) { return dash(r, r.bad); } },
     poor: { h: 'POOR', cls: 'r', key: function (r) { return r.poor == null ? -1 : r.poor; }, html: function (r) { return dash(r, r.poor); } },
     djp: { h: 'DJ POINT', cls: 'r', key: function (r) { return r.djp == null ? -1 : r.djp; }, html: function (r) { return djp(r.djp, r.best); } },
@@ -575,6 +575,11 @@
      A column new to a kept order goes right after the nearest column before it in the default order (like the client) */
   var phoneMq = window.matchMedia('(max-width: 760px)');
   RSM.isPhone = function () { return phoneMq.matches; };
+  /* The EX score short in headings and texts ("EX" alone reads as EXHARD; the client's ColumnLayout.ExShort) */
+  RSM.EX = 'EXSc';
+  /* Column ids renamed: a kept order reads the old id as the new one (as the client) */
+  var RENAMED = { 'INF EX': 'INF EXSc', 'AC EX': 'AC EXSc', 'EX差（INF−AC）': 'EXSc差（INF−AC）' };
+  function renamed(list) { return (list || []).map(function (id) { return RENAMED[id] || id; }); }
   RSM.colSets = {};
   RSM.colSet = function (key, caption, opts) {
     var set = { key: key, caption: caption, opts: opts };
@@ -592,6 +597,7 @@
     /* [{ id, shown, required }] in the kept order */
     set.arrange = function (mode) {
       var def = defaults(mode), k = kept()[mode], ids = def.order;
+      if (k) { k = { order: renamed(k.order), hidden: renamed(k.hidden) }; }
       var order;
       if (!k || !k.order) { order = ids.slice(); } else {
         order = k.order.filter(function (id, i) { return ids.indexOf(id) >= 0 && k.order.indexOf(id) === i; });

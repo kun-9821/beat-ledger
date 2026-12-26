@@ -526,7 +526,7 @@
     $('lbSummary').innerHTML = summaryHtml(r);
     $('lbComment').textContent = r.cm;
     $('lbComment').hidden = !r.cm;
-    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　EX ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
+    $('lbCaption').textContent = r.t.replace(/-/g, '/') + '　' + RSM.EX + ' ' + withBest(r.et, r.eb) + '　(' + (lb.pos + 1) + '/' + lb.list.length + ')';
     $('lbPrev').disabled = lb.pos === 0;
     $('lbNext').disabled = lb.pos >= lb.list.length - 1;
     /* The row behind follows the image shown (highlighted, and the address is the link to it) */
@@ -543,12 +543,12 @@
     if (r.f) {
       if (r.nl != null) { parts.push(lamp); }
       if (r.ng) { parts.push(esc(r.ng)); }
-      if (r.ex != null) { parts.push('EX ' + r.ex); }
+      if (r.ex != null) { parts.push(RSM.EX + ' ' + r.ex); }
       return '初記録　' + join(parts);
     }
     if (r.lf) { parts.push(esc(lampName(r.pl)) + ' → ' + lamp); }
     if (r.gf) { parts.push(esc(r.pg) + ' → ' + esc(r.ng)); }
-    if (r.ef) { parts.push('EX ' + N(r.pex) + ' → ' + r.ex + '（+' + (r.ex - (r.pex || 0)) + '）'); }
+    if (r.ef) { parts.push(RSM.EX + ' ' + N(r.pex) + ' → ' + r.ex + '（+' + (r.ex - (r.pex || 0)) + '）'); }
     if (r.mf) { parts.push('ミス ' + (r.pm != null ? r.pm + ' → ' + r.ms + '（-' + (r.pm - r.ms) + '）' : '- → ' + r.ms)); }
     return join(parts);
   }

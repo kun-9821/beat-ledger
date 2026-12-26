@@ -139,7 +139,25 @@ namespace BeatLedger
             return value;
         }
 
-        public static ColumnLayoutSetting Get(string key) => settings?.ColumnLayouts?.GetValueOrDefault(key);
+        /// <summary>The EX score short in headings and texts ("EX" alone reads as EXHARD)</summary>
+        public const string ExShort = "EXSc";
+
+        /// <summary>Column ids renamed: a kept layout reads the old id as the new one (its place and choice stay)</summary>
+        static readonly Dictionary<string, string> RenamedIds = new()
+        {
+            ["INF EX"] = "INF " + ExShort, ["AC EX"] = "AC " + ExShort, ["EX差（INF−AC）"] = ExShort + "差（INF−AC）", ["自分のEX"] = "自分の" + ExShort,
+        };
+
+        public static ColumnLayoutSetting Get(string key)
+        {
+            var kept = settings?.ColumnLayouts?.GetValueOrDefault(key);
+            if (kept != null)
+            {
+                kept.Order = kept.Order.Select(id => RenamedIds.GetValueOrDefault(id, id)).ToList();
+                kept.Hidden = kept.Hidden.Select(id => RenamedIds.GetValueOrDefault(id, id)).ToList();
+            }
+            return kept;
+        }
 
         /// <summary>Keeps the window's choices of a set (in its order); the columns not there now keep their places and choices</summary>
         public static void Save(string key, IReadOnlyList<ColumnChoice> choices)

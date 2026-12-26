@@ -601,9 +601,9 @@ namespace BeatLedger
             static NumericUpDown Box() => new() { Minimum = 0, Maximum = 9999, Width = 70 };
             fields = new (string, NumericUpDown, Func<TargetThresholds, int>, Action<TargetThresholds, int>)[]
             {
-                ("AAA狙い: AAA まで EX", Box(), t => t.Aaa, (t, v) => t.Aaa = v),
-                ("AA狙い: AA まで EX", Box(), t => t.Aa, (t, v) => t.Aa = v),
-                ("A狙い: A まで EX", Box(), t => t.A, (t, v) => t.A = v),
+                ("AAA狙い: AAA まで " + ColumnLayout.ExShort, Box(), t => t.Aaa, (t, v) => t.Aaa = v),
+                ("AA狙い: AA まで " + ColumnLayout.ExShort, Box(), t => t.Aa, (t, v) => t.Aa = v),
+                ("A狙い: A まで " + ColumnLayout.ExShort, Box(), t => t.A, (t, v) => t.A = v),
                 ("フルコン狙い: ComboBreak（最少）", Box(), t => t.FullComboCb, (t, v) => t.FullComboCb = v),
                 ("　または ミスカウント", Box(), t => t.FullComboMiss, (t, v) => t.FullComboMiss = v),
                 ("ExHard狙い: ミスカウント", Box(), t => t.ExHard, (t, v) => t.ExHard = v),

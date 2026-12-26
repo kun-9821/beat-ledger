@@ -145,7 +145,7 @@ namespace BeatLedger
         public ScreenshotDialog(PlayRow play)
         {
             this.play = play;
-            Text = $"リザルト画面: {play.Title} [{play.Difficulty}]　{play.Time.ToLocalTime():yyyy/MM/dd HH:mm}　{play.LampName}　EX {play.ExScore}";
+            Text = $"リザルト画面: {play.Title} [{play.Difficulty}]　{play.Time.ToLocalTime():yyyy/MM/dd HH:mm}　{play.LampName}　{ColumnLayout.ExShort} {play.ExScore}";
             Width = 1300;
             Height = 800;
             StartPosition = FormStartPosition.CenterParent;

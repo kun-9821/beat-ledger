@@ -86,7 +86,7 @@ namespace BeatLedger
             {
                 Dock = DockStyle.Top, AutoSize = false, Height = 40, Padding = new Padding(6, 6, 6, 0),
                 Text = $"{play.Title} [{play.DifficultyLabel}]　{play.Time.ToLocalTime():yyyy/MM/dd HH:mm}\n" +
-                       $"{play.LampName}　EX {play.ExScore?.ToString() ?? "-"}　ミス {play.MissCount?.ToString() ?? "-"}",
+                       $"{play.LampName}　{ColumnLayout.ExShort} {play.ExScore?.ToString() ?? "-"}　ミス {play.MissCount?.ToString() ?? "-"}",
             };
             var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
             var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, AutoSize = true };

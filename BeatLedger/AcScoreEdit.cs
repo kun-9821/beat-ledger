@@ -99,7 +99,7 @@ namespace BeatLedger
     {
         static readonly string[] LampCodes = { "NP", "F", "AC", "EC", "NC", "HC", "EX", "FC" };
         static readonly string[] Grades = { "F", "E", "D", "C", "B", "A", "AA", "AAA" };
-        const string Auto = "自動（EX とノーツ数から）", NoGrade = "なし（---）";
+        const string Auto = "自動（" + ColumnLayout.ExShort + " とノーツ数から）", NoGrade = "なし（---）";
 
         readonly NumericUpDown level = new() { Minimum = 1, Maximum = 12, Width = 60 };
         readonly ComboBox lamp = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
@@ -178,7 +178,7 @@ namespace BeatLedger
             {
                 AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 6), MaximumSize = new Size(520, 0),
                 Text = $"{row.Title} [{row.Difficulty}]　AC {versionName}" + (row.AcTitle != null && row.AcTitle != row.Title ? $"（AC の曲名: {row.AcTitle}）" : "") +
-                       (row.InInf ? $"\nINF: {row.ClearMark}　EX {(row.ExScore > 0 ? row.ExScore.ToString() : "-")}　ミス {(row.ExScore > 0 ? row.MissCount?.ToString() ?? "-" : "-")}" : "") +
+                       (row.InInf ? $"\nINF: {row.ClearMark}　{ColumnLayout.ExShort} {(row.ExScore > 0 ? row.ExScore.ToString() : "-")}　ミス {(row.ExScore > 0 ? row.MissCount?.ToString() ?? "-" : "-")}" : "") +
                        (row.InAc ? "" : "\nAC の CSV に無い譜面です。保存すると AC の譜面として追加します。") +
                        (row.AcEdited ? "\n（手で編集した譜面です。CSV を取り込み直すときに残すかどうかを選べます）" : ""),
             };

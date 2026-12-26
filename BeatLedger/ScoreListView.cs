@@ -303,7 +303,7 @@
             C("ミスカウント", 80, HorizontalAlignment.Right, r => Played(r) ? r.MissCount?.ToString() ?? "" : "", r => r.MissCount ?? int.MaxValue),
             C("プレー回数", 70, HorizontalAlignment.Right, r => r.PlayCount > 0 ? r.PlayCount.ToString() : "", r => r.PlayCount ?? -1),
             C("自分との差", 75, HorizontalAlignment.Right, r => Gap(r) is int g ? g.ToString("+0;-0;0") : "", r => Gap(r) ?? int.MinValue),
-            C("自分のEX", 70, HorizontalAlignment.Right, r => r.MyExScore > 0 ? r.MyExScore.ToString() : "", r => r.MyExScore ?? -1),
+            C("自分の" + ColumnLayout.ExShort, 75, HorizontalAlignment.Right, r => r.MyExScore > 0 ? r.MyExScore.ToString() : "", r => r.MyExScore ?? -1),
             C("自分のクリアマーク", 120, HorizontalAlignment.Left, r => ColumnLayout.ClearMarkText(r.Shown(r.MyClearMark)), r => Array.IndexOf(Names.ClearMarks, r.MyClearMark)),
             C("DJ POINT", 75, HorizontalAlignment.Right, r => Djp(r.DjPoint, r.IsSongBest), r => r.DjPoint ?? -1),
             C("曲DJP", 70, HorizontalAlignment.Right, r => Djp(r.SongDjPoint, false), r => r.SongDjPoint ?? -1),

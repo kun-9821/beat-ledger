@@ -95,12 +95,12 @@
     { id: 'DJ LEVEL', h: 'DJ LV', key: function (r) { return GRADES.indexOf(r.dl); }, html: function (r) { return esc(N(r.dl)); } },
     { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return esc(N(r.ex)); } },
     { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return r.ms == null ? '-' : r.ms; } },
-    { id: '自己ベスト', h: '<span class="wide-only">自己ベスト</span><span class="narrow-only">更新</span>', cls: 'c', key: function (r) { return r.pbKey ? 1 : 0; },
+    { id: '自己ベスト', h: '更新', cls: 'c', key: function (r) { return r.pbKey ? 1 : 0; },
       html: function (r) { return r.pbKey ? '<button type="button" class="linkbtn pbl" data-i="' + r.i + '" title="自己ベスト更新タブのこの行を開きます">更新</button>' : ''; } },
     { h: 'コメント', cls: 'comment', key: function (r) { return r.cml; }, html: function (r) { return r.cm ? '<span title="' + esc(r.cm) + '">' + esc(r.cml) + '</span>' : ''; } },
     num('pg', 'PG'), num('gr', 'GR'), num('gd', 'GD'), num('bd', 'BD'), num('pr', 'PR'), num('cb', 'CB'), num('fast', 'FAST'), num('slow', 'SLOW'),
     { h: 'ゲージ', cls: 'r', key: function (r) { return r.gauge == null ? -1 : r.gauge; }, html: function (r) { return r.gauge == null ? '' : r.gauge + '%'; } },
-    { h: '途中終了', key: function (r) { return r.end; }, html: function (r) { return esc(r.end); } },
+    { id: '途中終了', h: '途中', key: function (r) { return r.end; }, html: function (r) { return esc(r.end); } },
     { h: '終了位置', key: function (r) { return r.endAt; }, html: function (r) { return esc(r.endAt); } },
     { h: 'オプション', key: function (r) { return r.op; }, html: function (r) { return esc(r.op); } },
     SONG.rate
@@ -266,7 +266,7 @@
     rowsIn.forEach(function (r) { all[r.ti + '\t' + r.df] = 1; if (r.pbKey) { pbAll++; } if (r.end) { ends++; } });
     $('pl-summary').textContent = rowsIn.length + ' プレー（' + Object.keys(all).length + ' 譜面・' + Object.keys(days).length + ' 日）'
       + '　自己ベスト更新 ' + pbAll + '・途中終了 ' + ends
-      + (state.chart && rowsIn.length ? '　最高 EX ' + Math.max.apply(null, rowsIn.map(function (r) { return r.ex || 0; })) : '')
+      + (state.chart && rowsIn.length ? '　最高 ' + RSM.EX + ' ' + Math.max.apply(null, rowsIn.map(function (r) { return r.ex || 0; })) : '')
       + '　（時刻は出さず、1日の中は新しいプレーから）';
   }
 
@@ -477,7 +477,7 @@
     var parts = [];
     if (r.lamp) { parts.push('<span class="lb-lamp" style="background: var(--lamp-' + esc(r.lamp) + ', #ddd)">' + esc(lampName(r.lamp)) + '</span>'); }
     if (r.dl) { parts.push(esc(r.dl)); }
-    if (r.ex != null) { parts.push('EX ' + r.ex); }
+    if (r.ex != null) { parts.push(RSM.EX + ' ' + r.ex); }
     if (r.ms != null) { parts.push('ミス ' + r.ms); }
     if (r.end) { parts.push(esc(r.end) + (r.endAt ? ' ' + esc(r.endAt) : '')); }
     if (r.pbKey) { parts.push('自己ベスト更新'); }

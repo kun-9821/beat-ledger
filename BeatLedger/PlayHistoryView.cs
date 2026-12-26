@@ -252,7 +252,7 @@ namespace BeatLedger
             list.EndUpdate();
             var days = rows.Select(r => r.Time.ToLocalTime().Date).Distinct().Count();
             summary.Text = $"{rows.Count} プレー（{days} 日）" +
-                (fixedSong == null ? "" : rows.Count > 0 ? $"　最高 EX {rows.Max(r => r.ExScore ?? 0)}" : "");
+                (fixedSong == null ? "" : rows.Count > 0 ? $"　最高 {ColumnLayout.ExShort} {rows.Max(r => r.ExScore ?? 0)}" : "");
         }
 
         /// <summary>Every play of every player, newest first, for Excel: the columns shown (all: every column)</summary>

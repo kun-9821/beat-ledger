@@ -141,7 +141,7 @@
       if (r.ex > 0 && r.acEx > 0) { e[r.ex > r.acEx ? 0 : r.ex < r.acEx ? 1 : 2]++; }
     });
     function t(x) { return RSM.n0(x[0]) + '勝' + (short ? '' : ' ') + RSM.n0(x[1]) + '敗' + (short ? '' : ' ') + RSM.n0(x[2]) + '分'; }
-    return short ? 'ランプ ' + t(l) + '　EX ' + t(e) : 'クリアランプ ' + t(l) + '　EXスコア ' + t(e);
+    return short ? 'ランプ ' + t(l) + '　' + RSM.EX + ' ' + t(e) : 'クリアランプ ' + t(l) + '　EXスコア ' + t(e);
   }
 
   function compare(r) {
@@ -186,7 +186,7 @@
     col('INF クリアマーク', 'INF<br>クリア', { key: function (r) { return r.inInf ? RSM.clearMarks.indexOf(r.cm) : -1; }, html: function (r) { return r.inInf ? RSM.markHtml(r.cm) : ''; },
       td: function (r) { return r.inInf ? RSM.markClass(r.cm) : ''; } }),
     col('INF DJ LEVEL', 'INF<br>DJ', { key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? RSM.djHtml(r.dl) : ''; } }),
-    col('INF EX', 'INF<br>EX', { cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return r.ex > 0 ? r.ex : ''; } }),
+    col('INF EXSc', 'INF<br>EXSc', { cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return r.ex > 0 ? r.ex : ''; } }),
     col('INF ミス', 'INF<br>ミス', { cls: 'r', key: function (r) { return r.ex > 0 && r.miss != null ? r.miss : 1e9; }, html: function (r) { return r.ex > 0 ? num(r.miss == null ? '-' : r.miss) : ''; } }),
     col('比較', null, { cls: 'c', key: function (r) { return COMPARE_KEY[compare(r)]; }, html: function (r) { return compare(r); },
       td: function (r) { var c = compare(r); return c === 'INF▲' ? 'cmp-inf' : c === 'AC▲' ? 'cmp-ac' : 'cmp'; } }),
@@ -195,10 +195,10 @@
     col('AC クリアマーク', 'AC<br>クリア', { key: function (r) { return r.acRank == null ? -1 : r.acRank; }, html: function (r) { return r.acCm ? RSM.markHtml(r.acCm) : ''; },
       td: function (r) { return r.inAc ? RSM.markClass(r.acCm) : ''; } }),
     col('AC DJ LEVEL', 'AC<br>DJ', { key: function (r) { return r.acDl == null ? -1 : RSM.djLevels.indexOf(r.acDl); }, html: function (r) { return r.acDl ? RSM.wn(r.acDl, RSM.shortMark(r.acDl)) : ''; } }),
-    col('AC EX', 'AC<br>EX', { cls: 'r', key: function (r) { return r.acEx == null ? -1 : r.acEx; }, html: function (r) { return num(r.acEx); } }),
+    col('AC EXSc', 'AC<br>EXSc', { cls: 'r', key: function (r) { return r.acEx == null ? -1 : r.acEx; }, html: function (r) { return num(r.acEx); } }),
     col('AC ミス', 'AC<br>ミス', { cls: 'r', key: function (r) { return r.acEx > 0 && r.acMiss != null ? r.acMiss : 1e9; }, html: function (r) { return r.acEx > 0 ? num(r.acMiss == null ? '-' : r.acMiss) : ''; } }),
     col('AC Lv', 'AC<br>Lv', { cls: 'r', key: function (r) { return r.acLevel == null ? -1 : r.acLevel; }, html: function (r) { return num(r.acLevel); }, td: chartTd }),
-    col('EX差（INF−AC）', 'EX差', { cls: 'r', key: function (r) { var g = exGap(r); return g == null ? -1e9 : g; },
+    col('EXSc差（INF−AC）', 'EXSc差', { cls: 'r', key: function (r) { var g = exGap(r); return g == null ? -1e9 : g; },
       html: function (r) { var g = exGap(r); return g == null ? '' : g > 0 ? '+' + g : String(g); } }),
     col('Lv違い', 'Lv≠', { cls: 'c', key: function (r) { return lvDiff(r) ? 0 : 1; }, html: function (r) { return lvDiff(r) ? '≠' : ''; } }),
     col('AC の曲名', null, { key: function (r) { return r.acTitle || ''; }, html: function (r) { return esc(r.acTitle || ''); } }),
@@ -210,13 +210,14 @@
   COLS.forEach(function (c) {
     if (c.id === 'INF DJ LEVEL') { c.h = narrowH('INF DJ LV', 'INF<br>DJ'); }
     if (c.id === 'AC DJ LEVEL') { c.h = narrowH('AC DJ LV', 'AC<br>DJ'); }
+    if (c.id === 'EXSc差（INF−AC）') { c.h = 'EXSc差'; }
   });
   /* 表示設定 as the client's (ids, required, off at first). A phone shows at first the song, the chart, Lv, INF, the comparison and AC */
   var SET = RSM.colSet('ac', 'AC比較', {
     table: $('ac-list'),
     ids: function () { return COLS.map(RSM.colId); },
     required: ['曲名', '譜面', 'INF', 'AC'],
-    off: ['INF Lv', 'AC Lv', 'Lv違い', 'INF クリアマーク', 'INF DJ LEVEL', 'INF EX', 'AC クリアマーク', 'AC DJ LEVEL', 'AC EX', 'EX差（INF−AC）',
+    off: ['INF Lv', 'AC Lv', 'Lv違い', 'INF クリアマーク', 'INF DJ LEVEL', 'INF EXSc', 'AC クリアマーク', 'AC DJ LEVEL', 'AC EXSc', 'EXSc差（INF−AC）',
       'アーティスト', 'BPM', '登場作品', 'クリアレート', 'AC の曲名', '照合'],
     phone: ['曲名', '譜面', 'Lv', 'INF', '比較', 'AC'],
     options: [RSM.shortTypeOption('ac'), RSM.markOption],
