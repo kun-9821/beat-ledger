@@ -17,6 +17,12 @@ namespace BeatLedger
     /// </summary>
     public static class ResultMask
     {
+        /// <summary>
+        /// The version of what is found and masked; the HTML export writes its images again when it changes (site-export.json).
+        /// 1: the 2P side and the TARGET row. 2: rivals who have not played the chart (score 0) are left as they are
+        /// </summary>
+        public const int Revision = 2;
+
         /// <summary>What Apply found: the rival panel (masked), the RADAR tab (no names to hide), or neither</summary>
         public enum Status { Masked, Radar, NotFound }
 
@@ -42,24 +48,28 @@ namespace BeatLedger
             "ライバル欄が見つかりません。INFINITAS の更新でリザルト画面が変わり、この版のマスクが対応していない可能性があります（名前は隠れていません）";
         /// <param name="TargetLabel">The "ライバル" label of the TARGET row</param>
         /// <param name="TargetName">The rival's name right of it</param>
+        /// <param name="BarX">The left end of the DJ LEVEL bar under a row's name: filled from there for any score above 0</param>
+        /// <param name="BarDy">The bar's top, from the row's center (8 high)</param>
+        /// <param name="BarGray">The empty bar is light gray (2021): only colored pixels count, not bright ones</param>
+        /// <param name="BarMin">The fraction of filled pixels in its first 10 columns for a played chart</param>
         sealed record Layout(string Name, int NameX0, int NameX1, double RowY0, double RowStep, int HalfHeight, int DiffX0, int DiffX1,
-            Rectangle TargetLabel, Rectangle TargetName);
+            Rectangle TargetLabel, Rectangle TargetName, int BarX, int BarDy, bool BarGray, double BarMin);
 
         static readonly Layout Current = new("current", 1488, 1604, 297, 106, 16, 1745, 1830,
-            Rectangle.FromLTRB(42, 686, 116, 709), Rectangle.FromLTRB(222, 684, 345, 710));
+            Rectangle.FromLTRB(42, 686, 116, 709), Rectangle.FromLTRB(222, 684, 345, 710), 1408, 33, false, 0.3);
         const int Shift2P = -1340;
         /// <summary>The score side moves the other way on 2P</summary>
         const int TargetShift2P = 1350;
         static readonly Layout Current2P = Current with
         {
             Name = "current-2p", NameX0 = Current.NameX0 + Shift2P, NameX1 = Current.NameX1 + Shift2P,
-            DiffX0 = Current.DiffX0 + Shift2P, DiffX1 = Current.DiffX1 + Shift2P,
+            DiffX0 = Current.DiffX0 + Shift2P, DiffX1 = Current.DiffX1 + Shift2P, BarX = Current.BarX + Shift2P,
             TargetLabel = Moved(Current.TargetLabel, TargetShift2P), TargetName = Moved(Current.TargetName, TargetShift2P),
         };
         static readonly Layout Boxed = new("2022", 1478, 1604, 312, 120, 20, 1722, 1808,
-            Rectangle.FromLTRB(45, 688, 130, 712), Rectangle.FromLTRB(212, 683, 350, 715));
+            Rectangle.FromLTRB(45, 688, 130, 712), Rectangle.FromLTRB(212, 683, 350, 715), 1356, 41, false, 0.3);
         static readonly Layout Plain = new("2021", 1142, 1284, 274, 127.5, 20, 0, 0,
-            Rectangle.FromLTRB(64, 612, 156, 640), Rectangle.FromLTRB(220, 608, 350, 642));
+            Rectangle.FromLTRB(64, 612, 156, 640), Rectangle.FromLTRB(220, 608, 350, 642), 1162, 39, true, 0.12);
 
         static Rectangle Moved(Rectangle r, int dx) { r.Offset(dx, 0); return r; }
         const int Rows = 6;
@@ -154,7 +164,7 @@ namespace BeatLedger
         {
             layout = Detect(p);
             if (layout == null) { return null; }
-            var rows = new List<(Rectangle Rect, double OwnScore)>();
+            var rows = new List<(Rectangle Rect, double OwnScore, bool Played)>();
             for (int i = 0; i < Rows; i++)
             {
                 int yc = (int)Math.Round(layout.RowY0 + layout.RowStep * i);
@@ -166,11 +176,26 @@ namespace BeatLedger
                     ? p.Fraction(1150, yc - 40, 1860, yc + 50, (r, g, b) => r > 200 && g > 150 && b < 100)
                     /* The player's row has no score difference: the fewest lit pixels there */
                     : -p.Fraction(layout.DiffX0, yc - 12, layout.DiffX1, yc + 12, (r, g, b) => Math.Max(r, Math.Max(g, b)) > 110);
-                rows.Add((rect, own));
+                rows.Add((rect, own, Played(p, layout, yc)));
             }
             if (rows.Count == 0) { return new List<Rectangle>(); }
             var mine = rows.MaxBy(r => r.OwnScore);
-            return rows.Where(r => r != mine).Select(r => r.Rect).ToList();
+            /* A rival who has not played the chart (score 0) is left as is (the user's choice: nothing to hide there) */
+            return rows.Where(r => r != mine && r.Played).Select(r => r.Rect).ToList();
+        }
+
+        /// <summary>
+        /// Whether the row's rival has played the chart: the DJ LEVEL bar is filled from its left end for any score above 0, and stays
+        /// dark gray (light gray in 2021) at 0. A row still fading in shows the background through the bar and counts as played (masked).
+        /// Tuned on 1031 screenshots from 2021-10 to 2026-12
+        /// </summary>
+        static bool Played(Pixels p, Layout layout, int yc)
+        {
+            return p.Fraction(layout.BarX, yc + layout.BarDy, layout.BarX + 10, yc + layout.BarDy + 8, (r, g, b) =>
+            {
+                int max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+                return (max - min > 50 && max > 90) || (!layout.BarGray && Lum(r, g, b) > 85);
+            }) >= layout.BarMin;
         }
 
         /// <summary>The rival's name in the TARGET row, when the target is "ライバル": the purple label and white letters right of it</summary>

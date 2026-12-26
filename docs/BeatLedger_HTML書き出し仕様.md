@@ -66,7 +66,7 @@ BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx]
 ```
 <出力先>/
   index.html            ページ本体（各ファイルを ?v=<ハッシュ> 付きで読む）
-  site-export.json      画像の設定（マスクの有無・JPEG の品質・幅）。マスクの有無が前回と違えば画像を全部作り直す（品質・幅は記録だけ）
+  site-export.json      画像の設定（マスクの有無・JPEG の品質・幅）。マスクの有無と名前を隠す処理の版。どちらかが前回と違えば画像を全部作り直す（品質・幅は記録だけ）
   assets/               ページの CSS と JS（exe に埋め込んだ HtmlSite/assets をそのまま書く）
     app.css
     common.js           譜面のデータの組み立て・フォルダのツリー・表・譜面一覧のウィンドウ・アドレス

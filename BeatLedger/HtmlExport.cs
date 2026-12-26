@@ -22,7 +22,7 @@ namespace BeatLedger
     /// (?v=...), so a browser keeps the unchanged ones cached. Nothing has the export time, so the files stay the same when nothing
     /// changed (a commit of the folder is then empty); the data files have one chart / update per line for small diffs.
     /// Images are written only when missing (an existing one is kept), and the ones no longer referenced are deleted. They are all
-    /// written again when the rival name masking changed, as recorded in site-export.json; a change of their size or JPEG quality
+    /// written again when the rival name masking (its setting, or ResultMask.Revision while it is on) changed, as recorded in site-export.json; a change of their size or JPEG quality
     /// (client.json HtmlImageWidth / HtmlImageQuality) only applies to the images written from then on (in a git repository, writing
     /// them all again would add them all to its history), unless refreshImages (--refresh-images).
     /// Used from the 自己ベスト更新 tab's button and from the command line (BeatLedger.exe --export-html, see CommandLine).
@@ -47,8 +47,11 @@ namespace BeatLedger
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         };
 
-        /// <summary>The image settings of the last export. Only a change of MaskRivalNames writes every image again</summary>
-        record Manifest(int Version, bool MaskRivalNames, int JpegQuality, int ImageWidth);
+        /// <summary>
+        /// The image settings of the last export. Only a change of MaskRivalNames, or of MaskRevision while it is on, writes every image
+        /// again (MaskRevision is 0 in the manifests written before it existed)
+        /// </summary>
+        record Manifest(int Version, bool MaskRivalNames, int JpegQuality, int ImageWidth, int MaskRevision = 0);
 
         /// <summary>
         /// Exports the site of a player. The database is read before the first await (call it on the thread that owns the database);
@@ -86,14 +89,19 @@ namespace BeatLedger
 
             /* The rival name masking changed since the last export: write every image again (not for the size or quality) */
             var imageSettings = ImageSettings.Of(settings);
-            var manifest = new Manifest(1, settings.PbHtmlMaskRivalNames, imageSettings.Quality, imageSettings.Width);
+            var manifest = new Manifest(1, settings.PbHtmlMaskRivalNames, imageSettings.Quality, imageSettings.Width, ResultMask.Revision);
             var manifestPath = Path.Combine(outDir, ManifestFile);
             try
             {
-                if (File.Exists(manifestPath) && JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath)) is { } last
-                    && last.MaskRivalNames != manifest.MaskRivalNames)
+                var last = File.Exists(manifestPath) ? JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath)) : null;
+                if (last != null && last.MaskRivalNames != manifest.MaskRivalNames)
                 {
                     log("ライバルの名前を隠す設定が前回と違うため、画像をすべて書き直します");
+                    refreshImages = true;
+                }
+                else if (last != null && manifest.MaskRivalNames && last.MaskRevision != manifest.MaskRevision)
+                {
+                    log("ライバルの名前を隠す処理が新しくなったため、画像をすべて書き直します");
                     refreshImages = true;
                 }
             }
