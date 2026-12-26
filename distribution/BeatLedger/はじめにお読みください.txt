@@ -31,6 +31,10 @@ CSV は AC のバージョンごと（copula 以降）に持てて、「比べ�
 クリアランプ・EXスコアそれぞれの INF の AC に対する勝敗（勝・敗・分）を、全体と選んだフォルダで表示します。
 新曲などで照合できない曲は「曲の照合を確認...」から INF の曲と結びつけられます
 （music-alias.user.tsv に書かれます。client.json と同じ場所）。
+同じ曲・同じ難易度でも AC で作り直された譜面など、譜面そのものが違うものは比べずに、
+INF だけ・AC だけの2行に分けます。分かっている譜面は ac-different-charts.tsv（このフォルダ）に書いてあり、
+譜面一覧の右クリックの「INF と AC で別の譜面として扱う」で自分でも切り替えられます
+（ac-different-charts.user.tsv に書かれます。client.json と同じ場所）。
 
 ■ HTML に書き出す（曲スコア一覧・自己ベスト更新・プレー履歴・統計・AC比較）
 メニューの「ファイル」→「HTMLエクスポート...」で、「自己ベスト更新」タブで選んでいるプレイヤー1人分の自己ベスト更新（全期間）と、
@@ -89,5 +93,5 @@ CPI（https://cpi.makecir.com/ 、EASY〜FC の適正CPI）を取り込めます
 皆様に、心より感謝申し上げます。評価の内容はそれぞれのサイトに帰属します。
 
 ■ 更新するとき
-新しい版の中身をこのフォルダに上書きしてください。client.json・beat-ledger.db・music-alias.user.tsv は
-配布物に入っていないので、上書きしても消えません（music-alias.tsv・inf-csv-names.tsv は新しい版のものに置き換わります）。
+新しい版の中身をこのフォルダに上書きしてください。client.json・beat-ledger.db・music-alias.user.tsv・ac-different-charts.user.tsv は
+配布物に入っていないので、上書きしても消えません（music-alias.tsv・ac-different-charts.tsv・inf-csv-names.tsv は新しい版のものに置き換わります）。

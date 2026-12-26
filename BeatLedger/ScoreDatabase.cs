@@ -107,6 +107,11 @@ namespace BeatLedger
         public string AcClearMark => AcLamp == null ? null : Names.LampToClearMark.GetValueOrDefault(AcLamp, AcLamp);
         /// <summary>Identifies the song on both sides (arcade-only songs have no song ID)</summary>
         public string SongKey => SongId ?? "ac:" + AcTitle;
+        /// <summary>ac_split.reason (AcChartSplits): bundled / user / auto when INFINITAS and the arcade have different charts of this
+        /// song and difficulty (the row is one side of the two), same when the user says they're the same; null otherwise</summary>
+        public string AcSplit { get; set; }
+        /// <summary>The row is one side of a chart split in two</summary>
+        public bool IsSplit => AcSplit is not (null or AcChartSplits.Same);
     }
 
     /// <summary>Latest imported arcade score CSV of a play side</summary>
@@ -368,6 +373,9 @@ CREATE TABLE IF NOT EXISTS ac_score (
                 tx.Commit();
             }
             CreateViews();
+            /* Other tabs (狙い目's AC再現) read the arcade scores before AC比較 matches them again: the lists may have changed */
+            try { RefreshAcSplits(AcChartSplits.Load()); }
+            catch (Exception e) { AppLog.Write("BeatLedger", "ac-different-charts: " + e.Message); }
         }
 
         #region Schema
@@ -1028,11 +1036,20 @@ LEFT JOIN clear_rate cr ON cr.song_id = c.song_id AND cr.difficulty = c.difficul
         ///   inf_rank / ac_rank   lamp rank 0 (NO PLAY, LOCKED ...) .. 7 (FULL COMBO, PERFECT)
         ///   is_song_best         the INFINITAS chart the song's DJ POINT comes from (0 for arcade-only charts)
         ///   ac_ver               arcade version: every INFINITAS chart is repeated for each imported version, so always filter by it
+        ///   ac_split             ac_split.reason of the chart: bundled / user / auto = INFINITAS and the arcade have different charts, so the
+        ///                        INFINITAS row has no arcade chart (in_ac 0) and the arcade chart is an arcade-only row; same = not split
         /// </summary>
         void CreateAcView()
         {
             var types = string.Join(" ", Names.ChartTypes.Select(kv => $"WHEN '{kv.Key}' THEN '{kv.Value}'"));
             Exec($@"
+/* Derived from ac-different-charts(.user).tsv and the arcade scores (RefreshAcSplits): no schema version, made again when missing */
+CREATE TABLE IF NOT EXISTS ac_split (
+    song_id     TEXT NOT NULL,
+    difficulty  TEXT NOT NULL,
+    reason      TEXT NOT NULL,     -- bundled / user / auto (arcade EX over notes x 2): split; same: the user says not split
+    PRIMARY KEY (song_id, difficulty)
+);
 DROP VIEW IF EXISTS v_ac_chart;
 CREATE VIEW v_ac_chart AS
 SELECT c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.bpm, c.bpm_min, c.bpm_max,
@@ -1049,11 +1066,15 @@ SELECT c.song_id, c.difficulty, c.play_side, c.chart_type, c.level, c.notes, c.b
     a.ac_title, a.version AS ac_version, a.match AS ac_match,
     x.level AS ac_level, x.ex_score AS ac_ex_score, x.pgreat AS ac_pgreat, x.great AS ac_great,
     x.miss_count AS ac_miss_count, x.lamp AS ac_lamp, x.dj_level AS ac_dj_level,
-    i.ac_ver, x.edited_at AS ac_edited_at
+    i.ac_ver, x.edited_at AS ac_edited_at,
+    CASE WHEN x0.ac_title IS NULL THEN NULL ELSE sp.reason END AS ac_split
 FROM v_chart c
 JOIN ac_import i ON i.side = c.play_side
 LEFT JOIN ac_song a ON a.ac_ver = i.ac_ver AND a.side = c.play_side AND a.song_id = c.song_id
+LEFT JOIN ac_split sp ON sp.song_id = c.song_id AND sp.difficulty = c.difficulty
+LEFT JOIN ac_score x0 ON x0.ac_ver = a.ac_ver AND x0.side = a.side AND x0.ac_title = a.ac_title AND x0.difficulty = c.difficulty
 LEFT JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title AND x.difficulty = c.difficulty
+    AND (sp.reason IS NULL OR sp.reason = 'same')
 UNION ALL
 SELECT a.song_id, x.difficulty, a.side, CASE substr(x.difficulty, 3, 1) {types} END, x.level, NULL, NULL, NULL, NULL,
     COALESCE(s.title, a.ac_title), s.title2, COALESCE(s.artist, a.artist), COALESCE(s.genre, a.genre),
@@ -1065,12 +1086,15 @@ SELECT a.song_id, x.difficulty, a.side, CASE substr(x.difficulty, 3, 1) {types} 
     NULL, {LampRank("x.lamp")},
     a.ac_title, a.version, a.match,
     x.level, x.ex_score, x.pgreat, x.great, x.miss_count, x.lamp, x.dj_level,
-    a.ac_ver, x.edited_at
+    a.ac_ver, x.edited_at,
+    CASE WHEN c2.song_id IS NULL THEN NULL ELSE sp.reason END
 FROM ac_song a
 JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title
 LEFT JOIN song s ON s.song_id = a.song_id
 LEFT JOIN series se ON se.series_no = COALESCE(s.series_no, a.series_no)
-WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.difficulty = x.difficulty);");
+LEFT JOIN chart c2 ON c2.song_id = a.song_id AND c2.difficulty = x.difficulty
+LEFT JOIN ac_split sp ON sp.song_id = a.song_id AND sp.difficulty = x.difficulty AND sp.reason <> 'same'
+WHERE c2.song_id IS NULL OR sp.song_id IS NOT NULL;");
         }
         #endregion
 
@@ -2270,6 +2294,40 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
             return changed;
         }
 
+        /// <summary>
+        /// Rebuild ac_split from the lists (AcChartSplits) and the arcade scores: an arcade EX over the INFINITAS chart's maximum (notes × 2)
+        /// in any version can't be the same chart. Run after ResolveAcSongs, which decides the song of each arcade title
+        /// </summary>
+        public void RefreshAcSplits(AcChartSplits lists)
+        {
+            var charts = new List<(string, string)>();
+            var overMax = new HashSet<(string, string)>();
+            using (var cmd = Command(@"SELECT a.song_id, x.difficulty, MAX(CASE WHEN x.ex_score > c.notes * 2 THEN 1 ELSE 0 END)
+                FROM ac_song a JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title
+                JOIN chart c ON c.song_id = a.song_id AND c.difficulty = x.difficulty
+                WHERE a.song_id IS NOT NULL GROUP BY a.song_id, x.difficulty"))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read())
+                {
+                    charts.Add((r.GetString(0), r.GetString(1)));
+                    if (r.GetInt32(2) == 1) { overMax.Add((r.GetString(0), r.GetString(1))); }
+                }
+            }
+            var splits = lists.Resolve(charts, overMax);
+            using var tx = conn.BeginTransaction();
+            Exec("DELETE FROM ac_split", tx);
+            using (var ins = Command("INSERT INTO ac_split (song_id, difficulty, reason) VALUES ($id, $d, $r)", tx))
+            {
+                foreach (var ((id, d), reason) in splits)
+                {
+                    Bind(ins, ("$id", id), ("$d", d), ("$r", reason));
+                    ins.ExecuteNonQuery();
+                }
+            }
+            tx.Commit();
+        }
+
         /// <summary>ac_song.match of a title whose song another title of the same file got</summary>
         public const string AcDuplicate = "duplicate";
 
@@ -2354,7 +2412,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
         {
             using var cmd = Command($@"SELECT song_id, difficulty, chart_type, title, artist, series_no, series_name, in_inf, inf_hidden, in_ac,
                     song_in_inf, song_in_ac, level, clear_mark, dj_level, ex_score, miss_count, inf_rank,
-                    ac_title, ac_version, ac_match, ac_level, ac_ex_score, ac_miss_count, ac_lamp, ac_dj_level, ac_rank, ac_edited_at, notes, play_side
+                    ac_title, ac_version, ac_match, ac_level, ac_ex_score, ac_miss_count, ac_lamp, ac_dj_level, ac_rank, ac_edited_at, notes, play_side, ac_split
                 FROM v_ac_chart WHERE play_side = $side AND ac_ver = $ver {filter} {(condition == null ? "" : $"AND ({condition})")}
                 ORDER BY title COLLATE NOCASE, difficulty");
             Bind(cmd, ("$side", playSide), ("$ver", acVer));
@@ -2373,7 +2431,7 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                     InfRank = NullableInt(r, 17),
                     AcTitle = S(18), AcVersion = S(19), AcMatch = S(20), AcLevel = NullableInt(r, 21), AcExScore = NullableInt(r, 22),
                     AcMissCount = NullableInt(r, 23), AcLamp = S(24), AcDjLevel = S(25), AcRank = NullableInt(r, 26),
-                    AcEdited = !r.IsDBNull(27), Notes = NullableInt(r, 28), PlaySide = S(29), AcVer = acVer,
+                    AcEdited = !r.IsDBNull(27), Notes = NullableInt(r, 28), PlaySide = S(29), AcVer = acVer, AcSplit = S(30),
                 });
             }
             return rows;
@@ -2391,7 +2449,8 @@ WHERE NOT EXISTS (SELECT 1 FROM chart c2 WHERE c2.song_id = a.song_id AND c2.dif
                 JOIN ac_import i ON i.ac_ver = a.ac_ver AND i.side = a.side
                 JOIN ac_score x ON x.ac_ver = a.ac_ver AND x.side = a.side AND x.ac_title = a.ac_title
                 WHERE a.side = $side AND a.song_id IS NOT NULL {(acVer == null ? "" : "AND a.ac_ver = $ver")}
-                    AND EXISTS (SELECT 1 FROM chart c WHERE c.song_id = a.song_id AND c.difficulty = x.difficulty)");
+                    AND EXISTS (SELECT 1 FROM chart c WHERE c.song_id = a.song_id AND c.difficulty = x.difficulty)
+                    AND NOT EXISTS (SELECT 1 FROM ac_split sp WHERE sp.song_id = a.song_id AND sp.difficulty = x.difficulty AND sp.reason <> 'same')");
             Bind(cmd, ("$side", playSide), ("$ver", acVer ?? 0));
             using var r = cmd.ExecuteReader();
             var rows = new List<AcChartRow>();

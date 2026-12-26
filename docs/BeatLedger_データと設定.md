@@ -14,6 +14,8 @@
 | `screenshots/` | リザルト画像のキャッシュ（Reflux API Server から取ったもの） |
 | `music-alias.tsv` | AC の曲名の別名（同梱、exe の隣） |
 | `music-alias.user.tsv` | 自分で足した別名（データの保存先） |
+| `ac-different-charts.tsv` | AC比較で INF と AC で別の譜面として扱う譜面（同梱、exe の隣） |
+| `ac-different-charts.user.tsv` | 上の一覧の自分の補正（データの保存先、AC比較の右クリックで書く） |
 | `inf-csv-names.tsv` | 公式サイトの INFINITAS のスコア CSV が、ゲームと違う書き方をしている曲のタイトル・アーティスト（同梱、exe の隣。[GUI 仕様の 8章](BeatLedger_GUI仕様.md)） |
 | `export-pb.log` | コマンドラインの書き出し（HTML・CSV）のログ |
 | `logs\BeatLedger_yyyyMM.log` | 画面のときも含めたログ（月ごとのファイル、クライアントは消さない）。1行 = `日時 [出どころ] 内容`。ほかのサイトへのアクセス（難易度表の取り込み: URL・文字数・時間・失敗）、プラグインの読み込みの失敗・処理の失敗（出どころ `plugins`）、プラグインが書いたもの（出どころはプラグインの名前） |
@@ -22,7 +24,7 @@
 
 ヘルプ →「データフォルダを変更...」でフォルダを選ぶと、`datafolder.txt` を書いて Beat Ledger を起動し直す（元のフォルダのデータは消さない）。
 
-- 選んだフォルダにデータ（`client.json` か `beat-ledger.db`）が無いとき: 「今のデータをコピーして移る」（閉じたあとに今のデータフォルダの中身をコピー。持ち運び用のときは `client.json`・`beat-ledger.db`・`music-alias.user.tsv`・`export-pb.log`・`logs\`・`screenshots\`・`plugins\` の設定だけ。exe・dll はコピーしない。同じ名前のファイルがあれば残す）か「空のデータで始める」
+- 選んだフォルダにデータ（`client.json` か `beat-ledger.db`）が無いとき: 「今のデータをコピーして移る」（閉じたあとに今のデータフォルダの中身をコピー。持ち運び用のときは `client.json`・`beat-ledger.db`・`music-alias.user.tsv`・`ac-different-charts.user.tsv`・`export-pb.log`・`logs\`・`screenshots\`・`plugins\` の設定だけ。exe・dll はコピーしない。同じ名前のファイルがあれば残す）か「空のデータで始める」
 - データがあるとき: そのデータで起動し直す（今のデータはコピーしない）
 - 今のデータフォルダの中のフォルダは選べない。既定の場所（`datafolder.txt` を置く場所）を選ぶと `datafolder.txt` を消す
 - コピーや `datafolder.txt` の書き込みに失敗したら、今のデータフォルダのまま起動し直す

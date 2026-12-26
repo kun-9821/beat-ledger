@@ -87,7 +87,9 @@ namespace BeatLedger
             {
                 var resolver = new MusicAliasResolver(db.GetSongTitles(), normalize);
                 db.ResolveAcSongs(resolver);
-                return (resolver.Warnings.Count, db.GetAcImports());
+                var splits = AcChartSplits.Load();
+                db.RefreshAcSplits(splits);
+                return (resolver.Warnings.Count + splits.Warnings.Count, db.GetAcImports());
             });
             await FillVersions(settings.AcVersion);
         }
@@ -420,6 +422,7 @@ namespace BeatLedger
             chkPlayed.CheckedChanged += (_, _) => Reload();
             tree.AfterSelect += (_, _) => folderTask = ShowSelectedFolderAsync();
             list.EditRequested += EditAcScore;
+            list.SplitRequested += ToggleSplit;
             list.IncludeHidden = cross.IncludeHidden = () => chkHidden.Checked;
             cross.CellOpened += (title, rows) =>
             {
@@ -660,6 +663,12 @@ namespace BeatLedger
         {
             if (!HasData) { return; }
             if (!row.InAc && row.SongId == null) { return; }
+            if (!row.InAc && row.IsSplit)
+            {
+                MessageBox.Show(FindForm(), "この譜面は INF と AC で別の譜面として扱っています。\n・AC のスコアは「ACのみ」の行で編集してください。",
+                    "AC のスコアを編集", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             using var dialog = new AcScoreEditDialog(row, acVerName);
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return; }
             try
@@ -670,6 +679,23 @@ namespace BeatLedger
             catch (Exception e)
             {
                 MessageBox.Show(FindForm(), "保存できませんでした: " + e.Message, "AC のスコアを編集", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Reload();
+        }
+
+        /// <summary>Treat the chart as different on INFINITAS and the arcade, or as the same again (ac-different-charts.user.tsv)</summary>
+        async void ToggleSplit(AcChartRow row, bool different)
+        {
+            if (row.SongId == null) { return; }
+            try
+            {
+                AcChartSplits.SetUser(row.SongId, row.Difficulty, different, AcChartSplits.ByDefault(row.AcSplit), row.Title);
+                await db.ReadAsync(() => { db.RefreshAcSplits(AcChartSplits.Load()); return 0; });
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show(FindForm(), "保存できませんでした: " + e.Message, "別の譜面として扱う", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             Reload();
@@ -756,7 +782,7 @@ namespace BeatLedger
             /* INF and AC show the lamp, the DJ LEVEL and the EX score as marks: the separate columns are off at first */
             Off = new HashSet<string>
             {
-                "AC Lv", "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC クリアマーク", "AC DJ LEVEL", "AC EX", "EX差（INF−AC）",
+                "INF Lv", "AC Lv", "Lv違い", SplitHeader, "INF クリアマーク", "INF DJ LEVEL", "INF EX", "AC クリアマーク", "AC DJ LEVEL", "AC EX", "EX差（INF−AC）",
                 "アーティスト", "BPM", "登場作品", "クリアレート", "追加日", "AC の曲名", "照合",
             },
         };
@@ -829,6 +855,23 @@ namespace BeatLedger
 
         static string Mark(string m) => ColumnLayout.ClearMarkText(m) ?? "";
 
+        static string LevelText(AcChartRow r) =>
+            !r.InInf ? r.AcLevel?.ToString() ?? ""
+            : r.InAc && r.AcLevel is int ac && ac != r.Level ? $"{r.Level}（AC {ac}）"
+            : r.Level?.ToString() ?? "";
+
+        const string SplitHeader = "別譜面";
+
+        /// <summary>Why the row is one side of a chart split in two (AcChartSplits)</summary>
+        static string SplitText(string reason) => reason switch
+        {
+            AcChartSplits.Bundled => "別（同梱）",
+            AcChartSplits.User => "別（手動）",
+            AcChartSplits.Auto => "別（EX）",
+            AcChartSplits.Same => "同じ（手動）",
+            _ => "",
+        };
+
         static string MatchJa(string m) => m switch
         {
             MusicAliasResolver.ByTitle => "",
@@ -848,6 +891,8 @@ namespace BeatLedger
                 new("BPM", 70, HorizontalAlignment.Right, r => r.Chart?.Bpm ?? "", r => r.Chart?.BpmMax ?? -1),
                 new("登場作品", 120, HorizontalAlignment.Left, r => r.SeriesName, r => r.SeriesNo),
                 new("譜面", 95, HorizontalAlignment.Left, r => ColumnLayout.ChartTypeText(ColumnLayout.AcTab, r.ChartType), r => Array.IndexOf(Names.ChartTypeOrder, r.ChartType)),
+                /* INF's level (AC's for arcade-only charts), with AC's when it differs: "7（AC 10）" */
+                new("Lv", 75, HorizontalAlignment.Right, LevelText, r => (r.InInf ? r.Level : r.AcLevel) ?? -1),
                 new("INF Lv", 50, HorizontalAlignment.Right, r => r.InInf ? r.Level?.ToString() : "", r => r.InInf ? r.Level ?? -1 : -1),
                 new(InfHeader, 125, HorizontalAlignment.Right, r => r.InInf ? CellText(r.ExScore, r.ClearMark) : "", r => r.InInf ? r.ExScore ?? -1 : -2),
                 new("INF クリアマーク", 120, HorizontalAlignment.Left, r => r.InInf ? Mark(r.ClearMark) : "", r => r.InInf ? Array.IndexOf(Names.ClearMarks, r.ClearMark) : -1),
@@ -863,6 +908,7 @@ namespace BeatLedger
                 new("AC Lv", 50, HorizontalAlignment.Right, r => r.AcLevel?.ToString() ?? "", r => r.AcLevel ?? -1),
                 new("EX差（INF−AC）", 95, HorizontalAlignment.Right, r => ExGap(r) is int g ? g.ToString("+0;-0;0") : "", r => ExGap(r) ?? int.MinValue),
                 new("Lv違い", 55, HorizontalAlignment.Center, r => r.InInf && r.InAc && r.Level != r.AcLevel ? "≠" : "", r => r.InInf && r.InAc && r.Level != r.AcLevel ? 0 : 1),
+                new(SplitHeader, 75, HorizontalAlignment.Left, r => SplitText(r.AcSplit), r => SplitText(r.AcSplit)),
                 new("AC の曲名", 200, HorizontalAlignment.Left, r => r.AcTitle != null && r.AcTitle != r.Title ? r.AcTitle : "", r => r.AcTitle ?? ""),
                 new("照合", 95, HorizontalAlignment.Left, r => MatchJa(r.AcMatch), r => r.AcMatch ?? ""),
                 /* The arcade score was changed by hand (AcScoreEditDialog) */
@@ -897,18 +943,30 @@ namespace BeatLedger
             };
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(list, true);
             ColumnLayout.AttachHeaderDrag(list, () => AcSet, i => columns != null && i < columns.Length ? columns[i].Header : null);
-            TableCopy.Attach(list, miEdit);
+            var miSplit = new ToolStripMenuItem("INF と AC で別の譜面として扱う", null, (_, _) =>
+            {
+                if (Selected is AcChartRow r) { SplitRequested?.Invoke(r, !r.IsSplit); }
+            });
+            TableCopy.Attach(list, miEdit, miSplit);
             ColumnLayout.AddMenu(list, () => OpenDisplaySettings(FindForm()));
             list.ContextMenuStrip.Opening += (_, _) =>
             {
                 miEdit.Visible = EditRequested != null;
                 miEdit.Enabled = Selected != null;
+                var r = Selected;
+                /* Only charts both sides have (or had, when split) */
+                miSplit.Visible = SplitRequested != null;
+                miSplit.Enabled = r != null && r.SongId != null && (r.IsSplit || (r.InInf && r.InAc));
+                miSplit.Checked = r?.IsSplit == true;
             };
             Controls.Add(list);
         }
 
         /// <summary>The owner edits the arcade score of a row (double-click, Enter, F2, right-click). Unset: the list is read only</summary>
         public event Action<AcChartRow> EditRequested;
+
+        /// <summary>The owner treats the chart as different on the two sides (true) or as the same (false). Unset: no menu item</summary>
+        public event Action<AcChartRow, bool> SplitRequested;
 
         AcChartRow Selected => list.SelectedIndices.Count > 0 && list.SelectedIndices[0] < rows.Count ? rows[list.SelectedIndices[0]] : null;
 

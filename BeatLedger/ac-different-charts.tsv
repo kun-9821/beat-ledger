@@ -1,0 +1,56 @@
+# Beat Ledger - charts that differ between INFINITAS and the arcade (AC比較)
+# Columns (tab separated): song_id <TAB> difficulty <TAB> memo
+#   song_id    : INFINITAS internal music ID (5 digits)
+#   difficulty : SPB SPN SPH SPA SPL DPN DPH DPA DPL, or * for every chart of the song
+#   memo       : ignored by the program (the title, for people reading this file)
+# These charts are not compared: AC比較 shows them as an INFINITAS-only chart and an arcade-only chart.
+# The user corrects this list in ac-different-charts.user.tsv in the data folder (right-click in AC比較).
+song_id	difficulty	memo
+06014	SPN	L'amour et la liberte
+06014	DPN	L'amour et la liberte
+06014	DPH	L'amour et la liberte
+06023	SPN	VJ ARMY
+06023	SPH	VJ ARMY
+06023	SPA	VJ ARMY
+06023	DPN	VJ ARMY
+06023	DPH	VJ ARMY
+06023	DPA	VJ ARMY
+07026	SPN	MAX 300
+07026	DPN	MAX 300
+09008	SPN	ADVANCE
+09008	SPH	ADVANCE
+09008	SPA	ADVANCE
+09008	DPN	ADVANCE
+09008	DPH	ADVANCE
+09008	DPA	ADVANCE
+09043	SPN	PARANOIA survivor MAX
+09043	SPH	PARANOIA survivor MAX
+09043	SPA	PARANOIA survivor MAX
+09043	DPN	PARANOIA survivor MAX
+09043	DPH	PARANOIA survivor MAX
+13012	SPA	DEEP ROAR
+13012	DPN	DEEP ROAR
+13012	DPH	DEEP ROAR
+13012	DPA	DEEP ROAR
+15031	SPA	madrugada
+15031	DPH	madrugada
+15031	DPA	madrugada
+15036	SPN	soldier's waltz
+15036	SPH	soldier's waltz
+15036	SPA	soldier's waltz
+15036	DPN	soldier's waltz
+15036	DPH	soldier's waltz
+16016	SPA	ミッドナイト堕天使
+16016	DPA	ミッドナイト堕天使
+16041	SPN	THE SHINING POLARIS(kors k mix)
+16041	SPH	THE SHINING POLARIS(kors k mix)
+16041	SPA	THE SHINING POLARIS(kors k mix)
+16041	DPN	THE SHINING POLARIS(kors k mix)
+16041	DPH	THE SHINING POLARIS(kors k mix)
+16041	DPA	THE SHINING POLARIS(kors k mix)
+18026	SPN	New Castle Legions
+18026	SPH	New Castle Legions
+18026	SPA	New Castle Legions
+18026	DPN	New Castle Legions
+18026	DPH	New Castle Legions
+18026	DPA	New Castle Legions

@@ -15,7 +15,7 @@ namespace BeatLedger
         public sealed record Plan(string Target, bool Copy);
 
         /// <summary>Files of the data folder kept next to the exe (a portable copy, where the exe's own files must not be copied)</summary>
-        static readonly string[] PortableFiles = { "client.json", AppPaths.DatabaseFile, AppPaths.DatabaseFile + "-wal", AppPaths.DatabaseFile + "-shm", "music-alias.user.tsv", "export-pb.log" };
+        static readonly string[] PortableFiles = { "client.json", AppPaths.DatabaseFile, AppPaths.DatabaseFile + "-wal", AppPaths.DatabaseFile + "-shm", "music-alias.user.tsv", AcChartSplits.UserFileName, "export-pb.log" };
         static readonly string[] PortableFolders = { "logs", "screenshots", "plugins" };
 
         static string Normalize(string dir) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
