@@ -181,7 +181,7 @@ namespace BeatLedger
             Disposed += (_, _) => ColumnLayout.Changed -= LayoutChanged;
             list.ContextMenuStrip.Opening += (_, _) =>
             {
-                miDelete.Enabled = Selected is PbUpdate u && ScreenshotStore.Has(u.Play);
+                miDelete.Enabled = list.SelectedItems.Cast<ListViewItem>().Any(i => i.Tag is PbUpdate u && ScreenshotStore.Has(u.Play));
                 miComment.Enabled = Selected != null;
             };
             list.DoubleClick += (_, _) => OpenScreenshot();
@@ -510,8 +510,8 @@ namespace BeatLedger
 
         void DeleteScreenshot()
         {
-            if (Selected is not PbUpdate u || !ScreenshotStore.Has(u.Play)) { return; }
-            if (ScreenshotStore.ConfirmDelete(FindForm(), u.Play)) { RefreshScreenshots(); }
+            var plays = list.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).OfType<PbUpdate>().Select(u => u.Play).ToList();
+            if (ScreenshotStore.ConfirmDelete(FindForm(), plays)) { RefreshScreenshots(); }
         }
 
         void OpenChartHistory()

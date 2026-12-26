@@ -134,7 +134,7 @@ namespace BeatLedger
             Disposed += (_, _) => ColumnLayout.Changed -= LayoutChanged;
             list.ContextMenuStrip.Opening += (_, _) =>
             {
-                miDelete.Enabled = list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is PlayRow r && ScreenshotStore.Has(r);
+                miDelete.Enabled = list.SelectedItems.Cast<ListViewItem>().Any(i => i.Tag is PlayRow r && ScreenshotStore.Has(r));
                 miComment.Enabled = list.SelectedItems.Count > 0;
             };
             list.DoubleClick += (_, _) => OpenScreenshot();
@@ -293,8 +293,8 @@ namespace BeatLedger
 
         void DeleteScreenshot()
         {
-            if (list.SelectedItems.Count == 0 || !(list.SelectedItems[0].Tag is PlayRow r) || !ScreenshotStore.Has(r)) { return; }
-            if (ScreenshotStore.ConfirmDelete(FindForm(), r)) { RefreshScreenshots(); }
+            var rows = list.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).OfType<PlayRow>().ToList();
+            if (ScreenshotStore.ConfirmDelete(FindForm(), rows)) { RefreshScreenshots(); }
         }
 
         /// <summary>Redraw the image column after the list of screenshots changed</summary>

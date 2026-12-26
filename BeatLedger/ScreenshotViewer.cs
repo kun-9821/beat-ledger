@@ -89,26 +89,42 @@ namespace BeatLedger
         }
 
         /// <summary>Ask, then delete the image of a play. True when it was deleted</summary>
-        public static bool ConfirmDelete(IWin32Window owner, PlayRow r)
+        public static bool ConfirmDelete(IWin32Window owner, PlayRow r) => ConfirmDelete(owner, new[] { r });
+
+        /// <summary>
+        /// Ask, then delete the images of the plays that have one (the others are left out). True when any was deleted
+        /// </summary>
+        public static bool ConfirmDelete(IWin32Window owner, IEnumerable<PlayRow> plays)
         {
+            var rows = plays.Where(Has).Distinct().ToList();
+            if (rows.Count == 0) { return false; }
+            const int Shown = 10;
+            var lines = string.Join("\n", rows.Take(Shown).Select(r => $"{r.Title} [{r.Difficulty}]　{r.Time.ToLocalTime():yyyy/MM/dd HH:mm}"));
+            if (rows.Count > Shown) { lines += $"\n…ほか {rows.Count - Shown} 件"; }
             if (MessageBox.Show(owner,
-                    $"このプレーのリザルト画像を削除します。\n\n{r.Title} [{r.Difficulty}]　{r.Time.ToLocalTime():yyyy/MM/dd HH:mm}\n\n" +
-                    "ゲームPCの画像と、このPCに保存した画像の両方を消します。元に戻せません。よろしいですか？",
+                    (rows.Count == 1 ? "このプレーのリザルト画像を削除します。" : $"選んだ {rows.Count} 件のプレーのリザルト画像を削除します。") + $"\n\n{lines}\n\n" +
+                    "・ゲームPCの画像と、このPCに保存した画像の両方を消します。\n・元に戻せません。\n\nよろしいですか？",
                     "リザルト画像の削除", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
             {
                 return false;
             }
+            int done = 0;
             try
             {
                 /* Small requests: waiting on the UI thread keeps the callers simple */
-                Task.Run(() => DeleteAsync(r)).GetAwaiter().GetResult();
+                foreach (var r in rows)
+                {
+                    Task.Run(() => DeleteAsync(r)).GetAwaiter().GetResult();
+                    done++;
+                }
                 return true;
             }
             catch (Exception e)
             {
-                MessageBox.Show(owner, "削除できませんでした: " + (e is InvalidOperationException ? e.Message : e.GetBaseException().Message),
+                MessageBox.Show(owner, (rows.Count > 1 ? $"{done} 件を消したところで止まりました。\n" : "") +
+                    "削除できませんでした: " + (e is InvalidOperationException ? e.Message : e.GetBaseException().Message),
                     "リザルト画像の削除", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
+                return done > 0;
             }
         }
     }
