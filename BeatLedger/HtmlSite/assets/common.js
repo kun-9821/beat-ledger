@@ -38,6 +38,8 @@
   /* The play sides of the score list and the statistics: SP, DP, then the DB categories when shown */
   RSM.sides = function () { return ['SP', 'DP'].concat(RSM.showDb ? D.categories.map(function (c) { return c[0]; }) : []); };
   RSM.sideName = function (side) { return RSM.dbNames[side] || side; };
+  /* A DOUBLE BATTLE chart short in a list: DBH(R) for DBH（DBR系）, the category without "DB" and "系" */
+  RSM.dbChartShort = function (df, side) { return df + '(' + RSM.sideName(side).replace(/DB|系/g, '') + ')'; };
   /* The side buttons (data-v = side) */
   RSM.sideButtons = function (el) {
     el.innerHTML = RSM.sides().map(function (s) { return '<button type="button" data-v="' + s + '">' + RSM.wn(RSM.sideName(s), RSM.sideName(s).replace(/系$/, '')) + '</button>'; }).join('');

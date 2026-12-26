@@ -87,7 +87,7 @@
       td: function (r) { return r.df.charAt(2) === 'L' ? 'ct-L' : ''; } },
     SONG.artist, SONG.bpm, SONG.series,
     { h: '譜面', key: function (r) { return r.dfs; }, td: function (r) { return RSM.chartClass(r.df.charAt(2)); },
-      html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
+      html: function (r) { return r.db ? '<span title="' + esc(r.dfs) + '">' + esc(phone.matches ? r.df : RSM.dbChartShort(r.df, r.db)) + '</span>' : esc(r.dfs); } },
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, td: function (r) { return RSM.chartClass(r.df.charAt(2)); }, html: function (r) { return esc(N(r.lv)); } },
     { id: 'クリアランプ', h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return LAMPS.indexOf(r.lamp); },
       html: function (r) { return phone.matches ? '<span title="' + esc(lampName(r.lamp)) + '">' + esc(SHORT[r.lamp] || lampName(r.lamp)) + '</span>' : esc(RSM.markText(lampName(r.lamp))); },
