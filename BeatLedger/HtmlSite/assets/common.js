@@ -66,7 +66,10 @@
 
   /* Clear mark → lamp color class */
   var MARK_LAMP = { 'FAILED': 'F', 'ASSIST CLEAR': 'AC', 'EASY CLEAR': 'EC', 'CLEAR': 'NC', 'HARD CLEAR': 'HC', 'EXHARD CLEAR': 'EX', 'FULLCOMBO CLEAR': 'FC', 'PERFECT CLEAR': 'PFC' };
-  RSM.markClass = function (mark) { return MARK_LAMP[mark] ? 'lamp-' + MARK_LAMP[mark] : ''; };
+  /* The text color of a clear mark (as the client's ChartColors.Lamp; the updates tab paints the cells instead) */
+  RSM.markClass = function (mark) { return MARK_LAMP[mark] ? 'lc-' + MARK_LAMP[mark] : ''; };
+  /* The text color of a chart type (B N H A L, the first letter of the type or the last of SPA / DBA), as the client's ChartColors */
+  RSM.chartClass = function (letter) { return letter && 'BNHAL'.indexOf(letter) >= 0 ? 'ct-' + letter : ''; };
   RSM.played = function (r) { return r.cm !== 'NO PLAY' && r.cm !== 'LOCKED' && r.cm !== 'NOT DISPLAYED'; };
   RSM.unlocked = function (r) { return r.cm !== 'LOCKED' && r.cm !== 'NOT DISPLAYED'; };
 
@@ -405,8 +408,10 @@
     }
     table.tHead.innerHTML = '<tr>' + cols.map(function (c, i) {
       var arrow = state.sort === i ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
-      return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + '>' + c.h + arrow + '</th>';
+      return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + (table.dataset.cols && !c.fixed ? ' draggable="true"' : '')
+        + '>' + c.h + arrow + '</th>';
     }).join('') + '</tr>';
+    table.colsShown = cols;
     table.tBodies[0].innerHTML = rows.map(function (r) {
       var rc = rowClass ? rowClass(r) : '';
       return '<tr' + (rc ? ' class="' + rc + '"' : '') + (typeof r.i === 'number' ? ' data-ci="' + r.i + '"' : '') + '>' + cols.map(function (c) {
@@ -483,6 +488,10 @@
     bad: 'BAD', poor: 'POOR', djp: 'DJ POINT', sdjp: '曲DJP' };
   Object.keys(COL_IDS).forEach(function (k) { RSM.col[k].id = COL_IDS[k]; });
   RSM.col.type.html = function (r) { return RSM.typeText(r.type, 'scores'); };
+  /* The chart and Lv columns in the chart's color, the title of a LEGGENDARIA too (as the client) */
+  RSM.col.type.td = function (r) { return RSM.chartClass(r.type.charAt(0)); };
+  RSM.col.level.td = RSM.col.type.td;
+  RSM.col.title.td = function (r) { return r.type.charAt(0) === 'L' ? 'ct-L' : ''; };
   RSM.col.mark.html = function (r) { return RSM.markHtml(r.cm); };
   RSM.dimRow = function (r) { return RSM.unlocked(r) ? '' : 'dim'; };
 
@@ -557,6 +566,8 @@
   RSM.colSets = {};
   RSM.colSet = function (key, caption, opts) {
     var set = { key: key, caption: caption, opts: opts };
+    /* opts.table: the list's table, whose headings can be dragged */
+    if (opts.table) { opts.table.dataset.cols = key; RSM.headerDrag(opts.table); }
     function kept() { try { return JSON.parse(RSM.load('cols.' + key) || '{}') || {}; } catch (e) { return {}; } }
     function req(id) { return (opts.required || []).indexOf(id) >= 0; }
     function defaults(mode) {
@@ -602,6 +613,53 @@
     RSM.colSets[key] = set;
     return set;
   };
+  /* Moving a column by dragging its heading onto another (a PC: phones have no drag and drop; ↑ ↓ in the window there): the column goes
+     before or after the one dropped on (by the half of it), kept in the set of the width now. table.dataset.cols names the set,
+     table.colsShown has the columns drawn (index = the th's data-c); headings without draggable (🔗, 画像) don't move and take no drop */
+  RSM.headerDrag = function (table) {
+    var from = null;
+    function th(e) { var t = e.target.closest && e.target.closest('th[draggable]'); return t && table.tHead.contains(t) ? t : null; }
+    function clear() { Array.prototype.forEach.call(table.tHead.querySelectorAll('.drop-before, .drop-after'), function (t) { t.classList.remove('drop-before', 'drop-after'); }); }
+    function after(t, e) { var b = t.getBoundingClientRect(); return e.clientX > b.left + b.width / 2; }
+    table.tHead.addEventListener('dragstart', function (e) {
+      var t = th(e);
+      if (!t) { return; }
+      from = RSM.colId(table.colsShown[+t.dataset.c]);
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', from); } catch (err) { /* old browsers */ }
+      t.classList.add('dragging');
+    });
+    table.tHead.addEventListener('dragover', function (e) {
+      var t = th(e);
+      if (!t || from == null) { return; }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      clear();
+      t.classList.add(after(t, e) ? 'drop-after' : 'drop-before');
+    });
+    table.tHead.addEventListener('dragleave', function (e) { if (!table.tHead.contains(e.relatedTarget)) { clear(); } });
+    table.tHead.addEventListener('drop', function (e) {
+      var t = th(e), id = from;
+      clear();
+      from = null;
+      if (!t || id == null) { return; }
+      e.preventDefault();
+      var to = RSM.colId(table.colsShown[+t.dataset.c]);
+      if (to === id) { return; }
+      var set = RSM.colSets[table.dataset.cols], mode = RSM.isPhone() ? 'phone' : 'pc', list = set.arrange(mode);
+      var x = list.splice(list.map(function (y) { return y.id; }).indexOf(id), 1)[0];
+      var at = list.map(function (y) { return y.id; }).indexOf(to) + (after(t, e) ? 1 : 0);
+      list.splice(at, 0, x);
+      set.save(mode, list);
+      if (set.opts.onChange) { set.opts.onChange(); }
+    });
+    table.tHead.addEventListener('dragend', function () {
+      from = null;
+      clear();
+      Array.prototype.forEach.call(table.tHead.querySelectorAll('.dragging'), function (t) { t.classList.remove('dragging'); });
+    });
+  };
+
   /* A change of the width: the tabs redraw themselves */
   RSM.onPhoneChange = function (f) { if (phoneMq.addEventListener) { phoneMq.addEventListener('change', f); } else if (phoneMq.addListener) { phoneMq.addListener(f); } };
 

@@ -171,15 +171,17 @@
   }
   /* A phone: shorter headings (two lines) */
   function narrowH(wide, narrow) { return '<span class="wide-only">' + esc(wide) + '</span><span class="narrow-only">' + narrow + '</span>'; }
+  function chartTd(r) { return RSM.chartClass(r.type.charAt(0)); }
   function col(id, narrow, c) { c.id = id; c.h = narrow ? narrowH(id, narrow) : esc(id); return c; }
   /* The client's AC比較 columns (ids, order): INF and AC as marks (the lamp, DJ LEVEL, EX; AC with the gap to INF) */
   var COLS = [
-    col('曲名', null, { cls: 'title', key: function (r) { return r.title.toLowerCase(); }, html: function (r) { return '<span title="' + esc(r.title) + '">' + esc(r.title) + '</span>'; } }),
+    col('曲名', null, { cls: 'title', key: function (r) { return r.title.toLowerCase(); }, html: function (r) { return '<span title="' + esc(r.title) + '">' + esc(r.title) + '</span>'; },
+      td: function (r) { return r.type.charAt(0) === 'L' ? 'ct-L' : ''; } }),
     SONG.artist, SONG.bpm, SONG.series,
-    col('譜面', '譜', { key: function (r) { return r.typeIdx; }, html: function (r) { return RSM.typeText(r.type, 'ac'); } }),
-    col('Lv', null, { cls: 'r', key: function (r) { var v = r.inInf ? r.level : r.acLevel; return v == null ? -1 : v; }, html: levelHtml }),
-    col('INF Lv', 'INF<br>Lv', { cls: 'r', key: function (r) { return r.inInf ? r.level : -1; }, html: function (r) { return r.inInf ? r.level : ''; } }),
-    col('INF', null, { cls: 'r', key: function (r) { return r.inInf ? r.ex == null ? -1 : r.ex : -2; },
+    col('譜面', '譜', { key: function (r) { return r.typeIdx; }, html: function (r) { return RSM.typeText(r.type, 'ac'); }, td: chartTd }),
+    col('Lv', null, { cls: 'r', key: function (r) { var v = r.inInf ? r.level : r.acLevel; return v == null ? -1 : v; }, html: levelHtml, td: chartTd }),
+    col('INF Lv', 'INF<br>Lv', { cls: 'r', key: function (r) { return r.inInf ? r.level : -1; }, html: function (r) { return r.inInf ? r.level : ''; }, td: chartTd }),
+    col('INF', null, { cls: 'r', td: function () { return 'sc-col'; }, key: function (r) { return r.inInf ? r.ex == null ? -1 : r.ex : -2; },
       html: function (r) { return r.inInf ? RSM.scoreCell(r.cm, r.dl, infMaxMinus(r), r.ex) : ''; } }),
     col('INF クリアマーク', 'INF<br>クリア', { key: function (r) { return r.inInf ? RSM.clearMarks.indexOf(r.cm) : -1; }, html: function (r) { return r.inInf ? RSM.markHtml(r.cm) : ''; },
       td: function (r) { return r.inInf ? RSM.markClass(r.cm) : ''; } }),
@@ -188,14 +190,14 @@
     col('INF ミス', 'INF<br>ミス', { cls: 'r', key: function (r) { return r.ex > 0 && r.miss != null ? r.miss : 1e9; }, html: function (r) { return r.ex > 0 ? num(r.miss == null ? '-' : r.miss) : ''; } }),
     col('比較', null, { cls: 'c', key: function (r) { return COMPARE_KEY[compare(r)]; }, html: function (r) { return compare(r); },
       td: function (r) { var c = compare(r); return c === 'INF▲' ? 'cmp-inf' : c === 'AC▲' ? 'cmp-ac' : 'cmp'; } }),
-    col('AC', null, { key: function (r) { return r.inAc ? r.acEx == null ? -1 : r.acEx : -2; },
+    col('AC', null, { td: function () { return 'sc-col'; }, key: function (r) { return r.inAc ? r.acEx == null ? -1 : r.acEx : -2; },
       html: function (r) { return r.inAc ? RSM.scoreCell(r.acCm, r.acDl, acMaxMinus(r), r.acEx, exGap(r)) : ''; } }),
     col('AC クリアマーク', 'AC<br>クリア', { key: function (r) { return r.acRank == null ? -1 : r.acRank; }, html: function (r) { return r.acCm ? RSM.markHtml(r.acCm) : ''; },
       td: function (r) { return r.inAc ? RSM.markClass(r.acCm) : ''; } }),
     col('AC DJ LEVEL', 'AC<br>DJ', { key: function (r) { return r.acDl == null ? -1 : RSM.djLevels.indexOf(r.acDl); }, html: function (r) { return r.acDl ? RSM.wn(r.acDl, RSM.shortMark(r.acDl)) : ''; } }),
     col('AC EX', 'AC<br>EX', { cls: 'r', key: function (r) { return r.acEx == null ? -1 : r.acEx; }, html: function (r) { return num(r.acEx); } }),
     col('AC ミス', 'AC<br>ミス', { cls: 'r', key: function (r) { return r.acEx > 0 && r.acMiss != null ? r.acMiss : 1e9; }, html: function (r) { return r.acEx > 0 ? num(r.acMiss == null ? '-' : r.acMiss) : ''; } }),
-    col('AC Lv', 'AC<br>Lv', { cls: 'r', key: function (r) { return r.acLevel == null ? -1 : r.acLevel; }, html: function (r) { return num(r.acLevel); } }),
+    col('AC Lv', 'AC<br>Lv', { cls: 'r', key: function (r) { return r.acLevel == null ? -1 : r.acLevel; }, html: function (r) { return num(r.acLevel); }, td: chartTd }),
     col('EX差（INF−AC）', 'EX差', { cls: 'r', key: function (r) { var g = exGap(r); return g == null ? -1e9 : g; },
       html: function (r) { var g = exGap(r); return g == null ? '' : g > 0 ? '+' + g : String(g); } }),
     col('Lv違い', 'Lv≠', { cls: 'c', key: function (r) { return lvDiff(r) ? 0 : 1; }, html: function (r) { return lvDiff(r) ? '≠' : ''; } }),
@@ -206,6 +208,7 @@
   function rowClass(r) { return r.inInf && r.infHidden ? 'dim' : ''; }
   /* 表示設定 as the client's (ids, required, off at first). A phone shows at first the song, the chart, Lv, INF, the comparison and AC */
   var SET = RSM.colSet('ac', 'AC比較', {
+    table: $('ac-list'),
     ids: function () { return COLS.map(RSM.colId); },
     required: ['曲名', '譜面', 'INF', 'AC'],
     off: ['INF Lv', 'AC Lv', 'Lv違い', 'INF クリアマーク', 'INF DJ LEVEL', 'INF EX', 'AC クリアマーク', 'AC DJ LEVEL', 'AC EX', 'EX差（INF−AC）',

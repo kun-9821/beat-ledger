@@ -546,3 +546,26 @@ ul.col-list button.mv { flex: none; width: 30px; padding: 1px 0; }
   .sc-ex { min-width: 2.3em; }
   .sc-gap { min-width: 3em; margin-left: 2px; }
 }
+
+/* Text colors as the client's (ChartColors): the chart types (the chart and Lv columns, the title of a LEGGENDARIA) and the clear marks */
+td.ct-B { color: rgb(60, 160, 30); }
+td.ct-N { color: rgb(25, 125, 225); }
+td.ct-H { color: rgb(200, 140, 0); }
+td.ct-A { color: rgb(220, 30, 40); }
+td.ct-L { color: rgb(125, 25, 140); }
+td.lc-F { color: rgb(120, 120, 120); }
+td.lc-AC { color: rgb(135, 75, 210); }
+td.lc-EC { color: rgb(55, 150, 40); }
+td.lc-NC { color: rgb(30, 110, 230); }
+td.lc-HC { color: rgb(215, 45, 45); }
+td.lc-EX { color: rgb(190, 145, 0); }
+td.lc-FC, td.lc-PFC { color: rgb(0, 155, 165); }
+/* Dragging a heading onto another moves the column (表示設定) */
+th[draggable] { cursor: grab; }
+th.dragging { opacity: .5; }
+th.drop-before { box-shadow: inset 3px 0 0 #1e5ac8; }
+th.drop-after { box-shadow: inset -3px 0 0 #1e5ac8; }
+/* The mark and score columns as narrow as their contents (the rest of a wide table goes to the other columns) */
+td.sc-col, td.mk { width: 1%; white-space: nowrap; }
+td.mk { padding-right: 2px; }
+td.mk .fl { margin-right: 0; }

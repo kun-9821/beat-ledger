@@ -83,14 +83,15 @@
       html: function (r) { return '<span class="chk"></span><button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
-    { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
+    { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; },
+      td: function (r) { return r.df.charAt(2) === 'L' ? 'ct-L' : ''; } },
     SONG.artist, SONG.bpm, SONG.series,
-    { h: '譜面', key: function (r) { return r.dfs; },
+    { h: '譜面', key: function (r) { return r.dfs; }, td: function (r) { return RSM.chartClass(r.df.charAt(2)); },
       html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
-    { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(N(r.lv)); } },
+    { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, td: function (r) { return RSM.chartClass(r.df.charAt(2)); }, html: function (r) { return esc(N(r.lv)); } },
     { id: 'クリアランプ', h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return LAMPS.indexOf(r.lamp); },
       html: function (r) { return phone.matches ? '<span title="' + esc(lampName(r.lamp)) + '">' + esc(SHORT[r.lamp] || lampName(r.lamp)) + '</span>' : esc(RSM.markText(lampName(r.lamp))); },
-      td: function (r) { return r.lamp && r.lamp !== 'NP' ? 'lamp-' + r.lamp : ''; } },
+      td: function (r) { return r.lamp && r.lamp !== 'NP' ? 'lc-' + r.lamp : ''; } },
     { h: 'DJ LEVEL', key: function (r) { return GRADES.indexOf(r.dl); }, html: function (r) { return esc(N(r.dl)); } },
     { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return esc(N(r.ex)); } },
     { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return r.ms == null ? '-' : r.ms; } },
@@ -108,6 +109,7 @@
      off at first). A phone shows at first the song, the chart, Lv, the lamp, DJ LEVEL, EX, the miss count and 自己ベスト */
   var FIXED = COLS.slice(0, 2), LIST = COLS.slice(2);
   var SET = RSM.colSet('plays', 'プレー履歴', {
+    table: $('pl-list'),
     ids: function () { return LIST.map(RSM.colId); },
     required: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LEVEL', 'EXスコア'],
     off: ['アーティスト', 'BPM', '登場作品', 'クリアレート'],
@@ -192,8 +194,10 @@
     var sorted = sortCol();
     $('pl-list').tHead.innerHTML = '<tr>' + cols.map(function (c, i) {
       var arrow = !(state.view && state.linkOrder) && c === sorted ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
-      return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + '>' + c.h + arrow + '</th>';
+      return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + (i >= FIXED.length ? ' draggable="true"' : '')
+        + '>' + c.h + arrow + '</th>';
     }).join('') + '</tr>';
+    $('pl-list').colsShown = cols;
   }
 
   function rowClass(r) {

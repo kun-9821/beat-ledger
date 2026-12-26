@@ -13,6 +13,13 @@
   function prefix(side) { return RSM.isDb(side) ? 'DB' : side; }
   var state = { side: 'SP', scope: 'all', sel: '', open: {}, sortId: null, desc: false };
 
+  /* The mark left of the title, as the client's: the clear lamp and the DJ LEVEL (MAX- orange), always first (not in 表示設定).
+     Sorted by the lamp, then the DJ LEVEL */
+  var MARK_ORDER = { 'FAILED': 1, 'ASSIST CLEAR': 2, 'EASY CLEAR': 3, 'CLEAR': 4, 'HARD CLEAR': 5, 'EXHARD CLEAR': 6, 'FULLCOMBO CLEAR': 7, 'PERFECT CLEAR': 8 };
+  var MARK_COL = { id: '#mark', h: '', cls: 'mk', fixed: true,
+    key: function (r) { return (MARK_ORDER[r.cm] || 0) * 100 + RSM.djLevels.indexOf(r.dl) * 2 + (RSM.maxMinus(r) ? 1 : 0); },
+    html: function (r) { return RSM.lampIcon(r.cm, r.dl, RSM.maxMinus(r)); } };
+
   /* 表示設定: the columns as the client's (ids, required, off at first); the difficulty tables' columns right of Lv (a phone: after EX).
      A phone shows at first the song, the chart, Lv, the clear mark, DJ LEVEL and EX (and the tables) */
   function tableIds() {
@@ -21,13 +28,15 @@
     return ids;
   }
   var SET = RSM.colSet('scores', '曲スコア一覧', {
+    table: $('sl-list'),
     ids: function () {
       var ids = COLS.map(RSM.colId), at = ids.indexOf('Lv') + 1;
       return ids.slice(0, at).concat(tableIds(), ids.slice(at));
     },
     required: ['曲名', '譜面', 'Lv', 'EXスコア'],
     off: ['アーティスト', 'BPM', '登場作品'],
-    phone: ['曲名', '譜面', 'Lv', 'クリアマーク', 'DJ LEVEL', 'EXスコア'].concat(tableIds()),
+    /* A phone has the mark: the clear mark and DJ LEVEL columns are off there at first */
+    phone: ['曲名', '譜面', 'Lv', 'EXスコア'].concat(tableIds()),
     options: [RSM.shortTypeOption('scores'), RSM.markOption],
     onChange: function () { if (!$('tab-scores').hidden) { render(); } }
   });
@@ -187,7 +196,7 @@
     var text = $('sl-search').value.trim().toLowerCase();
     var rows = text ? all.filter(function (r) { return r.title.toLowerCase().indexOf(text) >= 0 || r.artist.toLowerCase().indexOf(text) >= 0; }) : all;
     /* The columns chosen (表示設定), with the difficulty tables' columns for the charts listed (not DOUBLE BATTLE); the sort stays on its column */
-    var cols = SET.shown(RSM.isDb(state.side) ? DB_COLS : COLS.concat(RSM.tableCols(all)));
+    var cols = [MARK_COL].concat(SET.shown(RSM.isDb(state.side) ? DB_COLS : COLS.concat(RSM.tableCols(all))));
     if (state.sortId == null || RSM.colIndex(cols, state.sortId) < 0) { rows = rows.slice().sort(RSM.byTitle); }
     RSM.table($('sl-list'), cols, rows, state, render, RSM.dimRow);
     $('sl-empty').hidden = rows.length > 0;

@@ -118,12 +118,13 @@
       html: function (r) { return '<span class="chk"></span><button type="button" class="link" data-i="' + r.i + '" title="この行へのリンクをコピー">🔗</button>'; } },
     { h: '画像', cls: 'c', key: function (r) { return r.img ? 1 : 0; },
       html: function (r) { return r.img ? '<button type="button" class="shot" data-i="' + r.i + '">表示</button>' : ''; } },
-    { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; } },
+    { h: '曲名', cls: 'title', key: function (r) { return r.ti; }, html: function (r) { return '<span title="' + esc(r.ti) + '">' + esc(r.ti) + '</span>'; },
+      td: function (r) { return r.df.charAt(2) === 'L' ? 'ct-L' : ''; } },
     SONG.artist, SONG.bpm, SONG.series,
-    { h: '譜面', key: function (r) { return r.dfs; },
+    { h: '譜面', key: function (r) { return r.dfs; }, td: function (r) { return RSM.chartClass(r.df.charAt(2)); },
       /* A phone has DOUBLE BATTLE's chart without its category (DBA; the result screen's heading has it) */
       html: function (r) { return phone.matches && r.db ? '<span title="' + esc(r.dfs) + '">' + esc(r.df) + '</span>' : esc(r.dfs); } },
-    { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, html: function (r) { return esc(r.lv); } },
+    { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, td: function (r) { return RSM.chartClass(r.df.charAt(2)); }, html: function (r) { return esc(r.lv); } },
     { id: 'クリアランプ', h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return r.lr; }, html: function (r) { return phone.matches ? '<span title="' + esc(r.lt) + '">' + withBestHtml(r.ltR, r.lbS, 'クリアランプ', r.lb) + '</span>' : withBestHtml(r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
     { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb, 'DJ LEVEL'); },
@@ -142,6 +143,7 @@
      off at first). A phone shows at first the song, the chart, Lv, the lamp, DJ LEVEL, EX, the miss count and the comment */
   var FIXED = COLS.slice(0, 2), LIST = COLS.slice(2);
   var SET = RSM.colSet('pb', '自己ベスト更新', {
+    table: $('pb-list'),
     ids: function () { return LIST.map(RSM.colId); },
     required: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LEVEL', 'EXスコア'],
     off: ['アーティスト', 'BPM', '登場作品', '比較元', 'クリアレート'],
@@ -235,8 +237,10 @@
     var sorted = sortCol();
     $('pb-list').tHead.innerHTML = '<tr>' + cols.map(function (c, i) {
       var arrow = !byLink && c === sorted ? ' <span class="arrow">' + (state.desc ? '▼' : '▲') + '</span>' : '';
-      return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + '>' + c.h + arrow + '</th>';
+      return '<th data-c="' + i + '"' + (c.cls === 'r' || c.cls === 'c' ? ' class="' + c.cls + '"' : '') + (i >= FIXED.length ? ' draggable="true"' : '')
+        + '>' + c.h + arrow + '</th>';
     }).join('') + '</tr>';
+    $('pb-list').colsShown = cols;
   }
 
   function count(list, flag) {
