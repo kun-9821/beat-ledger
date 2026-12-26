@@ -99,7 +99,7 @@ namespace BeatLedger
         }
 
         /// <summary>Columns whose "MAX" is drawn in rainbow letters</summary>
-        static readonly HashSet<string> MaxColumns = new() { "DJ LEVEL", DjLevelBorder.Header };
+        static readonly HashSet<string> MaxColumns = new() { ColumnLayout.DjShort, DjLevelBorder.Header };
 
         Font boldFont;
 

@@ -273,7 +273,7 @@
         static readonly Column[] SelfColumns = ChartColumns.Concat(new[]
         {
             C("クリアマーク", 120, HorizontalAlignment.Left, ClearMarkText, r => ClearMarkKey(r)),
-            C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
+            C(ColumnLayout.DjShort, 60, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
             C(DjLevelBorder.Header, 80, HorizontalAlignment.Left, DjLevelBorder.Text, r => DjLevelBorder.Key(r)),
             C("クリア/プレー", 85, HorizontalAlignment.Right, r => r.PlayCount > 0 ? $"{r.ClearCount}/{r.PlayCount}" : "", r => r.PlayCount ?? -1),
@@ -297,7 +297,7 @@
         static readonly Column[] RivalColumns = ChartColumns.Concat(new[]
         {
             C("クリアマーク", 120, HorizontalAlignment.Left, ClearMarkText, r => ClearMarkKey(r)),
-            C("DJ LEVEL", 75, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
+            C(ColumnLayout.DjShort, 60, HorizontalAlignment.Left, r => r.Shown(r.DjLevel), r => Array.IndexOf(Names.DjLevels, r.DjLevel)),
             C("EXスコア", 70, HorizontalAlignment.Right, r => Played(r) ? r.ExScore?.ToString() : "", r => r.ExScore ?? -1),
             /* Only CSV rivals have these (the game sends no miss / play counts for its rivals) */
             C("ミスカウント", 80, HorizontalAlignment.Right, r => Played(r) ? r.MissCount?.ToString() ?? "" : "", r => r.MissCount ?? int.MaxValue),
@@ -1277,7 +1277,7 @@
             {
                 var sub = item.SubItems.Add(columns[i].Text(r) ?? "");
                 ChartColors.Paint(item, sub, columns[i].Header, r.ChartType);
-                if (columns[i].Header == "DJ LEVEL" && DjLevelBorder.IsMaxMinus(r))
+                if (columns[i].Header == ColumnLayout.DjShort && DjLevelBorder.IsMaxMinus(r))
                 {
                     /* AAA past the half way to MAX ("MAX-") */
                     item.UseItemStyleForSubItems = false;

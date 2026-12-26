@@ -486,7 +486,7 @@
   };
   /* Ids of the columns: the client's column headers (表示設定 has the same ids as the client's) */
   var COL_IDS = { title: '曲名', artist: 'アーティスト', bpm: 'BPM', series: '登場作品', type: '譜面', level: 'Lv', rate: 'クリアレート',
-    mark: 'クリアマーク', djLevel: 'DJ LEVEL', djpm: 'DJ LEVEL±', ex: 'EXスコア', count: 'クリア/プレー', pg: 'PG', gr: 'GR', miss: 'ミスカウント',
+    mark: 'クリアマーク', djLevel: 'DJ LV', djpm: 'DJ LEVEL±', ex: 'EXスコア', count: 'クリア/プレー', pg: 'PG', gr: 'GR', miss: 'ミスカウント',
     bad: 'BAD', poor: 'POOR', djp: 'DJ POINT', sdjp: '曲DJP' };
   Object.keys(COL_IDS).forEach(function (k) { RSM.col[k].id = COL_IDS[k]; });
   RSM.col.type.html = function (r) { return RSM.typeText(r.type, 'scores'); };
@@ -578,7 +578,8 @@
   /* The EX score short in headings and texts ("EX" alone reads as EXHARD; the client's ColumnLayout.ExShort) */
   RSM.EX = 'EXSc';
   /* Column ids renamed: a kept order reads the old id as the new one (as the client) */
-  var RENAMED = { 'INF EX': 'INF EXSc', 'AC EX': 'AC EXSc', 'EX差（INF−AC）': 'EXSc差（INF−AC）' };
+  var RENAMED = { 'INF EX': 'INF EXSc', 'AC EX': 'AC EXSc', 'EX差（INF−AC）': 'EXSc差（INF−AC）',
+    'DJ LEVEL': 'DJ LV', 'INF DJ LEVEL': 'INF DJ LV', 'AC DJ LEVEL': 'AC DJ LV' };
   function renamed(list) { return (list || []).map(function (id) { return RENAMED[id] || id; }); }
   RSM.colSets = {};
   RSM.colSet = function (key, caption, opts) {

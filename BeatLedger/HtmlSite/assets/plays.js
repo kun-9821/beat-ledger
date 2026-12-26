@@ -92,7 +92,7 @@
     { id: 'クリアランプ', h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return LAMPS.indexOf(r.lamp); },
       html: function (r) { return phone.matches ? '<span title="' + esc(lampName(r.lamp)) + '">' + esc(SHORT[r.lamp] || lampName(r.lamp)) + '</span>' : esc(RSM.markText(lampName(r.lamp))); },
       td: function (r) { return r.lamp && r.lamp !== 'NP' ? 'lc-' + r.lamp : ''; } },
-    { id: 'DJ LEVEL', h: 'DJ LV', key: function (r) { return GRADES.indexOf(r.dl); }, html: function (r) { return esc(N(r.dl)); } },
+    { h: 'DJ LV', key: function (r) { return GRADES.indexOf(r.dl); }, html: function (r) { return esc(N(r.dl)); } },
     { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return esc(N(r.ex)); } },
     { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return r.ms == null ? '-' : r.ms; } },
     { id: '自己ベスト', h: '更新', cls: 'c', key: function (r) { return r.pbKey ? 1 : 0; },
@@ -111,9 +111,9 @@
   var SET = RSM.colSet('plays', 'プレー履歴', {
     table: $('pl-list'),
     ids: function () { return LIST.map(RSM.colId); },
-    required: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LEVEL', 'EXスコア'],
+    required: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LV', 'EXスコア'],
     off: ['アーティスト', 'BPM', '登場作品', 'クリアレート'],
-    phone: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LEVEL', 'EXスコア', 'ミス', '自己ベスト'],
+    phone: ['曲名', '譜面', 'Lv', 'クリアランプ', 'DJ LV', 'EXスコア', 'ミス', '自己ベスト'],
     options: [RSM.markOption],
     onChange: function () { if (!$('tab-plays').hidden) { render(); } }
   });

@@ -227,7 +227,7 @@ namespace BeatLedger
             new("追加日", 80, HorizontalAlignment.Left, t => Names.AddedDate(t.Chart.AddedVersion), t => t.Chart.AddedVersion ?? ""),
             new("クリアマーク", 120, HorizontalAlignment.Left, t => ColumnLayout.ClearMarkText(t.Chart.DanClear ? ScoreDatabase.DanClearName : t.Chart.ClearMark),
                 t => t.Chart.DanClear ? Array.IndexOf(Names.ClearMarks, "FAILED") * 2 + 1 : Array.IndexOf(Names.ClearMarks, t.Chart.ClearMark) * 2),
-            new("DJ LEVEL", 75, HorizontalAlignment.Left, t => t.Chart.DjLevel, t => Array.IndexOf(Names.DjLevels, t.Chart.DjLevel)),
+            new(ColumnLayout.DjShort, 60, HorizontalAlignment.Left, t => t.Chart.DjLevel, t => Array.IndexOf(Names.DjLevels, t.Chart.DjLevel)),
             new("EXスコア", 70, HorizontalAlignment.Right, t => Played(t.Chart) ? t.Chart.ExScore?.ToString() : "", t => t.Chart.ExScore ?? -1),
         };
 
@@ -269,7 +269,7 @@ namespace BeatLedger
         /// <summary>The columns of every list in one set (表示設定): each list shows those of its kind, in the order chosen</summary>
         static readonly ColumnSet<Column> TargetSet = new("target", "狙い目", c => c.Header)
         {
-            Required = new HashSet<string> { "曲名", "譜面", "Lv", "クリアマーク", "DJ LEVEL", "EXスコア" },
+            Required = new HashSet<string> { "曲名", "譜面", "Lv", "クリアマーク", ColumnLayout.DjShort, "EXスコア" },
             Off = new HashSet<string> { "アーティスト", "BPM", "登場作品", "追加日" },
             Note = c => AcColumns.Contains(c) ? "AC再現の一覧のみ" : DeadColumns.Contains(c) ? "途中落ちの一覧のみ" : null,
             Columns = () => ExportColumns,
@@ -537,7 +537,7 @@ namespace BeatLedger
             {
                 var sub = item.SubItems.Add(columns[i].Text(t) ?? "");
                 ChartColors.Paint(item, sub, columns[i].Header, t.Chart.ChartType);
-                if (columns[i].Header == "DJ LEVEL" && DjLevelBorder.IsMaxMinus(t.Chart))
+                if (columns[i].Header == ColumnLayout.DjShort && DjLevelBorder.IsMaxMinus(t.Chart))
                 {
                     item.UseItemStyleForSubItems = false;
                     sub.ForeColor = DjLevelBorder.MaxMinusColor;

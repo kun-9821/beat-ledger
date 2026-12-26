@@ -142,10 +142,14 @@ namespace BeatLedger
         /// <summary>The EX score short in headings and texts ("EX" alone reads as EXHARD)</summary>
         public const string ExShort = "EXSc";
 
+        /// <summary>The DJ LEVEL column's heading (and id): short, its values are 1 to 3 letters</summary>
+        public const string DjShort = "DJ LV";
+
         /// <summary>Column ids renamed: a kept layout reads the old id as the new one (its place and choice stay)</summary>
         static readonly Dictionary<string, string> RenamedIds = new()
         {
             ["INF EX"] = "INF " + ExShort, ["AC EX"] = "AC " + ExShort, ["EX差（INF−AC）"] = ExShort + "差（INF−AC）", ["自分のEX"] = "自分の" + ExShort,
+            ["DJ LEVEL"] = DjShort, ["INF DJ LEVEL"] = "INF " + DjShort, ["AC DJ LEVEL"] = "AC " + DjShort,
         };
 
         public static ColumnLayoutSetting Get(string key)

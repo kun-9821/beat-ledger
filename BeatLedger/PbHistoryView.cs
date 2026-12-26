@@ -54,7 +54,7 @@ namespace BeatLedger
             new("Lv", 35, HorizontalAlignment.Right, u => u.Play.Level?.ToString() ?? "", u => u.Play.Level ?? -1),
             new("クリアランプ", 230, HorizontalAlignment.Left, LampText, u => LampRank(u.NewLamp),
                 u => u.Lamp && LampColors.TryGetValue(u.NewLamp ?? "", out var c) ? c : null, LampHasBest),
-            new("DJ LEVEL", 120, HorizontalAlignment.Left, GradeText, u => Array.IndexOf(GradeOrder, u.NewGrade ?? u.Play.Grade),
+            new(ColumnLayout.DjShort, 120, HorizontalAlignment.Left, GradeText, u => Array.IndexOf(GradeOrder, u.NewGrade ?? u.Play.Grade),
                 u => u.Grade ? GradeColor : null, GradeHasBest),
             new("EXスコア", 160, HorizontalAlignment.Right, ExText, u => u.Play.ExScore ?? -1, u => u.Ex ? ExColor : null, ExHasBest),
             new("ミス", 130, HorizontalAlignment.Right, MissText, u => u.Play.MissCount ?? int.MaxValue, u => u.Miss ? MissColor : null, MissHasBest),
@@ -111,7 +111,7 @@ namespace BeatLedger
 
         static readonly ColumnSet<Column> PbSet = new("pb", "自己ベスト更新", c => c.Header)
         {
-            Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", "DJ LEVEL", "EXスコア" },
+            Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", ColumnLayout.DjShort, "EXスコア" },
             Off = new HashSet<string>
             {
                 "アーティスト", "BPM", "登場作品", "比較元", "プレイヤー", "PG", "GR", "GD", "BD", "PR", "CB", "FAST", "SLOW", "ゲージ", "途中終了", "終了位置",

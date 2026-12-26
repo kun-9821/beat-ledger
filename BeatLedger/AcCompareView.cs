@@ -782,7 +782,7 @@ namespace BeatLedger
             /* INF and AC show the lamp, the DJ LEVEL and the EX score as marks: the separate columns are off at first */
             Off = new HashSet<string>
             {
-                "INF Lv", "AC Lv", "Lv違い", SplitHeader, "INF クリアマーク", "INF DJ LEVEL", "INF " + ColumnLayout.ExShort, "AC クリアマーク", "AC DJ LEVEL", "AC " + ColumnLayout.ExShort, ColumnLayout.ExShort + "差（INF−AC）",
+                "INF Lv", "AC Lv", "Lv違い", SplitHeader, "INF クリアマーク", "INF " + ColumnLayout.DjShort, "INF " + ColumnLayout.ExShort, "AC クリアマーク", "AC " + ColumnLayout.DjShort, "AC " + ColumnLayout.ExShort, ColumnLayout.ExShort + "差（INF−AC）",
                 "アーティスト", "BPM", "登場作品", "クリアレート", "追加日", "AC の曲名", "照合",
             },
         };
@@ -896,13 +896,13 @@ namespace BeatLedger
                 new("INF Lv", 50, HorizontalAlignment.Right, r => r.InInf ? r.Level?.ToString() : "", r => r.InInf ? r.Level ?? -1 : -1),
                 new(InfHeader, 125, HorizontalAlignment.Right, r => r.InInf ? CellText(r.ExScore, r.ClearMark) : "", r => r.InInf ? r.ExScore ?? -1 : -2),
                 new("INF クリアマーク", 120, HorizontalAlignment.Left, r => r.InInf ? Mark(r.ClearMark) : "", r => r.InInf ? Array.IndexOf(Names.ClearMarks, r.ClearMark) : -1),
-                new("INF DJ LEVEL", 80, HorizontalAlignment.Left, r => r.InInf ? Mark(r.DjLevel) : "", r => r.InInf ? Array.IndexOf(Names.DjLevels, r.DjLevel) : -1),
+                new("INF " + ColumnLayout.DjShort, 70, HorizontalAlignment.Left, r => r.InInf ? Mark(r.DjLevel) : "", r => r.InInf ? Array.IndexOf(Names.DjLevels, r.DjLevel) : -1),
                 new("INF " + ColumnLayout.ExShort, 65, HorizontalAlignment.Right, r => r.ExScore > 0 ? r.ExScore.ToString() : "", r => r.ExScore ?? -1),
                 new("INF ミス", 60, HorizontalAlignment.Right, r => r.ExScore > 0 ? r.MissCount?.ToString() ?? "-" : "", r => r.ExScore > 0 ? r.MissCount ?? int.MaxValue : int.MaxValue),
                 new("比較", 65, HorizontalAlignment.Center, r => Compare(r, IncludeHidden()), r => CompareKey(Compare(r, IncludeHidden()))),
                 new(AcHeader, 175, HorizontalAlignment.Right, r => r.InAc ? CellText(r.AcExScore, r.AcClearMark) : "", r => r.InAc ? r.AcExScore ?? -1 : -2),
                 new("AC クリアマーク", 120, HorizontalAlignment.Left, r => Mark(r.AcClearMark), r => r.AcRank ?? -1),
-                new("AC DJ LEVEL", 80, HorizontalAlignment.Left, r => r.AcDjLevel ?? "", r => r.AcDjLevel == null ? -1 : Array.IndexOf(Names.DjLevels, r.AcDjLevel)),
+                new("AC " + ColumnLayout.DjShort, 70, HorizontalAlignment.Left, r => r.AcDjLevel ?? "", r => r.AcDjLevel == null ? -1 : Array.IndexOf(Names.DjLevels, r.AcDjLevel)),
                 new("AC " + ColumnLayout.ExShort, 65, HorizontalAlignment.Right, r => r.AcExScore?.ToString() ?? "", r => r.AcExScore ?? -1),
                 new("AC ミス", 60, HorizontalAlignment.Right, r => r.AcExScore > 0 ? r.AcMissCount?.ToString() ?? "-" : "", r => r.AcExScore > 0 ? r.AcMissCount ?? int.MaxValue : int.MaxValue),
                 new("AC Lv", 50, HorizontalAlignment.Right, r => r.AcLevel?.ToString() ?? "", r => r.AcLevel ?? -1),

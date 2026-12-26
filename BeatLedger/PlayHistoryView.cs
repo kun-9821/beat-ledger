@@ -28,7 +28,7 @@ namespace BeatLedger
                 r => r.DbCategory == null ? -1 : Array.FindIndex(DoubleBattle.Categories, c => c.code == r.DbCategory)),
             new("Lv", 35, HorizontalAlignment.Right, r => N(r.Level), r => r.Level ?? -1),
             new("クリアランプ", 120, HorizontalAlignment.Left, r => ColumnLayout.ClearMarkText(r.LampName), r => Array.IndexOf(Names.ClearMarks, r.LampName)),
-            new("DJ LEVEL", 70, HorizontalAlignment.Left, r => r.Grade, r => Array.IndexOf(Names.DjLevels, r.Grade)),
+            new(ColumnLayout.DjShort, 60, HorizontalAlignment.Left, r => r.Grade, r => Array.IndexOf(Names.DjLevels, r.Grade)),
             new("EXスコア", 70, HorizontalAlignment.Right, r => N(r.ExScore), r => r.ExScore ?? -1),
             new("ミス", 45, HorizontalAlignment.Right, r => r.MissCount?.ToString() ?? "-", r => r.MissCount ?? int.MaxValue),
             /* The player's comment (PlayComments), on one line */
@@ -79,7 +79,7 @@ namespace BeatLedger
 
         static readonly ColumnSet<Column> PlaySet = new("plays", "プレー履歴", c => c.Header)
         {
-            Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", "DJ LEVEL", "EXスコア" },
+            Required = new HashSet<string> { "日時", "曲名", "譜面", "Lv", "クリアランプ", ColumnLayout.DjShort, "EXスコア" },
             Off = new HashSet<string>(ChartInfoColumns) { "アシスト除外", "正味ノーツ", "プレイヤー" },
             Columns = () => Columns,
         };

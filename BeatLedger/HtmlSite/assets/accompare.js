@@ -185,7 +185,7 @@
       html: function (r) { return r.inInf ? RSM.scoreCell(r.cm, r.dl, infMaxMinus(r), r.ex) : ''; } }),
     col('INF クリアマーク', 'INF<br>クリア', { key: function (r) { return r.inInf ? RSM.clearMarks.indexOf(r.cm) : -1; }, html: function (r) { return r.inInf ? RSM.markHtml(r.cm) : ''; },
       td: function (r) { return r.inInf ? RSM.markClass(r.cm) : ''; } }),
-    col('INF DJ LEVEL', 'INF<br>DJ', { key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? RSM.djHtml(r.dl) : ''; } }),
+    col('INF DJ LV', 'INF<br>DJ', { key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? RSM.djHtml(r.dl) : ''; } }),
     col('INF EXSc', 'INF<br>EXSc', { cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return r.ex > 0 ? r.ex : ''; } }),
     col('INF ミス', 'INF<br>ミス', { cls: 'r', key: function (r) { return r.ex > 0 && r.miss != null ? r.miss : 1e9; }, html: function (r) { return r.ex > 0 ? num(r.miss == null ? '-' : r.miss) : ''; } }),
     col('比較', null, { cls: 'c', key: function (r) { return COMPARE_KEY[compare(r)]; }, html: function (r) { return compare(r); },
@@ -194,7 +194,7 @@
       html: function (r) { return r.inAc ? RSM.scoreCell(r.acCm, r.acDl, acMaxMinus(r), r.acEx, exGap(r)) : ''; } }),
     col('AC クリアマーク', 'AC<br>クリア', { key: function (r) { return r.acRank == null ? -1 : r.acRank; }, html: function (r) { return r.acCm ? RSM.markHtml(r.acCm) : ''; },
       td: function (r) { return r.inAc ? RSM.markClass(r.acCm) : ''; } }),
-    col('AC DJ LEVEL', 'AC<br>DJ', { key: function (r) { return r.acDl == null ? -1 : RSM.djLevels.indexOf(r.acDl); }, html: function (r) { return r.acDl ? RSM.wn(r.acDl, RSM.shortMark(r.acDl)) : ''; } }),
+    col('AC DJ LV', 'AC<br>DJ', { key: function (r) { return r.acDl == null ? -1 : RSM.djLevels.indexOf(r.acDl); }, html: function (r) { return r.acDl ? RSM.wn(r.acDl, RSM.shortMark(r.acDl)) : ''; } }),
     col('AC EXSc', 'AC<br>EXSc', { cls: 'r', key: function (r) { return r.acEx == null ? -1 : r.acEx; }, html: function (r) { return num(r.acEx); } }),
     col('AC ミス', 'AC<br>ミス', { cls: 'r', key: function (r) { return r.acEx > 0 && r.acMiss != null ? r.acMiss : 1e9; }, html: function (r) { return r.acEx > 0 ? num(r.acMiss == null ? '-' : r.acMiss) : ''; } }),
     col('AC Lv', 'AC<br>Lv', { cls: 'r', key: function (r) { return r.acLevel == null ? -1 : r.acLevel; }, html: function (r) { return num(r.acLevel); }, td: chartTd }),
@@ -208,8 +208,6 @@
   function rowClass(r) { return r.inInf && r.infHidden ? (r.cm === 'NOT DISPLAYED' ? 'dim nd-row' : 'dim') : ''; }
   /* Shorter headings of a PC where the values are short (the ids stay) */
   COLS.forEach(function (c) {
-    if (c.id === 'INF DJ LEVEL') { c.h = narrowH('INF DJ LV', 'INF<br>DJ'); }
-    if (c.id === 'AC DJ LEVEL') { c.h = narrowH('AC DJ LV', 'AC<br>DJ'); }
     if (c.id === 'EXSc差（INF−AC）') { c.h = 'EXSc差'; }
   });
   /* 表示設定 as the client's (ids, required, off at first). A phone shows at first the song, the chart, Lv, INF, the comparison and AC */
@@ -217,7 +215,7 @@
     table: $('ac-list'),
     ids: function () { return COLS.map(RSM.colId); },
     required: ['曲名', '譜面', 'INF', 'AC'],
-    off: ['INF Lv', 'AC Lv', 'Lv違い', 'INF クリアマーク', 'INF DJ LEVEL', 'INF EXSc', 'AC クリアマーク', 'AC DJ LEVEL', 'AC EXSc', 'EXSc差（INF−AC）',
+    off: ['INF Lv', 'AC Lv', 'Lv違い', 'INF クリアマーク', 'INF DJ LV', 'INF EXSc', 'AC クリアマーク', 'AC DJ LV', 'AC EXSc', 'EXSc差（INF−AC）',
       'アーティスト', 'BPM', '登場作品', 'クリアレート', 'AC の曲名', '照合'],
     phone: ['曲名', '譜面', 'Lv', 'INF', '比較', 'AC'],
     options: [RSM.shortTypeOption('ac'), RSM.markOption],
