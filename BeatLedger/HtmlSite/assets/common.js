@@ -470,7 +470,7 @@
     level: { h: 'Lv', cls: 'r', key: function (r) { return r.level; }, html: function (r) { return r.level; } },
     rate: { h: 'クリアレート', cls: 'r', key: function (r) { return r.rate == null ? -1 : r.rate; }, html: function (r) { return r.rate == null ? '' : r.rate.toFixed(2) + '%'; } },
     mark: { h: RSM.wn('クリアマーク', 'クリア'), key: function (r) { return RSM.clearMarks.indexOf(r.cm); }, html: function (r) { return RSM.wn(r.cm, RSM.shortMark(r.cm)); }, td: function (r) { return RSM.markClass(r.cm); } },
-    djLevel: { h: RSM.wn('DJ LEVEL', 'DJ'), key: function (r) { return RSM.djLevels.indexOf(r.dl); }, html: function (r) { return RSM.wn(r.dl, RSM.shortMark(r.dl)); }, td: function (r) { return RSM.maxMinus(r) ? 'maxm' : ''; } },
+    djLevel: { h: RSM.wn('DJ LV', 'DJ'), key: function (r) { return RSM.djLevels.indexOf(r.dl); }, html: function (r) { return RSM.djHtml(r.dl); }, td: function (r) { return RSM.maxMinus(r) ? 'maxm' : ''; } },
     djpm: { h: RSM.wn('DJ LEVEL±', 'DJ±'), key: nextGap, html: RSM.djPlusMinus },
     ex: { h: RSM.wn('EXスコア', 'EX'), cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return RSM.played(r) && r.ex != null ? r.ex : ''; } },
     count: { h: 'クリア/プレー', cls: 'r', key: function (r) { return r.pc == null ? -1 : r.pc; }, html: function (r) { return r.pc > 0 ? r.cc + '/' + r.pc : ''; } },
@@ -493,7 +493,8 @@
   RSM.col.level.td = RSM.col.type.td;
   RSM.col.title.td = function (r) { return r.type.charAt(0) === 'L' ? 'ct-L' : ''; };
   RSM.col.mark.html = function (r) { return RSM.markHtml(r.cm); };
-  RSM.dimRow = function (r) { return RSM.unlocked(r) ? '' : 'dim'; };
+  /* LOCKED / NOT DISPLAYED in gray; NOT DISPLAYED (can't be played) on a gray ground too */
+  RSM.dimRow = function (r) { return RSM.unlocked(r) ? '' : r.cm === 'NOT DISPLAYED' ? 'dim nd-row' : 'dim'; };
 
   /* 譜面を1文字で (per tab; a phone always has 1 letter): the chart type as text */
   var SHORT_TYPE_DEFAULT = { scores: false, ac: true };
@@ -517,8 +518,17 @@
     var st = RSM.markStyle();
     return st === 1 ? MARK_SHORT1[mark] || mark : st === 2 ? MARK_SHORT2[mark] || mark : mark;
   };
+  /* NOT DISPLAYED (a song the song select doesn't show) as a narrow ! with the explanation on hover, and in the toast on a tap */
+  var ND_TEXT = 'NOT DISPLAYED: 選曲画面に出ない曲（ゲームの解禁データに無い曲）';
+  var ND_HTML = '<span class="nd" title="' + ND_TEXT + '">!</span>';
   /* A clear mark cell: the style on a PC, the short mark on a phone */
-  RSM.markHtml = function (mark) { return mark == null ? '' : RSM.wn(RSM.markText(mark), RSM.shortMark(mark)); };
+  RSM.markHtml = function (mark) { return mark == null ? '' : mark === 'NOT DISPLAYED' ? ND_HTML : RSM.wn(RSM.markText(mark), RSM.shortMark(mark)); };
+  /* A DJ LEVEL cell (NO PLAY is NP on a phone) */
+  RSM.djHtml = function (dl) { return dl == null ? '' : dl === 'NOT DISPLAYED' ? ND_HTML : RSM.wn(dl, RSM.shortMark(dl)); };
+  document.addEventListener('click', function (e) {
+    var nd = e.target.closest && e.target.closest('.nd');
+    if (nd && RSM.toast) { RSM.toast(ND_TEXT); }
+  });
   RSM.markOption = {
     label: 'クリアマークの表記（PC）', choices: ['フル（FULLCOMBO CLEAR）', '短縮1（FULLCOMBO）', '短縮2（FC）'],
     get: function () { return RSM.markStyle(); }, set: function (v) { RSM.save('clearMarkStyle', v); }
@@ -730,7 +740,7 @@
   RSM.$('colDialog').addEventListener('click', function (ev) { if (ev.target === this) { closeCols(); } });
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !RSM.$('colDialog').hidden) { closeCols(); } });
   document.addEventListener('click', function (ev) {
-    var b = ev.target.closest && ev.target.closest('[data-cols]');
+    var b = ev.target.closest && ev.target.closest('button[data-cols]');
     if (b) { RSM.openCols(b.dataset.cols); }
   });
 

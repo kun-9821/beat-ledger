@@ -569,3 +569,6 @@ th.drop-after { box-shadow: inset -3px 0 0 #1e5ac8; }
 td.sc-col, td.mk { width: 1%; white-space: nowrap; }
 td.mk { padding-right: 2px; }
 td.mk .fl { margin-right: 0; }
+/* NOT DISPLAYED: a narrow ! (the explanation on hover / tap), the row on a gray ground */
+.nd { display: inline-block; min-width: 1.2em; padding: 0 3px; border-radius: 3px; background: #8c959f; color: #fff; font-weight: 700; text-align: center; cursor: help; }
+tr.nd-row td { background: #eef0f2; }

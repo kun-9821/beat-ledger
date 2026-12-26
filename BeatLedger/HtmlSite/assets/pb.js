@@ -127,7 +127,7 @@
     { h: 'Lv', cls: 'r', key: function (r) { return r.lv == null ? -1 : r.lv; }, td: function (r) { return RSM.chartClass(r.df.charAt(2)); }, html: function (r) { return esc(r.lv); } },
     { id: 'クリアランプ', h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return r.lr; }, html: function (r) { return phone.matches ? '<span title="' + esc(r.lt) + '">' + withBestHtml(r.ltR, r.lbS, 'クリアランプ', r.lb) + '</span>' : withBestHtml(r.lt, r.lb); },
       td: function (r) { return r.lf ? 'upd lamp-' + r.nl : ''; } },
-    { h: 'DJ LEVEL', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb, 'DJ LEVEL'); },
+    { id: 'DJ LEVEL', h: 'DJ LV', key: function (r) { return r.gi; }, html: function (r) { return withBestHtml(phone.matches ? r.gtR : r.gt, r.gb, 'DJ LEVEL'); },
       td: function (r) { return 'grade' + (r.gf ? ' upd' : ''); } },
     { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return withBestHtml(phone.matches ? r.etR : r.et, r.eb, 'EXスコア'); },
       td: function (r) { return 'ex' + (r.ef ? ' upd' : ''); } },

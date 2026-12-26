@@ -185,7 +185,7 @@
       html: function (r) { return r.inInf ? RSM.scoreCell(r.cm, r.dl, infMaxMinus(r), r.ex) : ''; } }),
     col('INF クリアマーク', 'INF<br>クリア', { key: function (r) { return r.inInf ? RSM.clearMarks.indexOf(r.cm) : -1; }, html: function (r) { return r.inInf ? RSM.markHtml(r.cm) : ''; },
       td: function (r) { return r.inInf ? RSM.markClass(r.cm) : ''; } }),
-    col('INF DJ LEVEL', 'INF<br>DJ', { key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? RSM.wn(r.dl, RSM.shortMark(r.dl)) : ''; } }),
+    col('INF DJ LEVEL', 'INF<br>DJ', { key: function (r) { return r.inInf ? RSM.djLevels.indexOf(r.dl) : -1; }, html: function (r) { return r.inInf ? RSM.djHtml(r.dl) : ''; } }),
     col('INF EX', 'INF<br>EX', { cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return r.ex > 0 ? r.ex : ''; } }),
     col('INF ミス', 'INF<br>ミス', { cls: 'r', key: function (r) { return r.ex > 0 && r.miss != null ? r.miss : 1e9; }, html: function (r) { return r.ex > 0 ? num(r.miss == null ? '-' : r.miss) : ''; } }),
     col('比較', null, { cls: 'c', key: function (r) { return COMPARE_KEY[compare(r)]; }, html: function (r) { return compare(r); },
@@ -205,7 +205,12 @@
     col('照合', null, { key: function (r) { return r.match || ''; }, html: function (r) { return MATCH_JA[r.match] || ''; } }),
     SONG.rate
   ];
-  function rowClass(r) { return r.inInf && r.infHidden ? 'dim' : ''; }
+  function rowClass(r) { return r.inInf && r.infHidden ? (r.cm === 'NOT DISPLAYED' ? 'dim nd-row' : 'dim') : ''; }
+  /* Shorter headings of a PC where the values are short (the ids stay) */
+  COLS.forEach(function (c) {
+    if (c.id === 'INF DJ LEVEL') { c.h = narrowH('INF DJ LV', 'INF<br>DJ'); }
+    if (c.id === 'AC DJ LEVEL') { c.h = narrowH('AC DJ LV', 'AC<br>DJ'); }
+  });
   /* 表示設定 as the client's (ids, required, off at first). A phone shows at first the song, the chart, Lv, INF, the comparison and AC */
   var SET = RSM.colSet('ac', 'AC比較', {
     table: $('ac-list'),

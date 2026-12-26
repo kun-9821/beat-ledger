@@ -92,7 +92,7 @@
     { id: 'クリアランプ', h: 'クリア<span class="wide-only">ランプ</span>', key: function (r) { return LAMPS.indexOf(r.lamp); },
       html: function (r) { return phone.matches ? '<span title="' + esc(lampName(r.lamp)) + '">' + esc(SHORT[r.lamp] || lampName(r.lamp)) + '</span>' : esc(RSM.markText(lampName(r.lamp))); },
       td: function (r) { return r.lamp && r.lamp !== 'NP' ? 'lc-' + r.lamp : ''; } },
-    { h: 'DJ LEVEL', key: function (r) { return GRADES.indexOf(r.dl); }, html: function (r) { return esc(N(r.dl)); } },
+    { id: 'DJ LEVEL', h: 'DJ LV', key: function (r) { return GRADES.indexOf(r.dl); }, html: function (r) { return esc(N(r.dl)); } },
     { h: 'EXスコア', cls: 'r', key: function (r) { return r.ex == null ? -1 : r.ex; }, html: function (r) { return esc(N(r.ex)); } },
     { h: 'ミス', cls: 'r', key: function (r) { return r.ms == null ? 1e9 : r.ms; }, html: function (r) { return r.ms == null ? '-' : r.ms; } },
     { id: '自己ベスト', h: '<span class="wide-only">自己ベスト</span><span class="narrow-only">更新</span>', cls: 'c', key: function (r) { return r.pbKey ? 1 : 0; },
