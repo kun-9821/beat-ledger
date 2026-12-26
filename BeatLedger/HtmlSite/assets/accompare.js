@@ -3,6 +3,13 @@
 (function () {
   'use strict';
   var RSM = window.RSM, $ = RSM.$, esc = RSM.esc;
+  /* Neither SP nor DP exported (DOUBLE BATTLE only): no AC比較 tab */
+  if (!RSM.playSides.length) {
+    $('tab-ac').remove();
+    var tabButton = $('tabs').querySelector('[data-tab="ac"]');
+    if (tabButton) { tabButton.remove(); }
+    return;
+  }
   var A = window.RSM_AC || { lamps: [], matches: [], versions: [] };
   window.RSM_AC_DATA = window.RSM_AC_DATA || {};
   var MATCH_JA = { alias: '別名', user: '別名（ユーザー）', normalized: '機械的な正規化', duplicate: '重複（INF の同じ曲に別の AC の曲名）' };
@@ -25,7 +32,7 @@
   ];
 
   var phone = window.matchMedia('(max-width: 760px)');
-  var state = { ver: A.versions.length ? A.versions[0].no : null, side: 'SP', view: 'list', preset: 0, hidden: false, played: true, scope: 'all', sel: '', open: {}, sortId: null, desc: false };
+  var state = { ver: A.versions.length ? A.versions[0].no : null, side: RSM.playSides[0], view: 'list', preset: 0, hidden: false, played: true, cell: null, scope: 'all', sel: '', open: {}, sortId: null, desc: false };
   var cache = {};
 
   function version(no) { return A.versions.filter(function (v) { return v.no === no; })[0]; }
@@ -266,10 +273,21 @@
   }
   $('ac-cross').addEventListener('click', function (e) {
     var td = e.target.closest('td.num');
-    if (!td || !crossCells) { return; }
-    var rows = crossCells(td.dataset.r, td.dataset.c);
-    if (rows.length) { RSM.showCharts(state.side + ' INF ' + td.dataset.r + ' × AC ' + td.dataset.c, rows, SET.shown(COLS), rowClass); }
+    if (td && crossCells) { openCell(td.dataset.r, td.dataset.c); }
   });
+  /* A cell in the address (cell=HC.EX: INF's label, then AC's): the clear marks' short names, HID 未解禁・非表示, NOINF INF に無い,
+     NOAC AC に無い, ALL 合計 */
+  var CELL_CODES = { 'PERFECT CLEAR': 'PFC', 'FULLCOMBO CLEAR': 'FC', 'EXHARD CLEAR': 'EX', 'HARD CLEAR': 'HC', 'CLEAR': 'CL', 'EASY CLEAR': 'EC',
+    'ASSIST CLEAR': 'AC', 'FAILED': 'F', 'NO PLAY': 'NP' };
+  CELL_CODES[HIDDEN] = 'HID'; CELL_CODES[NOT_INF] = 'NOINF'; CELL_CODES[NOT_AC] = 'NOAC'; CELL_CODES[TOTAL] = 'ALL';
+  function cellLabel(code) { return Object.keys(CELL_CODES).filter(function (l) { return CELL_CODES[l] === code; })[0] || null; }
+  /* The charts of a cell in the window, with a link to it (the address with the cell) */
+  function openCell(rl, cl) {
+    var rows = crossCells(rl, cl);
+    if (!rows.length) { return; }
+    RSM.showCharts(state.side + ' INF ' + rl + ' × AC ' + cl, rows, SET.shown(COLS), rowClass,
+      location.hash.slice(1) + '/cell=' + CELL_CODES[rl] + '.' + CELL_CODES[cl]);
+  }
 
   function defaultFolder() {
     var g = RSM.groups[0];
@@ -326,16 +344,21 @@
     var scopeName = state.scope === 'all' ? '' : state.scope === 'top' || state.scope === 'djp' ? state.scope
       : (scopes(state.side).filter(function (x) { return x[0] === state.scope; })[0] || [])[1] || '';
     var presetKey = state.preset ? PRESETS[state.preset].key : '';
-    RSM.setHash(['ac', state.ver, state.side, state.view, state.sel].concat(presetKey ? [scopeName || 'all', presetKey] : [scopeName]));
-    if (!v) { showEmpty('AC のスコアはありません（クライアントの「AC比較」タブで CSV を取り込むと、ここに出ます）。'); return; }
+    RSM.setHash(['ac', state.ver, state.side, state.view, state.sel].concat(presetKey ? [scopeName || 'all', presetKey] : [scopeName], [optsPart()]));
+    $('ac-played').checked = state.played;
+    $('ac-hidden').checked = state.hidden;
+    /* A link's cell: opened once the lamp table is drawn (after the version's data is loaded) */
+    var cell = state.cell;
+    if (!v) { state.cell = null; showEmpty('AC のスコアはありません（クライアントの「AC比較」タブで CSV を取り込むと、ここに出ます）。'); return; }
     $('ac-ver').value = String(v.no);
     var file = v.files[state.side];
     $('ac-info').textContent = Object.keys(v.files).map(function (s) {
       var f = v.files[s];
       return s + ': ' + RSM.n0(f.songs) + '曲・最終プレー ' + (f.newestPlay || '-');
     }).join('　');
-    if (!file) { showEmpty(v.name + ' の ' + state.side + ' の CSV は取り込まれていません。'); return; }
+    if (!file) { state.cell = null; showEmpty(v.name + ' の ' + state.side + ' の CSV は取り込まれていません。'); return; }
     if (!window.RSM_AC_DATA[v.no]) { showEmpty('読み込み中…'); load(v, render); return; }
+    state.cell = null;
     var data = rowsOf(v.no, state.side), preset = PRESETS[state.preset];
     var scoped = function (r) { return inScope(data, r); };
     var pass = function (r) { return scoped(r) && preset.f(r, onInf(r)) && played(r); };
@@ -361,6 +384,10 @@
     } else {
       renderCross(rows);
     }
+    if (cell && !list) {
+      var p = cell.split('.'), rl = cellLabel(p[0]), cl = cellLabel(p[1]);
+      if (rl && cl) { openCell(rl, cl); }
+    }
     $('ac-empty').hidden = rows.length > 0 || !list;
     $('ac-empty').textContent = state.sel ? '該当する譜面はありません。' : '左のフォルダを選択してください。';
     $('ac-record').textContent = 'INF の AC に対する勝敗　' + state.side + ' 全体' + sl + '　' + record(sideRows)
@@ -381,6 +408,14 @@
   $('ac-played').addEventListener('change', function () { state.played = this.checked; render(); });
   $('ac-hidden').addEventListener('change', function () { state.hidden = this.checked; render(); });
   $('ac-search').addEventListener('input', render);
+  /* The two checks in the address, as the last part "o=" + flags joined by "." (left out when both are the defaults):
+     np 片方が NO PLAY の譜面も数える (片方が NO PLAY の譜面を除く off), hd INF の未解禁・非表示も数える */
+  function optsPart() {
+    var f = [];
+    if (!state.played) { f.push('np'); }
+    if (state.hidden) { f.push('hd'); }
+    return f.length ? 'o=' + f.join('.') : '';
+  }
   function folderShort(key) { var f = RSM.findFolder(key); return !f ? '' : f.folder ? RSM.shortMark(f.folder.name) : f.group.name; }
 
   /* A phone: the checks and the counts under ⚙, the search box under 🔍, the folder tree under the folder's button */
@@ -403,12 +438,17 @@
   function onPhoneChange() { if (!$('tab-ac').hidden) { render(); } }
   if (phone.addEventListener) { phone.addEventListener('change', onPhoneChange); } else if (phone.addListener) { phone.addListener(onPhoneChange); }
 
-  /* #ac/33/SP/list/f12 */
+  /* #ac/33/SP/list/f12, #ac/33/SP/cross/f12/SPA/ac-better/o=np/cell=HC.EX */
   RSM.tabs.ac = {
     show: function (args) {
+      /* The checks (o=np.hd) and a cell of the lamp table (cell=HC.EX) at the end */
+      var opts = args.filter(function (a) { return /^o=/.test(a); })[0], cell = args.filter(function (a) { return /^cell=/.test(a); })[0];
+      args = args.filter(function (a) { return !/^(o|cell)=/.test(a); });
       var no = Number(args[0]);
       if (version(no)) { state.ver = no; }
-      if (args[1] === 'SP' || args[1] === 'DP') { state.side = args[1]; }
+      if (RSM.playSides.indexOf(args[1]) >= 0) { state.side = args[1]; }
+      if (RSM.playSides.indexOf(state.side) < 0) { state.side = RSM.playSides[0]; }
+      state.cell = cell ? cell.slice(5) : null;
       if (args[2] === 'list' || args[2] === 'cross') { state.view = args[2]; }
       var f = args[3] && RSM.findFolder(args[3]);
       state.sel = f ? args[3] : state.sel || defaultFolder();
@@ -421,6 +461,9 @@
         var p = PRESETS.map(function (x) { return x.key; }).indexOf(args[5] || 'all');
         state.preset = p >= 0 ? p : 0;
         $('ac-preset').value = String(state.preset);
+        var f2 = (opts || '').replace(/^o=/, '').split('.');
+        state.played = f2.indexOf('np') < 0;
+        state.hidden = f2.indexOf('hd') >= 0;
       }
       render();
     }

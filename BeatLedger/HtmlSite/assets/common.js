@@ -27,16 +27,25 @@
   };
   RSM.remove = function (name) { RSM.save(name, null); };
 
-  /* DOUBLE BATTLE shown: the viewer's choice (remembered), shown at first when the export has it */
+  /* The parts the export has (meta.js sides: SP, DP, DB; every part in an export before the choice). A part left out has no scores,
+     updates, plays or arcade scores; its buttons and choices are taken away */
+  var PARTS = (window.RSM_META || {}).sides || ['SP', 'DP', 'DB'];
+  RSM.exported = function (part) { return PARTS.indexOf(part) >= 0; };
+  /* SP and DP of the export (the score list's, the statistics' and AC比較's sides before DB) */
+  RSM.playSides = ['SP', 'DP'].filter(RSM.exported);
+
+  /* DOUBLE BATTLE shown: the viewer's choice (remembered), shown at first when the export has it; always when it is all the export has */
   var DB_KEY = 'rsm.showDb';
   RSM.hasDb = !!D;
   RSM.showDb = RSM.hasDb;
-  try { var dbSaved = RSM.load(DB_KEY); if (RSM.hasDb && (dbSaved === '0' || dbSaved === '1')) { RSM.showDb = dbSaved === '1'; } } catch (e) { /* no storage */ }
+  try { var dbSaved = RSM.load(DB_KEY); if (RSM.hasDb && RSM.playSides.length && (dbSaved === '0' || dbSaved === '1')) { RSM.showDb = dbSaved === '1'; } } catch (e) { /* no storage */ }
   RSM.dbNames = {};
   if (D) { D.categories.forEach(function (c) { RSM.dbNames[c[0]] = c[1]; }); }
   RSM.isDb = function (side) { return RSM.dbNames.hasOwnProperty(side); };
-  /* The play sides of the score list and the statistics: SP, DP, then the DB categories when shown */
-  RSM.sides = function () { return ['SP', 'DP'].concat(RSM.showDb ? D.categories.map(function (c) { return c[0]; }) : []); };
+  /* The play sides of the score list and the statistics: SP, DP (those exported), then the DB categories when shown */
+  RSM.sides = function () { return RSM.playSides.concat(RSM.showDb ? D.categories.map(function (c) { return c[0]; }) : []); };
+  /* A tab's side when its own is not there (first view, or a side not exported) */
+  RSM.firstSide = function () { return RSM.sides()[0] || 'SP'; };
   RSM.sideName = function (side) { return RSM.dbNames[side] || side; };
   /* A DOUBLE BATTLE chart short in a list: DBH(R) for DBH（DBR系）, the category without "DB" and "系" */
   RSM.dbChartShort = function (df, side) { return df + '(' + RSM.sideName(side).replace(/DB|系/g, '') + ')'; };
@@ -758,17 +767,31 @@
   var DLG_COLS = ['title', 'type', 'level', 'series', 'rate', 'mark', 'djLevel', 'ex', 'djp', 'count', 'miss'].map(function (k) { return RSM.col[k]; });
   var dlgCols = DLG_COLS, dlgRowClass = RSM.dimRow;
   function renderDialog() { RSM.table(RSM.$('dlgTable'), dlgCols, dlgRows, dlgState, renderDialog, dlgRowClass); }
-  RSM.showCharts = function (title, rows, cols, rowClass) {
+  /* link (optional): the address of the window (without #, the tab's address with its cell: #ac/.../cell=HC.EX). While the window is
+     open the address is that one, and a 🔗 in the title bar copies it; closing puts the tab's address back (as the 自己ベスト更新 rows) */
+  var dlgBack = null;
+  RSM.showCharts = function (title, rows, cols, rowClass, link) {
     dlgCols = cols || DLG_COLS;
     dlgRowClass = cols ? rowClass : RSM.dimRow;
     dlgRows = rows.slice().sort(RSM.byTitle);
     dlgState = { sort: -1, desc: false };
     RSM.$('dlgTitle').textContent = title + '（' + rows.length + ' 譜面）';
+    RSM.$('dlgLink').hidden = !link;
+    if (dlgBack == null && link) { dlgBack = location.hash; }
+    if (link) { history.replaceState(null, '', '#' + link); }
     renderDialog();
     RSM.$('dialog').hidden = false;
     RSM.$('dialog').querySelector('.dlg-body').scrollTop = 0;
   };
-  function closeDialog() { RSM.$('dialog').hidden = true; }
+  RSM.$('dlgLink').addEventListener('click', function () {
+    RSM.copyText(location.href, function (ok) {
+      RSM.toast(ok ? 'この譜面一覧へのリンクをコピーしました' : 'コピーできませんでした。アドレス欄の URL がこの譜面一覧へのリンクです');
+    });
+  });
+  function closeDialog() {
+    RSM.$('dialog').hidden = true;
+    if (dlgBack != null) { history.replaceState(null, '', dlgBack || location.pathname + location.search); dlgBack = null; }
+  }
   RSM.$('dlgClose').addEventListener('click', closeDialog);
   RSM.$('dialog').addEventListener('click', function (e) { if (e.target === this) { closeDialog(); } });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !RSM.$('dialog').hidden) { closeDialog(); } });
@@ -825,7 +848,7 @@
   }
 
   /* The DOUBLE BATTLE check in the header: shown when the export has DB; a change reloads the page */
-  if (RSM.hasDb) {
+  if (RSM.hasDb && RSM.playSides.length) {
     RSM.$('db-toggle').hidden = false;
     RSM.$('db-show').checked = RSM.showDb;
     RSM.$('db-show').addEventListener('change', function () {
@@ -834,6 +857,12 @@
     });
   }
   Array.prototype.forEach.call(document.querySelectorAll('.db-only'), function (el) { if (!RSM.showDb) { el.remove(); } });
+  /* SP / DP not exported: their side buttons (AC比較) and their choices of 種別 (自己ベスト更新, プレー履歴) go */
+  ['SP', 'DP'].filter(function (s) { return !RSM.exported(s); }).forEach(function (s) {
+    Array.prototype.forEach.call(document.querySelectorAll('#ac-side button[data-v="' + s + '"], #pb-side option, #pl-side option'), function (el) {
+      if ((el.dataset.v || el.value) === s) { el.remove(); }
+    });
+  });
 
   /* The address: #<tab>/<arg>/... ; tabs call RSM.setHash when their state changes */
   RSM.setHash = function (parts) {

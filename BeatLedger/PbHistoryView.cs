@@ -459,6 +459,7 @@ namespace BeatLedger
             using var dialog = new HtmlExportDialog(db, id, settings);
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK) { return null; }
             settings.PbHtmlExportDir = dialog.Folder;
+            settings.HtmlExportSides = dialog.Parts;
             settings.HtmlExportPlays = dialog.Plays;
             settings.HtmlExportPlayImages = dialog.PlayImages;
             settings.HtmlImageWidth = dialog.ImageFormat.Width;
@@ -467,7 +468,7 @@ namespace BeatLedger
             try
             {
                 progress("同期の書き込みが終わるのを待っています...");
-                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, dialog.Refresh, progress));
+                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, dialog.Parts, dialog.Refresh, progress));
                 if (this.db != null) { FillList(); }
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
                 if (MessageBox.Show(FindForm(), msg, "HTMLエクスポート", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)

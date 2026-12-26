@@ -87,10 +87,15 @@ namespace BeatLedger
         /// settings. The data other than plays.js is the size of outDir\data when it is there, else worked out from the number of updates.
         /// Reads the database: call it on the thread that owns it
         /// </summary>
-        public static Estimate EstimateSize(ScoreDatabase db, string playerId, string outDir, bool plays, bool playImages,
+        public static Estimate EstimateSize(ScoreDatabase db, string playerId, string outDir, IEnumerable<string> parts, bool plays, bool playImages,
             ImageSettings format, bool refresh)
         {
-            var all = db.GetPlays(playerId, null, null, null, null, null);
+            var exported = PartSet(parts);
+            List<PlayRow> all;
+            bool shown = DoubleBattle.Show;
+            DoubleBattle.Show = exported.Contains("DB");
+            try { all = db.GetPlays(playerId, null, null, null, null, null).Where(p => exported.Contains(PartOf(p))).ToList(); }
+            finally { DoubleBattle.Show = shown; }
             var updates = PbUpdates.Compute(all, db.GetBaselines());
             var keys = PageKeys(updates);
             var wanted = PlayImageNames(all, updates, keys, true);

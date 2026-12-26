@@ -96,6 +96,11 @@ namespace BeatLedger
         public bool HtmlExportPlays { get; set; }
         /// <summary>HTML export with the プレー履歴 tab: the result screenshots of the plays that are no personal best update too</summary>
         public bool HtmlExportPlayImages { get; set; } = true;
+        /// <summary>
+        /// HTML export window: the parts exported (SP, DP, DB; HtmlExport.PartCodes), as last chosen there. Not read by the command line
+        /// (--sides, every part when left out)
+        /// </summary>
+        public List<string> HtmlExportSides { get; set; } = new() { "SP", "DP", "DB" };
         /// <summary>HTML export: the width of the result screenshots in px (made narrower only; 0 = as taken). Applies to the images written from then on</summary>
         public int HtmlImageWidth { get; set; } = 1920;
         /// <summary>HTML export: the JPEG quality of the result screenshots (1..100; 0 = オリジナルのまま, the screenshot's file as it is). Applies to the images written from then on</summary>

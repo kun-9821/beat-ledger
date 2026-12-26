@@ -22,8 +22,11 @@ namespace BeatLedger
         static string AcVersionName(int no) => Names.DefaultSeries.FirstOrDefault(s => s.no == no).name ?? $"Ver.{no}";
 
         /// <summary>Adds data/ac.js and data/ac-NN.js to <paramref name="files"/>; returns the names of the version files</summary>
-        static HashSet<string> AcData(ScoreDatabase db, List<ChartRow> charts, List<FolderGroupInfo> groups, Dictionary<string, string> files)
+        static HashSet<string> AcData(ScoreDatabase db, List<ChartRow> charts, List<FolderGroupInfo> groups, Dictionary<string, string> files,
+            HashSet<string> parts)
         {
+            /* Only the sides exported (HtmlExport.PartCodes); a version with neither is left out */
+            var sides = Sides.Where(parts.Contains).ToArray();
             var chartIndex = ChartIndex(charts);
             var infTitles = charts.GroupBy(c => c.SongId).ToDictionary(g => g.Key, g => g.First().Title);
             var knownSeries = charts.Select(c => c.SeriesNo).ToHashSet();
@@ -31,16 +34,16 @@ namespace BeatLedger
             var imports = db.GetAcImports();
             var names = new HashSet<string>();
             var versions = new List<object>();
-            foreach (var v in imports.GroupBy(i => i.VersionNo).OrderByDescending(g => g.Key))
+            foreach (var v in imports.Where(i => sides.Contains(i.Side)).GroupBy(i => i.VersionNo).OrderByDescending(g => g.Key))
             {
-                var rows = db.GetAcExportRows(v.Key, folders);
+                var rows = db.GetAcExportRows(v.Key, folders).Where(r => sides.Contains(r.Side)).ToList();
                 var sb = new StringBuilder("window.RSM_AC_DATA = window.RSM_AC_DATA || {};\nwindow.RSM_AC_DATA[").Append(v.Key).Append("] = {\n");
                 var series = rows.Where(r => !r.InInf && !knownSeries.Contains(r.SeriesNo)).GroupBy(r => r.SeriesNo)
                     .OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(), g => g.First().SeriesName);
                 sb.Append("\"series\": ").Append(Line(series)).Append(",\n");
-                for (int s = 0; s < Sides.Length; s++)
+                for (int s = 0; s < sides.Length; s++)
                 {
-                    var side = Sides[s];
+                    var side = sides[s];
                     var sideRows = rows.Where(r => r.Side == side).ToList();
                     sb.Append('"').Append(side).Append("\": {\n");
                     /* Arcade charts INFINITAS has too: [chart index (charts.js), level, EX (null for 0), miss, lamp (AcLamps), DJ LEVEL (djLevels),
@@ -59,7 +62,7 @@ namespace BeatLedger
                     var byFolder = only.SelectMany((r, k) => r.FolderIds.Select(id => (id, k))).GroupBy(x => x.id).OrderBy(g => g.Key)
                         .ToDictionary(g => g.Key.ToString(), g => Gaps(g.Select(x => x.k)));
                     sb.Append("\"folders\": ").Append(Line(byFolder)).Append('\n');
-                    sb.Append(s + 1 < Sides.Length ? "},\n" : "}\n");
+                    sb.Append(s + 1 < sides.Length ? "},\n" : "}\n");
                 }
                 var name = $"ac-{v.Key}.js";
                 var content = sb.Append("};\n").ToString();

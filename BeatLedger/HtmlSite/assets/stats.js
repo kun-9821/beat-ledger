@@ -5,7 +5,7 @@
   var CLEAR_ORDER = ['PERFECT CLEAR', 'FULLCOMBO CLEAR', 'EXHARD CLEAR', 'HARD CLEAR', 'CLEAR', 'EASY CLEAR', 'ASSIST CLEAR', 'FAILED', 'NO PLAY', 'LOCKED', 'NOT DISPLAYED'];
   var DJ_LEVEL_ORDER = ['MAX', 'AAA', 'AA', 'A', 'B', 'C', 'D', 'E', 'F', 'NO PLAY', 'LOCKED', 'NOT DISPLAYED'];
   var CLEAR_RATE_ROWS = 7, DJ_LEVEL_RATE_ROWS = 9;
-  var state = { side: 'SP', view: 'bars', locked: false, transpose: { overall: false, level: false, series: true, folder: false }, sel: '', open: {} };
+  var state = { side: RSM.firstSide(), view: 'bars', locked: false, transpose: { overall: false, level: false, series: true, folder: false }, sel: '', open: {} };
   var table = null;
   var phone = window.matchMedia('(max-width: 760px)');
   /* The views' names, and shorter ones on a phone */
@@ -25,24 +25,27 @@
   }
   function unlocked(rs) { return count(rs, RSM.unlocked); }
 
-  /* categories: [[name, charts]], all: the Total column. Rows: { label, section, values, filter, sectionName } */
+  /* categories: [[name, charts, code]], all: the Total column. Rows: { label, section, values, filter, sectionName, code }.
+     code: a cell's name in the address (cell=<row code>.<column code>): the row's section and its position there (mark3 = HARD CLEAR),
+     the column's chart type letter, Lv12, s<series number> or T (Total) */
   function build(categories, all, includeLocked) {
     var db = RSM.isDb(state.side); /* DOUBLE BATTLE: no DJ POINT or clear rate */
     var cols = categories.map(function (c) { return c[1]; }).concat([all]);
-    var t = { columns: categories.map(function (c) { return c[0]; }).concat(['Total']), colRows: cols, rows: [] };
+    var t = { columns: categories.map(function (c) { return c[0]; }).concat(['Total']), colRows: cols, rows: [],
+      colCodes: categories.map(function (c) { return String(c[2]); }).concat(['T']) };
     /* The columns' names on a phone: the chart types as B N H A L, Total as 計 */
     t.shortColumns = t.columns.map(function (c) { return c === 'Total' ? '計' : RSM.chartTypes.indexOf(c) >= 0 ? c.charAt(0) : c; });
     var section = '';
     var denom = includeLocked ? function (rs) { return rs.length; } : unlocked;
     var denomName = includeLocked ? '分母: 全譜面' : '分母: 解禁済み譜面';
     var denomShort = includeLocked ? '全譜面' : '解禁済み';
-    var sectionKey = '';
+    var sectionKey = '', inSection = 0;
     /* key: the section's key for folding; short: the name on a phone */
-    function Section(key, label, short) { section = label; sectionKey = key; t.rows.push({ key: key, label: label, short: short || label, section: true }); }
+    function Section(key, label, short) { section = label; sectionKey = key; inSection = 0; t.rows.push({ key: key, label: label, short: short || label, section: true }); }
     /* shortValue: the value on a phone (the DJ POINT totals without the decimals; the chart list's title has the full value) */
     function Row(label, value, filter, short, shortValue) {
       t.rows.push({ label: label, short: short || label, values: cols.map(value), shortValues: shortValue ? cols.map(shortValue) : null,
-        filter: filter, sectionName: section, sectionKey: sectionKey });
+        filter: filter, sectionName: section, sectionKey: sectionKey, code: sectionKey + (inSection++) });
     }
     function whole(v) { return RSM.n0(Math.floor(v)); }
 
@@ -96,12 +99,12 @@
 
   /* Chart types that exist in the rows, in the fixed order (DP has no BEGINNER) */
   function byChartType(rows, types) {
-    return types.map(function (t) { return [t, rows.filter(function (r) { return r.type === t; })]; });
+    return types.map(function (t) { return [t, rows.filter(function (r) { return r.type === t; }), 'BNHAL'.charAt(RSM.chartTypes.indexOf(t))]; });
   }
   function typesOf(rows) {
     return RSM.chartTypes.filter(function (t) { return rows.some(function (r) { return r.type === t; }); });
   }
-  function groupBy(rows, key, name) {
+  function groupBy(rows, key, name, code) {
     var map = {}, keys = [];
     rows.forEach(function (r) {
       var k = key(r);
@@ -109,16 +112,16 @@
       map[k].push(r);
     });
     keys.sort(function (a, b) { return a - b; });
-    return keys.map(function (k) { return [name(map[k][0]), map[k]]; });
+    return keys.map(function (k) { return [name(map[k][0]), map[k], code(map[k][0])]; });
   }
 
   function tableFor() {
     var all = RSM.sideCharts(state.side), types = typesOf(all);
     switch (state.view) {
       case 'level':
-        return build(groupBy(all, function (r) { return r.level; }, function (r) { return 'Lv' + r.level; }), all, state.locked);
+        return build(groupBy(all, function (r) { return r.level; }, function (r) { return 'Lv' + r.level; }, function (r) { return 'Lv' + r.level; }), all, state.locked);
       case 'series':
-        return build(groupBy(all, function (r) { return r.seriesNo; }, function (r) { return r.seriesName; }), all, state.locked);
+        return build(groupBy(all, function (r) { return r.seriesNo; }, function (r) { return r.seriesName; }, function (r) { return 's' + r.seriesNo; }), all, state.locked);
       case 'folder':
         if (!state.sel) { return null; }
         var rows = RSM.chartsOf(state.sel, state.side);
@@ -386,7 +389,7 @@
   window.addEventListener('resize', function () { if (state.view === 'bars' && !$('tab-stats').hidden) { RSM.bdFit($('st-bars').querySelectorAll('.bd-seg')); } });
 
   function render() {
-    if (RSM.sides().indexOf(state.side) < 0) { state.side = 'SP'; }
+    if (RSM.sides().indexOf(state.side) < 0) { state.side = RSM.firstSide(); }
     RSM.sideButtons($('st-side'));
     RSM.seg($('st-side'), state.side, function (v) { state.side = v; render(); });
     RSM.seg($('st-view'), state.view, function (v) { state.view = v; render(); });
@@ -422,6 +425,7 @@
     $('st-more').classList.toggle('changed', state.locked || state.transpose[state.view] !== DEFAULT_TRANSPOSE[state.view]);
     if (isBars) {
       table = null;
+      pendingCell = null;
       renderBars();
       RSM.setHash(['stats', state.side, 'bars', bars.sel, optsPart(true)]);
       return;
@@ -432,6 +436,7 @@
       : VIEWS[state.view][0]);
     renderTable();
     RSM.setHash(['stats', state.side, state.view, folder ? state.sel : '', optsPart(false)]);
+    openPending();
   }
 
   /* The view buttons: shorter on a phone */
@@ -498,12 +503,24 @@
     }
     var td = e.target.closest('td.num');
     if (!td || !table) { return; }
-    var row = table.rows[Number(td.dataset.r)], ci = Number(td.dataset.c);
-    if (!row || !row.filter) { return; }
+    openCell(table.rows[Number(td.dataset.r)], Number(td.dataset.c));
+  });
+  /* The charts of a cell in the window, with a link to it (the address with cell=<row code>.<column code>) */
+  function openCell(row, ci) {
+    if (!row || !row.filter || !table.columns[ci]) { return; }
     RSM.showCharts(RSM.sideName(state.side) + ' ' + table.columns[ci] + ' / ' + (row.sectionName ? row.sectionName + ': ' : '') + row.label
       + (row.shortValues ? ' ' + row.values[ci] : ''),
-      table.colRows[ci].filter(row.filter));
-  });
+      table.colRows[ci].filter(row.filter), null, null, location.hash.slice(1) + '/cell=' + row.code + '.' + table.colCodes[ci]);
+  }
+  /* A link's cell (cell=mark3.A), opened once the table is drawn; nothing when the table has no such cell */
+  function openPending() {
+    var code = pendingCell;
+    pendingCell = null;
+    if (!code || !table) { return; }
+    var p = code.split('.'), row = table.rows.filter(function (r) { return r.code === p[0]; })[0];
+    if (row) { openCell(row, table.colCodes.indexOf(p.slice(1).join('.'))); }
+  }
+  var pendingCell = null;
 
   /* #stats/SP/series, #stats/DP/folder/f12 */
   RSM.tabs.stats = {
@@ -513,7 +530,10 @@
       /* The options (#stats/SP/series/o=lk.nt): only with an address that has the side (the tab's button keeps the ones set) */
       var opts = args.filter(function (a) { return /^o=/.test(a); })[0];
       if (args[0]) { applyOpts(opts, state.view); }
-      args = args.filter(function (a) { return !/^o=/.test(a); });
+      /* A cell's chart list (#stats/SP/overall/cell=mark3.A): opened after the table is drawn */
+      var cell = args.filter(function (a) { return /^cell=/.test(a); })[0];
+      pendingCell = cell ? cell.slice(5) : null;
+      args = args.filter(function (a) { return !/^(o|cell)=/.test(a); });
       var f = args[2] && RSM.findFolder(args[2]);
       if (f && state.view === 'bars') { bars.sel = args[2]; bars.open[f.group.id] = true; bars.opened = true; } else if (f) { state.sel = args[2]; state.open[f.group.id] = true; }
       render();

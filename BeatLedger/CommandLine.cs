@@ -4,7 +4,7 @@ namespace BeatLedger
 {
     /// <summary>
     /// Runs without the window (for the task scheduler):
-    ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images]
+    ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images] [--sides sp,dp,db]
     ///                                [--plays | --no-plays] [--play-images | --no-play-images] [--image-width px] [--image-quality 1-100 | --image-original]
     ///   (--export-pb: the first name, the same)
     ///   BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
@@ -27,6 +27,9 @@ namespace BeatLedger
             "  --player <INFINITAS ID>  書き出すプレイヤー（省略時は Reflux API Server の今のプレイヤー、無ければ最後にプレーしたプレイヤー）\n" +
             "  --no-sync                Reflux API Server に接続せず、手元の DB と画像だけで書き出す\n" +
             "  --refresh-images         書き出し済みの画像もすべて作り直す\n" +
+            "  --sides <部門>           書き出す部門を sp・dp・db から選んでカンマでつなぐ（例 --sides sp,db。db = DOUBLE BATTLE）\n" +
+            "                           外した部門はスコア・自己ベスト更新・プレー履歴・AC比較を書き出さない。省略時は全部門\n" +
+            "                           （client.json は見ない。画面の「DOUBLE BATTLE を表示」に関係なく db を書き出す）\n" +
             "  --plays / --no-plays     プレー履歴タブを書き出す／書き出さない（省略時は client.json の HtmlExportPlays。\n" +
             "                           画面の「HTMLエクスポート...」で最後に選んだもの、初期値は書き出さない）\n" +
             "  --play-images / --no-play-images\n" +
@@ -73,6 +76,7 @@ namespace BeatLedger
                 }
             }
             string dir = null, player = null;
+            List<string> sides = null;
             bool export = false, csv = false, noSync = false, refresh = false, noRivals = false;
             bool? plays = null, playImages = null;
             int? imageWidth = null, imageQuality = null;
@@ -93,6 +97,14 @@ namespace BeatLedger
                     case "--image-original": imageWidth = 0; imageQuality = 0; break;
                     case "--image-quality" when i + 1 < args.Length && int.TryParse(args[i + 1], out var q) && q is >= 1 and <= 100: imageQuality = q; i++; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
+                    case "--sides" when i + 1 < args.Length:
+                        sides = args[++i].Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToUpperInvariant()).ToList();
+                        if (sides.Count == 0 || sides.Any(s => !HtmlExport.PartCodes.Contains(s)))
+                        {
+                            Console.Error.WriteLine($"--sides は sp・dp・db をカンマでつないで指定してください: {args[i]}\n\n{Usage}");
+                            return 2;
+                        }
+                        break;
                     case "--help" or "-h" or "/?": Console.WriteLine(Usage + Plugins.PluginHost.CommandUsage()); return 0;
                     default:
                         if (args[i].StartsWith("-") || dir != null)
@@ -112,7 +124,7 @@ namespace BeatLedger
             try
             {
                 return csv ? ExportCsv(dir, noSync, noRivals).GetAwaiter().GetResult()
-                    : Export(dir, player, noSync, refresh, plays, playImages, imageWidth, imageQuality).GetAwaiter().GetResult();
+                    : Export(dir, player, noSync, refresh, sides, plays, playImages, imageWidth, imageQuality).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
@@ -121,7 +133,7 @@ namespace BeatLedger
             }
         }
 
-        static async Task<int> Export(string dir, string player, bool noSync, bool refresh, bool? plays, bool? playImages, int? imageWidth, int? imageQuality)
+        static async Task<int> Export(string dir, string player, bool noSync, bool refresh, List<string> sides, bool? plays, bool? playImages, int? imageWidth, int? imageQuality)
         {
             var settings = ClientSettings.Load();
             dir ??= settings.PbHtmlExportDir;
@@ -167,7 +179,7 @@ namespace BeatLedger
             settings.HtmlExportPlayImages = playImages ?? settings.HtmlExportPlayImages;
             settings.HtmlImageWidth = imageWidth ?? settings.HtmlImageWidth;
             settings.HtmlImageQuality = imageQuality ?? settings.HtmlImageQuality;
-            var r = await HtmlExport.RunAsync(db, id, settings, dir, refresh, Log);
+            var r = await HtmlExport.RunAsync(db, id, settings, dir, sides, refresh, Log);
             Log(Describe(r, id));
             return 0;
         }

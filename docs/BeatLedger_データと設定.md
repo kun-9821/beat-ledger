@@ -78,6 +78,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `PbHtmlExportDir` | null | HTML の書き出し先（前回のフォルダ。コマンドラインの省略時も） |
 | `PbHtmlMaskRivalNames` | true | HTML の画像でライバルの DJ NAME を隠す（画面のチェックとは別） |
 | `PbHtmlComments` | true | HTML の自己ベスト更新（とプレー履歴）に、プレーのコメントを出す |
+| `HtmlExportSides` | ["SP", "DP", "DB"] | HTML に書き出す部門（「HTMLエクスポート...」のウィンドウで最後に選んだもの。コマンドラインは読まず、`--sides` を省くと全部門） |
 | `HtmlExportPlays` | false | HTML にプレー履歴タブを書き出す（「HTMLエクスポート...」のウィンドウで最後に選んだもの。コマンドラインの `--plays` / `--no-plays` を省いたときも） |
 | `HtmlImageWidth` | 1920 | HTML のリザルト画像の幅（px。縮めるだけ、0 は撮ったまま）。変えても書き出し済みの画像はそのまま |
 | `HtmlImageQuality` | 90 | HTML のリザルト画像の JPEG の品質（1〜100。0 は撮ったままの大きさ・形式＝PNG は PNG のまま）。変えても書き出し済みの画像はそのまま |

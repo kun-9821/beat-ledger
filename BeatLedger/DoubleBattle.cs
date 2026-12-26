@@ -19,7 +19,7 @@ namespace BeatLedger
             ("DBSC", "皿有DB"), ("DBM", "DBM系"), ("DBR", "DBR系"), ("DBHR", "DBHR"), ("DBSR", "DBSR"),
         };
 
-        /// <summary>client.json の ShowDoubleBattle: DB tabs, DB plays in the history and the PB updates, DB in the HTML export</summary>
+        /// <summary>client.json の ShowDoubleBattle: DB tabs, DB plays in the history and the PB updates (the HTML export sets it while it reads, by its own DB part)</summary>
         public static bool Show { get; set; }
 
         public static bool IsDb(string playSide) => playSide != null && Categories.Any(c => c.code == playSide);

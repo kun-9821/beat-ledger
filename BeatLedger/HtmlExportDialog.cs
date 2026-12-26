@@ -8,6 +8,8 @@ namespace BeatLedger
     sealed class HtmlExportDialog : Form
     {
         readonly TextBox folder = new() { Width = 460 };
+        /// <summary>The parts exported: SP, DP, DB (HtmlExport.PartCodes), at least one</summary>
+        readonly CheckBox[] parts = HtmlExport.PartCodes.Select(p => new CheckBox { Text = p, AutoSize = true, Tag = p }).ToArray();
         readonly CheckBox plays = new() { Text = "プレー履歴タブ", AutoSize = true };
         readonly CheckBox playImages = new() { Text = "自己ベスト更新以外のプレーの画像も", AutoSize = true };
         /// <summary>The size and JPEG quality of the images: the presets, and the client.json values when they are none of them</summary>
@@ -26,6 +28,8 @@ namespace BeatLedger
         readonly string playerId;
 
         public string Folder => folder.Text.Trim();
+        /// <summary>The parts checked, in HtmlExport.PartCodes order</summary>
+        public List<string> Parts => parts.Where(c => c.Checked).Select(c => (string)c.Tag).ToList();
         public bool Plays => plays.Checked;
         public bool PlayImages => playImages.Checked;
         public ImageSettings ImageFormat => formats[Math.Max(0, imageFormat.SelectedIndex)];
@@ -45,6 +49,14 @@ namespace BeatLedger
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             Padding = new Padding(10);
             folder.Text = settings.PbHtmlExportDir ?? "";
+            var chosen = HtmlExport.PartSet(settings.HtmlExportSides);
+            var counts = HtmlExport.PlayCounts(db, playerId);
+            foreach (var c in parts)
+            {
+                var p = (string)c.Tag;
+                c.Checked = chosen.Contains(p);
+                if (counts.GetValueOrDefault(p) == 0) { c.Text = $"{p}（プレーデータなし）"; }
+            }
             plays.Checked = settings.HtmlExportPlays;
             playImages.Checked = settings.HtmlExportPlayImages;
             playImages.Enabled = plays.Checked;
@@ -82,6 +94,11 @@ namespace BeatLedger
                     MessageBox.Show(this, "書き出すフォルダを選んでください。", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     DialogResult = DialogResult.None;
                 }
+                else if (Parts.Count == 0)
+                {
+                    MessageBox.Show(this, "書き出す部門（SP・DP・DB）を1つ以上選んでください。", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    DialogResult = DialogResult.None;
+                }
             };
             var copy = new Button { Text = "コピー", AutoSize = true };
             var schedule = new Button { Text = "タスクに登録...", AutoSize = true };
@@ -117,6 +134,14 @@ namespace BeatLedger
                              "プレイヤーは「自己ベスト更新」タブで選んでいる人（選んでいなければ今のプレイヤー）です。")));
             layout.Controls.Add(Line(0, Caption("フォルダ:"), folder, browse,
                 new HelpMark("index.html と assets・data・images フォルダを置きます。")));
+            layout.Controls.Add(Line(0, Caption("部門:"), parts[0], parts[1],
+                new HelpMark("書き出す部門を選びます（1つ以上）。\n" +
+                             "外した部門は、スコア・自己ベスト更新・プレー履歴・AC比較のデータを書き出しません。\n" +
+                             "曲と譜面の一覧（スコアを含まない）は、いつも全部入ります。"),
+                parts[2],
+                new HelpMark("DB = DOUBLE BATTLE の部門ごとの自己ベストとプレー。\n" +
+                             "メニューの「DOUBLE BATTLE を表示」とは別の設定です。\n" +
+                             "あちらがオフでも、ここにチェックがあれば書き出します。")));
             layout.Controls.Add(Line(0, plays,
                 new HelpMark("このプレイヤーの全プレーを日ごとに並べるタブ。\n時刻は出さず、日付と1日の中の順番だけです。")));
             layout.Controls.Add(Line(20, playImages,
@@ -145,6 +170,7 @@ namespace BeatLedger
                 new HelpMark("タスク スケジューラーなどで、画面を出さずに同じ内容を書き出すコマンドです（先に Reflux API Server から取得します）。\n" +
                              "タスク スケジューラーでは「プログラム/スクリプト」に exe のパス、「引数の追加」に --export-html 以降を入れます。\n" +
                              "ここでの選択は client.json に残り、コマンドラインでオプションを省いたときの初期値にもなります。\n" +
+                             "ただし部門（--sides）は別で、省くと全部門を書き出します。\n" +
                              "「タスクに登録...」で、このコマンドを毎日決まった時刻に動くよう登録できます。")));
             var commandButtons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
             commandButtons.Controls.AddRange(new Control[] { copy, schedule });
@@ -155,6 +181,7 @@ namespace BeatLedger
             Controls.Add(layout);
 
             void Changed() { ShowEstimate(); ShowCommand(); copy.Text = "コピー"; }
+            foreach (var c in parts) { c.CheckedChanged += (_, _) => Changed(); }
             plays.CheckedChanged += (_, _) => { playImages.Enabled = plays.Checked; Changed(); };
             playImages.CheckedChanged += (_, _) => Changed();
             imageFormat.SelectedIndexChanged += (_, _) => Changed();
@@ -174,6 +201,7 @@ namespace BeatLedger
 
         /// <summary>The command line's arguments: every option written out</summary>
         string Arguments => $"--export-html {Quote(Folder)} --player {Names.FormatInfinitasId(playerId)} " +
+            (Parts.Count > 0 ? $"--sides {string.Join(",", Parts).ToLowerInvariant()} " : "") +
             (Plays ? "--plays " + (PlayImages ? "--play-images" : "--no-play-images") : "--no-plays") +
             (ImageFormat.Original ? " --image-original" : $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}");
 
@@ -185,7 +213,7 @@ namespace BeatLedger
             try
             {
                 UseWaitCursor = true;
-                e = HtmlExport.EstimateSize(db, playerId, Folder, Plays, PlayImages, ImageFormat, Refresh);
+                e = HtmlExport.EstimateSize(db, playerId, Folder, Parts, Plays, PlayImages, ImageFormat, Refresh);
             }
             catch (Exception ex)
             {

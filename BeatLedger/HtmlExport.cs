@@ -25,6 +25,7 @@ namespace BeatLedger
     /// written again when the rival name masking (its setting, or ResultMask.Revision while it is on) changed, as recorded in site-export.json; a change of their size or JPEG quality
     /// (client.json HtmlImageWidth / HtmlImageQuality) only applies to the images written from then on (in a git repository, writing
     /// them all again would add them all to its history), unless refreshImages (--refresh-images).
+    /// The parts SP, DP and DB can be left out (PartCodes: the export window's checks, --sides): their data is not written.
     /// Used from the 自己ベスト更新 tab's button and from the command line (BeatLedger.exe --export-html, see CommandLine).
     /// </summary>
     public static partial class HtmlExport
@@ -59,29 +60,50 @@ namespace BeatLedger
         /// The score list and the statistics are the database's scores (those of the player the core reads).
         /// </summary>
         public static async Task<Result> RunAsync(ScoreDatabase db, string playerId, ClientSettings settings, string outDir,
-            bool refreshImages, Action<string> log)
+            IEnumerable<string> parts, bool refreshImages, Action<string> log)
         {
             PbUpdates.DanAboveAssist = settings.PbDanAboveAssist;
             PbUpdates.ShowBest = settings.PbShowBest;
-            DoubleBattle.Show = settings.ShowDoubleBattle;
+            var exported = PartSet(parts);
+            /* DOUBLE BATTLE goes in by the export's DB part alone (not the window's 表示 > DOUBLE BATTLE): DoubleBattle.Show, shared
+               with the window, is changed only while the database is read (before the first await) */
+            bool shown = DoubleBattle.Show;
+            DoubleBattle.Show = exported.Contains("DB");
+            List<PlayRow> plays;
+            List<PbUpdate> updates;
+            List<ChartRow> charts;
+            List<FolderGroupInfo> groups;
+            Dictionary<int, List<(string song, string diff)>> folderCharts;
+            var acFiles = new Dictionary<string, string>();
+            HashSet<string> acNames;
+            string dbData;
             var baselines = db.GetBaselines();
-            var plays = db.GetPlays(playerId, null, null, null, null, null);
+            try
+            {
+                plays = db.GetPlays(playerId, null, null, null, null, null).Where(p => exported.Contains(PartOf(p))).ToList();
+                updates = PbUpdates.Compute(plays, baselines).OrderByDescending(u => u.Play.Time).ToList();
+                charts = db.GetCharts("SP", null).Concat(db.GetCharts("DP", null))
+                    .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
+                groups = db.GetFolderTree("SP", plugins: false);
+                folderCharts = db.GetFolderCharts(groups.SelectMany(g => g.Folders).ToList());
+                foreach (var f in groups.SelectMany(g => g.Folders).Where(f => f.Condition == ScoreDatabase.FavoriteCondition))
+                {
+                    folderCharts[-f.FolderId] = db.GetDbFavoriteCharts(); /* DOUBLE BATTLE uses the DP favorites (AppendGroups) */
+                }
+                /* The folders that depend on the scores (scores.js) hold no chart of a part left out */
+                foreach (var f in groups.Where(g => !StaticGroups.Contains(g.GroupId)).SelectMany(g => g.Folders))
+                {
+                    if (folderCharts.TryGetValue(f.FolderId, out var list)) { folderCharts[f.FolderId] = list.Where(k => exported.Contains(k.diff[..2])).ToList(); }
+                    if (!exported.Contains("DB")) { folderCharts.Remove(-f.FolderId); }
+                }
+                acNames = AcData(db, charts, groups, acFiles, exported);
+                dbData = DoubleBattleData(db, playerId, charts);
+            }
+            finally { DoubleBattle.Show = shown; }
             var lastPlay = plays.FirstOrDefault()?.Time;
-            var updates = PbUpdates.Compute(plays, baselines).OrderByDescending(u => u.Play.Time).ToList();
             var keys = PageKeys(updates);
             bool exportPlays = settings.HtmlExportPlays;
             var playImages = PlayImageNames(plays, updates, keys, exportPlays && settings.HtmlExportPlayImages);
-            var charts = db.GetCharts("SP", null).Concat(db.GetCharts("DP", null))
-                .OrderBy(c => c.SongId, StringComparer.Ordinal).ThenBy(c => c.Difficulty, StringComparer.Ordinal).ToList();
-            var groups = db.GetFolderTree("SP", plugins: false);
-            var folderCharts = db.GetFolderCharts(groups.SelectMany(g => g.Folders).ToList());
-            foreach (var f in groups.SelectMany(g => g.Folders).Where(f => f.Condition == ScoreDatabase.FavoriteCondition))
-            {
-                folderCharts[-f.FolderId] = db.GetDbFavoriteCharts(); /* DOUBLE BATTLE uses the DP favorites (AppendGroups) */
-            }
-            var acFiles = new Dictionary<string, string>();
-            var acNames = AcData(db, charts, groups, acFiles);
-            var dbData = DoubleBattleData(db, playerId, charts);
 
             Directory.CreateDirectory(outDir);
             var imageDir = Path.Combine(outDir, ImageDir);
@@ -127,7 +149,7 @@ namespace BeatLedger
                     settings.PbHtmlComments),
                 ["data/plays.js"] = exportPlays ? PlaysData(plays, updates, keys, images, ChartIndex(charts), settings.PbHtmlComments) : "window.RSM_PLAYS = null;\n",
                 ["data/charts.js"] = ChartsData(charts, groups, folderCharts),
-                ["data/scores.js"] = ScoresData(charts, groups, folderCharts),
+                ["data/scores.js"] = ScoresData(charts, groups, folderCharts, exported),
                 ["data/db.js"] = dbData,
             };
             foreach (var (path, content) in acFiles) { files[path] = content; }
@@ -146,7 +168,7 @@ namespace BeatLedger
             if (index == null) { throw new InvalidOperationException("埋め込みリソース HtmlSite/index.html がありません"); }
             var djName = settings.DjNames.GetValueOrDefault(playerId);
             var profile = settings.Profiles.GetValueOrDefault(playerId);
-            var dans = new[] { ("SP", profile?.GradeSp), ("DP", profile?.GradeDp) }.Where(d => d.Item2 >= 0).ToList();
+            var dans = new[] { ("SP", profile?.GradeSp), ("DP", profile?.GradeDp) }.Where(d => d.Item2 >= 0 && exported.Contains(d.Item1)).ToList();
             var title = $"INFINITAS スコア {(djName != null ? "DJ " + djName + " " : "")}"
                 + (dans.Count > 0 ? string.Join(" ", dans.Select(d => Dan.Label(d.Item1, d.Item2))) + " " : "") + Names.FormatInfinitasId(playerId);
             var meta = new
@@ -155,6 +177,8 @@ namespace BeatLedger
                 /* Dan grades: [side, grade_id, name] (none and unknown left out), the prefecture's name */
                 dans = dans.Count > 0 ? dans.Select(d => new object[] { d.Item1, d.Item2, Dan.Name(d.Item2) }).ToList() : null,
                 pref = Dan.Pref(profile?.PrefId),
+                /* The parts exported (SP, DP, DB): the page shows only these */
+                sides = PartCodes.Where(exported.Contains).ToList(),
             };
             files["data/meta.js"] = "window.RSM_META = " + JsonSerializer.Serialize(meta, Json) + ";\n";
             /* {{path}} → path?v=<hash of the content>, {{title}} → the title */
@@ -177,6 +201,35 @@ namespace BeatLedger
 
             return new Result(updates.Count, charts.Count, images.Count, written, deleted, missing, Path.Combine(outDir, "index.html"),
                 exportPlays ? plays.Count : null);
+        }
+
+        /// <summary>
+        /// The parts the export can have (the export window's checks, --sides): SP, DP and DOUBLE BATTLE (DB, every category). A part
+        /// left out has no data at all (its scores, updates, plays, arcade scores); the songs and charts of charts.js stay whole
+        /// </summary>
+        public static readonly string[] PartCodes = { "SP", "DP", "DB" };
+
+        /// <summary>The parts given, known ones only; every part when none is given</summary>
+        public static HashSet<string> PartSet(IEnumerable<string> parts)
+        {
+            var set = (parts ?? PartCodes).Select(p => p.Trim().ToUpperInvariant()).Where(PartCodes.Contains).ToHashSet();
+            return set.Count > 0 ? set : PartCodes.ToHashSet();
+        }
+
+        /// <summary>The part of a play: DB for DOUBLE BATTLE (stored under the SP chart), else SP / DP</summary>
+        public static string PartOf(PlayRow p) => p.Battle ? "DB" : p.Difficulty[..2];
+
+        /// <summary>The number of plays of the player in each part (DOUBLE BATTLE counted whether or not the window shows it)</summary>
+        public static Dictionary<string, int> PlayCounts(ScoreDatabase db, string playerId)
+        {
+            bool shown = DoubleBattle.Show;
+            DoubleBattle.Show = true;
+            try
+            {
+                var plays = db.GetPlays(playerId, null, null, null, null, null);
+                return PartCodes.ToDictionary(p => p, p => plays.Count(x => PartOf(x) == p));
+            }
+            finally { DoubleBattle.Show = shown; }
         }
 
         #region Data files
@@ -433,13 +486,19 @@ namespace BeatLedger
         /// DJ POINT is worked out by the page (PageDjPoint), and so are the song's DJ POINT and its best chart (as v_chart: highest
         /// DJ POINT, then the difficulty). The judge counts (only for plays Reflux recorded) are last, as they are mostly missing
         /// </summary>
-        static string ScoresData(List<ChartRow> charts, List<FolderGroupInfo> groups, Dictionary<int, List<(string song, string diff)>> folderCharts)
+        static string ScoresData(List<ChartRow> charts, List<FolderGroupInfo> groups, Dictionary<int, List<(string song, string diff)>> folderCharts,
+            HashSet<string> parts)
         {
             var sb = new StringBuilder("window.RSM_SCORES = {\n");
             /* [clear mark (clearMarks), DJ LEVEL (djLevels), EX, miss, clear rate × 100, clear count, play count, PG, GR, BAD, POOR,
-                DJ POINT × 10000 when not PageDjPoint (-1 for none)] */
+                DJ POINT × 10000 when not PageDjPoint (-1 for none)].
+               A chart of a side left out: [] (no score), or only LOCKED / NOT DISPLAYED (the DOUBLE BATTLE charts of the SP ones follow it) */
             AppendRows(sb, "scores", charts.Select(c =>
             {
+                if (!parts.Contains(c.PlaySide))
+                {
+                    return c.ClearMark is "LOCKED" or "NOT DISPLAYED" ? Row(Array.IndexOf(Names.ClearMarks, c.ClearMark), Array.IndexOf(Names.DjLevels, c.DjLevel)) : Row();
+                }
                 long? djp = c.DjPoint.HasValue ? (long)Math.Round(c.DjPoint.Value * 10000) : null;
                 return Row(
                     Array.IndexOf(Names.ClearMarks, c.ClearMark), Array.IndexOf(Names.DjLevels, c.DjLevel), c.ExScore, c.MissCount,
@@ -452,7 +511,7 @@ namespace BeatLedger
         }
 
         /// <summary>
-        /// window.RSM_DB: the DOUBLE BATTLE bests by category (null when DB isn't shown, client.json ShowDoubleBattle). The page makes
+        /// window.RSM_DB: the DOUBLE BATTLE bests by category (null when the DB part isn't exported: DoubleBattle.Show as RunAsync sets it). The page makes
         /// the DB charts from the SP charts (notes × 2); only the charts with a best are here:
         /// categories [code, name], scores { code: [[SP chart index, clear mark, DJ LEVEL, EX, miss, clear count, play count, PG, GR, BAD, POOR]] }
         /// </summary>

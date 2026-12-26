@@ -11,7 +11,7 @@
   var DB_COLS = COLS.filter(function (c) { return [RSM.col.rate, RSM.col.djp, RSM.col.sdjp].indexOf(c) < 0; });
   /* The prefix of the difficulty scopes: SP / DP, DB for the DOUBLE BATTLE categories */
   function prefix(side) { return RSM.isDb(side) ? 'DB' : side; }
-  var state = { side: 'SP', scope: 'all', sel: '', open: {}, sortId: null, desc: false };
+  var state = { side: RSM.firstSide(), scope: 'all', sel: '', open: {}, sortId: null, desc: false };
 
   /* The mark left of the title, as the client's: the clear lamp and the DJ LEVEL (MAX- orange), always first (not in 表示設定).
      Sorted by the lamp, then the DJ LEVEL */
@@ -172,7 +172,7 @@
   }
 
   function render() {
-    if (RSM.sides().indexOf(state.side) < 0) { state.side = 'SP'; }
+    if (RSM.sides().indexOf(state.side) < 0) { state.side = RSM.firstSide(); }
     RSM.sideButtons($('sl-side'));
     RSM.seg($('sl-side'), state.side, function (v) {
       /* SPA → DPA / DBA; DP has no BEGINNER, DB no DJP対象 */
