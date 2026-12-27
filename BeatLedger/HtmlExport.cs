@@ -26,6 +26,7 @@ namespace BeatLedger
     /// (client.json HtmlImageWidth / HtmlImageQuality) only applies to the images written from then on (in a git repository, writing
     /// them all again would add them all to its history), unless refreshImages (--refresh-images).
     /// The parts SP, DP and DB can be left out (PartCodes: the export window's checks, --sides): their data is not written.
+    /// An analytics code (a page view counter) goes into index.html only when given (the export window's check and code, --analytics-file).
     /// Used from the 自己ベスト更新 tab's button and from the command line (BeatLedger.exe --export-html, see CommandLine).
     /// </summary>
     public static partial class HtmlExport
@@ -60,7 +61,7 @@ namespace BeatLedger
         /// The score list and the statistics are the database's scores (those of the player the core reads).
         /// </summary>
         public static async Task<Result> RunAsync(ScoreDatabase db, string playerId, ClientSettings settings, string outDir,
-            IEnumerable<string> parts, bool refreshImages, Action<string> log)
+            IEnumerable<string> parts, bool refreshImages, Action<string> log, string analytics = null)
         {
             PbUpdates.DanAboveAssist = settings.PbDanAboveAssist;
             PbUpdates.ShowBest = settings.PbShowBest;
@@ -186,7 +187,7 @@ namespace BeatLedger
                 m.Groups[1].Value == "title" ? System.Net.WebUtility.HtmlEncode(title)
                 : files.TryGetValue(m.Groups[1].Value, out var content) ? m.Groups[1].Value + "?v=" + Hash(content)
                 : throw new InvalidOperationException($"index.html の {m.Value} に当たるファイルがありません"));
-            files["index.html"] = index;
+            files["index.html"] = WithAnalytics(index, analytics);
 
             foreach (var (path, content) in files)
             {
@@ -208,6 +209,40 @@ namespace BeatLedger
         /// left out has no data at all (its scores, updates, plays, arcade scores); the songs and charts of charts.js stay whole
         /// </summary>
         public static readonly string[] PartCodes = { "SP", "DP", "DB" };
+
+        #region Analytics
+        /// <summary>
+        /// The analytics code of the export window (a page view counter such as Cloudflare Web Analytics: the HTML its service gives,
+        /// put before index.html's &lt;/head&gt; as it is). Kept in this file so that the window's command line can name it (--analytics-file)
+        /// </summary>
+        public static string AnalyticsPath => AppPaths.Data("html-analytics.html");
+
+        /// <summary>The code made ready to insert (line ends as the page's, trimmed); null when empty</summary>
+        public static string NormalizeAnalytics(string code)
+        {
+            var text = code?.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+            return string.IsNullOrEmpty(text) ? null : text;
+        }
+
+        /// <summary>Why the code can't go in (null when it can): it must be HTML (begin with a tag), not a bare ID</summary>
+        public static string AnalyticsError(string code)
+        {
+            var text = NormalizeAnalytics(code);
+            if (text == null) { return "コードが空です。"; }
+            if (!text.StartsWith('<')) { return "計測サービスが示す HTML（<script ...> などのタグ）をそのまま貼ってください。"; }
+            return null;
+        }
+
+        /// <summary>The code put just before the first &lt;/head&gt; (after the {{...}} replacement, so the code is never read as a placeholder)</summary>
+        static string WithAnalytics(string index, string code)
+        {
+            var text = NormalizeAnalytics(code);
+            if (text == null) { return index; }
+            int at = index.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) { throw new InvalidOperationException("index.html に </head> がありません"); }
+            return index[..at] + "<!-- analytics (HTML export option) -->\n" + text + "\n" + index[at..];
+        }
+        #endregion
 
         /// <summary>The parts given, known ones only; every part when none is given</summary>
         public static HashSet<string> PartSet(IEnumerable<string> parts)

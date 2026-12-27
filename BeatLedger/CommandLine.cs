@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace BeatLedger
 {
@@ -6,6 +7,7 @@ namespace BeatLedger
     /// Runs without the window (for the task scheduler):
     ///   BeatLedger.exe --export-html [出力先フォルダ] [--player C-xxxx-xxxx-xxxx] [--no-sync] [--refresh-images] [--sides sp,dp,db]
     ///                                [--plays | --no-plays] [--play-images | --no-play-images] [--image-width px] [--image-quality 1-100 | --image-original]
+    ///                                [--analytics-file ファイル]
     ///   (--export-pb: the first name, the same)
     ///   BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
     /// Fetches what the core has newer than the database (songs and charts, scores, clear rates, plays, the list of screenshots;
@@ -39,6 +41,9 @@ namespace BeatLedger
             "  --image-quality <1-100>  リザルト画像の JPEG の品質（省略時は client.json の HtmlImageQuality、初期値 90）\n" +
             "  --image-original         リザルト画像を撮ったままの大きさ・形式で載せる（PNG は PNG のまま。容量は大きい）\n" +
             "                           大きさ・品質を変えても書き出し済みの画像はそのまま（--refresh-images で全部作り直す）\n" +
+            "  --analytics-file <ファイル>\n" +
+            "                           閲覧数の計測サービスのコード（サービスが示す HTML）を書いたファイル。index.html の <head> に入れる\n" +
+            "                           （省略時は入れない。client.json は見ない）\n" +
             "\n" +
             "使い方: BeatLedger.exe --export-csv [出力先フォルダ] [オプション]\n" +
             "  自分（と、ゲームのライバル）のスコアを KONAMI の公式サイトの INFINITAS のスコア CSV に似せた形式（公式風CSV）で書き出します\n" +
@@ -75,7 +80,7 @@ namespace BeatLedger
                     return 1;
                 }
             }
-            string dir = null, player = null;
+            string dir = null, player = null, analyticsFile = null;
             List<string> sides = null;
             bool export = false, csv = false, noSync = false, refresh = false, noRivals = false;
             bool? plays = null, playImages = null;
@@ -97,6 +102,7 @@ namespace BeatLedger
                     case "--image-original": imageWidth = 0; imageQuality = 0; break;
                     case "--image-quality" when i + 1 < args.Length && int.TryParse(args[i + 1], out var q) && q is >= 1 and <= 100: imageQuality = q; i++; break;
                     case "--player" when i + 1 < args.Length: player = args[++i]; break;
+                    case "--analytics-file" when i + 1 < args.Length: analyticsFile = args[++i]; break;
                     case "--sides" when i + 1 < args.Length:
                         sides = args[++i].Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToUpperInvariant()).ToList();
                         if (sides.Count == 0 || sides.Any(s => !HtmlExport.PartCodes.Contains(s)))
@@ -121,10 +127,25 @@ namespace BeatLedger
                 Console.Error.WriteLine(Usage);
                 return 2;
             }
+            string analytics = null;
+            if (analyticsFile != null)
+            {
+                try { analytics = File.ReadAllText(analyticsFile, Encoding.UTF8); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    Console.Error.WriteLine($"--analytics-file のファイルを読めません: {analyticsFile}（{e.Message}）");
+                    return 2;
+                }
+                if (HtmlExport.AnalyticsError(analytics) is string error)
+                {
+                    Console.Error.WriteLine($"--analytics-file のファイル {analyticsFile}: {error}");
+                    return 2;
+                }
+            }
             try
             {
                 return csv ? ExportCsv(dir, noSync, noRivals).GetAwaiter().GetResult()
-                    : Export(dir, player, noSync, refresh, sides, plays, playImages, imageWidth, imageQuality).GetAwaiter().GetResult();
+                    : Export(dir, player, noSync, refresh, sides, plays, playImages, imageWidth, imageQuality, analytics).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
@@ -133,7 +154,7 @@ namespace BeatLedger
             }
         }
 
-        static async Task<int> Export(string dir, string player, bool noSync, bool refresh, List<string> sides, bool? plays, bool? playImages, int? imageWidth, int? imageQuality)
+        static async Task<int> Export(string dir, string player, bool noSync, bool refresh, List<string> sides, bool? plays, bool? playImages, int? imageWidth, int? imageQuality, string analytics)
         {
             var settings = ClientSettings.Load();
             dir ??= settings.PbHtmlExportDir;
@@ -179,7 +200,7 @@ namespace BeatLedger
             settings.HtmlExportPlayImages = playImages ?? settings.HtmlExportPlayImages;
             settings.HtmlImageWidth = imageWidth ?? settings.HtmlImageWidth;
             settings.HtmlImageQuality = imageQuality ?? settings.HtmlImageQuality;
-            var r = await HtmlExport.RunAsync(db, id, settings, dir, sides, refresh, Log);
+            var r = await HtmlExport.RunAsync(db, id, settings, dir, sides, refresh, Log, analytics);
             Log(Describe(r, id));
             return 0;
         }

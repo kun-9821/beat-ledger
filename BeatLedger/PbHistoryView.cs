@@ -464,11 +464,12 @@ namespace BeatLedger
             settings.HtmlExportPlayImages = dialog.PlayImages;
             settings.HtmlImageWidth = dialog.ImageFormat.Width;
             settings.HtmlImageQuality = dialog.ImageFormat.Quality;
+            settings.HtmlAnalytics = dialog.Analytics;
             try { settings.Save(); } catch { /* only the default of the next export */ }
             try
             {
                 progress("同期の書き込みが終わるのを待っています...");
-                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, dialog.Parts, dialog.Refresh, progress));
+                var r = await withDb(() => HtmlExport.RunAsync(db, id, settings, dialog.Folder, dialog.Parts, dialog.Refresh, progress, dialog.AnalyticsCode));
                 if (this.db != null) { FillList(); }
                 var msg = CommandLine.Describe(r, id) + "\n\nブラウザで開きますか？";
                 if (MessageBox.Show(FindForm(), msg, "HTMLエクスポート", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
