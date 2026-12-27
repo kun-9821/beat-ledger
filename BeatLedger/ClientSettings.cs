@@ -101,6 +101,11 @@ namespace BeatLedger
         /// (--sides, every part when left out)
         /// </summary>
         public List<string> HtmlExportSides { get; set; } = new() { "SP", "DP", "DB" };
+        /// <summary>
+        /// HTML export window: put the analytics code (HtmlExport.AnalyticsPath, edited in the window) into index.html. Not read by the
+        /// command line (--analytics-file, none when left out)
+        /// </summary>
+        public bool HtmlAnalytics { get; set; }
         /// <summary>HTML export: the width of the result screenshots in px (made narrower only; 0 = as taken). Applies to the images written from then on</summary>
         public int HtmlImageWidth { get; set; } = 1920;
         /// <summary>HTML export: the JPEG quality of the result screenshots (1..100; 0 = オリジナルのまま, the screenshot's file as it is). Applies to the images written from then on</summary>

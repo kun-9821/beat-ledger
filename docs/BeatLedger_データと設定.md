@@ -18,6 +18,7 @@
 | `ac-different-charts.user.tsv` | 上の一覧の自分の補正（データの保存先、AC比較の右クリックで書く） |
 | `inf-csv-names.tsv` | 公式サイトの INFINITAS のスコア CSV が、ゲームと違う書き方をしている曲のタイトル・アーティスト（同梱、exe の隣。[GUI 仕様の 8章](BeatLedger_GUI仕様.md)） |
 | `export-pb.log` | コマンドラインの書き出し（HTML・CSV）のログ |
+| `html-analytics.html` | HTML 書き出しに入れる閲覧数の計測のコード（「HTMLエクスポート...」のウィンドウで書く。コマンドラインは `--analytics-file` で指したときだけ読む） |
 | `logs\BeatLedger_yyyyMM.log` | 画面のときも含めたログ（月ごとのファイル、クライアントは消さない）。1行 = `日時 [出どころ] 内容`。ほかのサイトへのアクセス（難易度表の取り込み: URL・文字数・時間・失敗）、プラグインの読み込みの失敗・処理の失敗（出どころ `plugins`）、プラグインが書いたもの（出どころはプラグインの名前） |
 
 ### データフォルダの変更
@@ -79,6 +80,7 @@ BeatLedger.exe --export-csv [出力先フォルダ] [--no-sync] [--no-rivals]
 | `PbHtmlMaskRivalNames` | true | HTML の画像でライバルの DJ NAME を隠す（画面のチェックとは別） |
 | `PbHtmlComments` | true | HTML の自己ベスト更新（とプレー履歴）に、プレーのコメントを出す |
 | `HtmlExportSides` | ["SP", "DP", "DB"] | HTML に書き出す部門（「HTMLエクスポート...」のウィンドウで最後に選んだもの。コマンドラインは読まず、`--sides` を省くと全部門） |
+| `HtmlAnalytics` | false | HTML 書き出しに閲覧数の計測のコード（`html-analytics.html`）を入れる（「HTMLエクスポート...」のウィンドウのチェック。コマンドラインは読まず、`--analytics-file` を省くと入れない） |
 | `HtmlExportPlays` | false | HTML にプレー履歴タブを書き出す（「HTMLエクスポート...」のウィンドウで最後に選んだもの。コマンドラインの `--plays` / `--no-plays` を省いたときも） |
 | `HtmlImageWidth` | 1920 | HTML のリザルト画像の幅（px。縮めるだけ、0 は撮ったまま）。変えても書き出し済みの画像はそのまま |
 | `HtmlImageQuality` | 90 | HTML のリザルト画像の JPEG の品質（1〜100。0 は撮ったままの大きさ・形式＝PNG は PNG のまま）。変えても書き出し済みの画像はそのまま |

@@ -3,7 +3,7 @@ namespace BeatLedger
     /// <summary>
     /// Folder and options of the HTML export (the プレー履歴 tab and its images, the size and quality of the images), with a rough size of
     /// what it writes (HtmlExport.EstimateSize), worked out again when an option or the folder changes, and the same export as a command
-    /// line. Short labels; the explanations are in the "!" marks (HelpMark: on the mouse, or a click)
+    /// line, and the analytics code put into index.html when checked. Short labels; the explanations are in the "!" marks (HelpMark: on the mouse, or a click)
     /// </summary>
     sealed class HtmlExportDialog : Form
     {
@@ -16,6 +16,13 @@ namespace BeatLedger
         readonly ComboBox imageFormat = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
         readonly List<ImageSettings> formats = new();
         readonly CheckBox refresh = new() { Text = "書き出し済みの画像も作り直す", AutoSize = true };
+        /// <summary>The analytics code (HtmlExport.AnalyticsPath) goes into index.html: only when checked and the code is filled in</summary>
+        readonly CheckBox analytics = new() { Text = "閲覧数の計測のコードを入れる", AutoSize = true };
+        readonly TextBox analyticsCode = new()
+        {
+            Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, WordWrap = true, Width = 460,
+            Font = new Font(FontFamily.GenericMonospace, 9f),
+        };
         /// <summary>The estimate: one row per item (name, value); a row is hidden when it doesn't apply</summary>
         readonly TableLayoutPanel estimate = new() { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill };
         readonly Label eData = new(), ePlays = new(), eImages = new(), eMore = new(), eTotal = new(), eFolder = new();
@@ -35,6 +42,9 @@ namespace BeatLedger
         public ImageSettings ImageFormat => formats[Math.Max(0, imageFormat.SelectedIndex)];
         /// <summary>Write the images already exported again with the settings (this export only, as --refresh-images)</summary>
         public bool Refresh => refresh.Checked;
+        public bool Analytics => analytics.Checked;
+        /// <summary>The code put into index.html (null when the check is off or the code is empty)</summary>
+        public string AnalyticsCode => analytics.Checked ? HtmlExport.NormalizeAnalytics(analyticsCode.Text) : null;
 
         public HtmlExportDialog(ScoreDatabase db, string playerId, ClientSettings settings)
         {
@@ -72,6 +82,11 @@ namespace BeatLedger
                 imageFormat.Items.Add($"client.json の値（{current}）");
             }
             imageFormat.SelectedIndex = formats.IndexOf(current);
+            analytics.Checked = settings.HtmlAnalytics;
+            try { analyticsCode.Text = File.Exists(HtmlExport.AnalyticsPath) ? File.ReadAllText(HtmlExport.AnalyticsPath).Replace("\r\n", "\n").Replace("\n", "\r\n") : ""; }
+            catch (IOException) { /* left empty */ }
+            catch (UnauthorizedAccessException) { /* left empty */ }
+            analyticsCode.Enabled = analytics.Checked;
 
             var browse = new Button { Text = "参照...", AutoSize = true };
             browse.Click += (_, _) =>
@@ -99,16 +114,22 @@ namespace BeatLedger
                     MessageBox.Show(this, "書き出す部門（SP・DP・DB）を1つ以上選んでください。", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     DialogResult = DialogResult.None;
                 }
+                else if (!CheckAnalytics() || !SaveAnalytics())
+                {
+                    DialogResult = DialogResult.None;
+                }
             };
             var copy = new Button { Text = "コピー", AutoSize = true };
             var schedule = new Button { Text = "タスクに登録...", AutoSize = true };
             schedule.Click += (_, _) =>
             {
+                if (!CheckAnalytics() || !SaveAnalytics()) { return; }
                 using var d = new ScheduledExportDialog(Exe, Arguments);
                 d.ShowDialog(this);
             };
             copy.Click += (_, _) =>
             {
+                if (!CheckAnalytics() || !SaveAnalytics()) { return; }
                 try { Clipboard.SetText(command.Text); copy.Text = "コピーしました"; }
                 catch (System.Runtime.InteropServices.ExternalException) { command.SelectAll(); command.Focus(); }
             };
@@ -152,6 +173,14 @@ namespace BeatLedger
                              "変えても書き出し済みの画像はそのままで、これから書く画像から変わります。")));
             layout.Controls.Add(Line(20, refresh,
                 new HelpMark("この回だけ、書き出し済みの画像も今の大きさ・画質で全部作り直します（時間がかかります）。")));
+            layout.Controls.Add(Line(0, analytics,
+                new HelpMark("ページを見た回数を、外部の計測サービスで数えるためのコードです。\n" +
+                             "サービスが示す HTML（<script ...>）を、下の欄にそのまま貼ります。\n" +
+                             "index.html の <head> に入ります。\n" +
+                             "見る人の閲覧の情報が、そのサービスに送られます。\n" +
+                             "Cookie を使わないサービス（Cloudflare Web Analytics など）がおすすめです。\n" +
+                             "タブの切り替えはページの読み直しではないので、数えないサービスもあります。")));
+            layout.Controls.Add(Line(20, analyticsCode));
 
             var box = new GroupBox { Text = "容量の目安（概算）", AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6), Margin = new Padding(0, 8, 0, 0) };
             foreach (var (name, value) in new[] { ("データ", eData), ("プレー履歴", ePlays), ("画像", eImages), ("", eMore), ("合計", eTotal), ("今のフォルダ", eFolder) })
@@ -186,11 +215,17 @@ namespace BeatLedger
             playImages.CheckedChanged += (_, _) => Changed();
             imageFormat.SelectedIndexChanged += (_, _) => Changed();
             refresh.CheckedChanged += (_, _) => ShowEstimate();
+            analytics.CheckedChanged += (_, _) => { analyticsCode.Enabled = analytics.Checked; ShowCommand(); copy.Text = "コピー"; };
+            analyticsCode.TextChanged += (_, _) => { ShowCommand(); copy.Text = "コピー"; };
             folder.TextChanged += (_, _) => { delay.Stop(); delay.Start(); ShowCommand(); copy.Text = "コピー"; };
             ShowCommand();
             delay.Tick += (_, _) => { delay.Stop(); ShowEstimate(); };
             /* Four lines of the font as scaled (the whole command of a long path shows) */
-            Load += (_, _) => command.Height = command.Font.Height * 4 + 8;
+            Load += (_, _) =>
+            {
+                command.Height = command.Font.Height * 4 + 8;
+                analyticsCode.Height = analyticsCode.Font.Height * 4 + 8;
+            };
             Shown += (_, _) => ShowEstimate();
             FormClosed += (_, _) => delay.Dispose();
         }
@@ -203,7 +238,41 @@ namespace BeatLedger
         string Arguments => $"--export-html {Quote(Folder)} --player {Names.FormatInfinitasId(playerId)} " +
             (Parts.Count > 0 ? $"--sides {string.Join(",", Parts).ToLowerInvariant()} " : "") +
             (Plays ? "--plays " + (PlayImages ? "--play-images" : "--no-play-images") : "--no-plays") +
-            (ImageFormat.Original ? " --image-original" : $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}");
+            (ImageFormat.Original ? " --image-original" : $" --image-width {ImageFormat.Width} --image-quality {ImageFormat.Quality}") +
+            (AnalyticsCode != null ? $" --analytics-file {Quote(HtmlExport.AnalyticsPath)}" : "");
+
+        /// <summary>With the check on, the code must be there and be HTML (says so and returns false otherwise)</summary>
+        bool CheckAnalytics()
+        {
+            if (!analytics.Checked) { return true; }
+            if (HtmlExport.AnalyticsError(analyticsCode.Text) is not string error) { return true; }
+            MessageBox.Show(this, error + "\n入れないときは「閲覧数の計測のコードを入れる」のチェックを外してください。", Text,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            analyticsCode.Focus();
+            return false;
+        }
+
+        /// <summary>
+        /// Writes the code to HtmlExport.AnalyticsPath (the file the command line names), when the check is on and the file differs.
+        /// With the check off the file is kept (the code is there when it is checked again)
+        /// </summary>
+        bool SaveAnalytics()
+        {
+            var code = AnalyticsCode;
+            if (code == null) { return true; }
+            try
+            {
+                var path = HtmlExport.AnalyticsPath;
+                var content = code + "\n";
+                if (!File.Exists(path) || File.ReadAllText(path) != content) { File.WriteAllText(path, content); }
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, $"計測のコードを保存できませんでした: {e.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+        }
 
         void ShowCommand() => command.Text = $"{Quote(Exe)} {Arguments}";
 
