@@ -213,7 +213,7 @@ namespace BeatLedger
         #region Analytics
         /// <summary>
         /// The analytics code of the export window (a page view counter such as Cloudflare Web Analytics: the HTML its service gives,
-        /// put before index.html's &lt;/head&gt; as it is). Kept in this file so that the window's command line can name it (--analytics-file)
+        /// put at the top of index.html's &lt;head&gt; as it is). Kept in this file so that the window's command line can name it (--analytics-file)
         /// </summary>
         public static string AnalyticsPath => AppPaths.Data("html-analytics.html");
 
@@ -233,15 +233,22 @@ namespace BeatLedger
             return null;
         }
 
-        /// <summary>The code put just before the first &lt;/head&gt; (after the {{...}} replacement, so the code is never read as a placeholder)</summary>
+        /// <summary>
+        /// The code put at the top of &lt;head&gt; (as Google Tag Manager asks), just after its &lt;meta charset&gt; (which must stay in
+        /// the first 1024 bytes); after the {{...}} replacement, so the code is never read as a placeholder
+        /// </summary>
         static string WithAnalytics(string index, string code)
         {
             var text = NormalizeAnalytics(code);
             if (text == null) { return index; }
-            int at = index.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
-            if (at < 0) { throw new InvalidOperationException("index.html に </head> がありません"); }
+            var m = HeadTop.Match(index);
+            if (!m.Success) { throw new InvalidOperationException("index.html に <head> がありません"); }
+            int at = m.Index + m.Length;
             return index[..at] + "<!-- analytics (HTML export option) -->\n" + text + "\n" + index[at..];
         }
+
+        /// <summary>&lt;head&gt; and the &lt;meta charset&gt; right after it, with its line end</summary>
+        static readonly Regex HeadTop = new(@"<head\b[^>]*>\n?(<meta\s+charset[^>]*>\n?)?", RegexOptions.IgnoreCase);
         #endregion
 
         /// <summary>The parts given, known ones only; every part when none is given</summary>
