@@ -11,7 +11,7 @@
 | `datafolder.txt` | データの保存先を別のフォルダにするときの指定（1行目にフォルダのパス。環境変数も使え、相対パスはこのファイルの場所から）。置き場所は exe の隣（持ち運び用のとき）か `%LOCALAPPDATA%\BeatLedger`。指定したフォルダが使えないとき（外付けのドライブが無いなど）は、画面なら既定のフォルダで起動するか聞き、コマンドラインは何もせずに終了コード 1 |
 | `client.json` | 接続先と画面の設定（2章） |
 | `beat-ledger.db` | SQLite。曲・譜面・自己ベスト・クリアレート・ライバル・プレー履歴・AC のスコア・フォルダ（スキーマは `ScoreDatabase.cs` の先頭） |
-| `screenshots/` | リザルト画像のキャッシュ（Reflux API Server から取ったもの） |
+| `screenshots/` | リザルト画像のキャッシュ（Reflux API Server から取ったもの。Reflux API Server の同じ画像と大きさが違えば取り直す。拡張子を変えたもの（PNG を JPEG に変換したなど）はそのまま使う） |
 | `music-alias.tsv` | AC の曲名の別名（同梱、exe の隣） |
 | `music-alias.user.tsv` | 自分で足した別名（データの保存先） |
 | `ac-different-charts.tsv` | AC比較で INF と AC で別の譜面として扱う譜面（同梱、exe の隣） |

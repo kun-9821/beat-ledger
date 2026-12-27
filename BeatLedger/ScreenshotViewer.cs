@@ -19,6 +19,8 @@ namespace BeatLedger
         public static ClientSettings Settings { get; set; }
         /// <summary>Keys the core has (refreshed by MainForm)</summary>
         public static HashSet<string> Available { get; private set; } = new();
+        /// <summary>The core's file of each key in Available (name and size), to tell when the local copy is out of date</summary>
+        static Dictionary<string, ScreenshotDto> coreFiles = new();
         static string Folder => Path.Combine(AppPaths.DataDirectory, "screenshots");
 
         public static string KeyOf(PlayRow r) => $"{r.Time.ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}_{r.SongId}_{r.Difficulty}";
@@ -37,6 +39,7 @@ namespace BeatLedger
         {
             var keys = list.Select(s => s.Key).ToHashSet();
             AvailableKnown = true;
+            coreFiles = list.GroupBy(s => s.Key).ToDictionary(g => g.Key, g => g.First());
             if (keys.SetEquals(Available)) { return false; }
             Available = keys;
             return true;
@@ -55,15 +58,31 @@ namespace BeatLedger
         {
             var key = KeyOf(r);
             var local = LocalFile(key);
-            if (local != null) { return local; }
+            if (local != null && !IsStale(key, local)) { return local; }
             var client = Client?.Invoke();
-            if (client == null) { return null; }
-            var (bytes, contentType) = await client.GetScreenshotAsync(key);
-            if (bytes == null) { return null; }
+            if (client == null) { return local; }
+            byte[] bytes; string contentType;
+            try { (bytes, contentType) = await client.GetScreenshotAsync(key); }
+            catch when (local != null) { return local; }
+            if (bytes == null) { return local; }
             Directory.CreateDirectory(Folder);
-            local = Path.Combine(Folder, key + (contentType == "image/jpeg" ? ".jpg" : ".png"));
-            await File.WriteAllBytesAsync(local, bytes);
-            return local;
+            var path = local ?? Path.Combine(Folder, key + (contentType == "image/jpeg" ? ".jpg" : ".png"));
+            /* Through a temporary file, so a failed write keeps the old copy */
+            var tmp = path + ".tmp";
+            await File.WriteAllBytesAsync(tmp, bytes);
+            File.Move(tmp, path, true);
+            return path;
+        }
+
+        /// <summary>
+        /// True when the core has the same file (same extension) with another size: it was changed on the game PC (recompressed,
+        /// taken again), so the copy is fetched again. A copy converted here (PNG -> JPEG) has another extension and is kept
+        /// </summary>
+        static bool IsStale(string key, string local)
+        {
+            if (!coreFiles.TryGetValue(key, out var f) || string.IsNullOrEmpty(f.File)) { return false; }
+            if (!string.Equals(Path.GetExtension(f.File), Path.GetExtension(local), StringComparison.OrdinalIgnoreCase)) { return false; }
+            return new FileInfo(local).Length != f.Size;
         }
 
         public static string LocalPathOf(PlayRow r) => LocalFile(KeyOf(r));
@@ -86,6 +105,7 @@ namespace BeatLedger
                 if (File.Exists(path)) { File.Delete(path); }
             }
             Available = new HashSet<string>(Available.Where(k => k != key));
+            coreFiles.Remove(key);
         }
 
         /// <summary>
