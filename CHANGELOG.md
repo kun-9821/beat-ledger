@@ -2,7 +2,7 @@
 
 版（`BeatLedger.csproj` の `<Version>`）ごとの主な変更です。日付はその版を出した日です。「必要な Reflux API Server」は、つなぐ Reflux API Server の版（古い版につなぐと、画面上部の状態欄に赤字で出ます）。0.6 以前は Reflux API Server を公開する前の版です。
 
-Reflux API Server（と Reflux API Manager）の変更履歴は、[reflux-api の Releases](https://github.com/kun-9821/reflux-api/releases) にあります。
+Reflux API Server（と Reflux API Manager）の変更履歴は、[reflux-api の CHANGELOG.md](https://github.com/kun-9821/reflux-api/blob/custom/CHANGELOG.md) にあります。
 
 ## 0.14 — 表示する列の設定
 
