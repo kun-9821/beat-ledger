@@ -415,6 +415,8 @@ namespace BeatLedger
                     var plan = DataFolderChange.Ask(this);
                     if (plan != null) { dataFolderPlan = plan; Close(); }
                 }),
+                new ToolStripSeparator(),
+                new ToolStripMenuItem("更新履歴（GitHub）(&U)", null, (_, _) => AboutDialog.Open(AboutDialog.ChangelogUrl)),
                 new ToolStripMenuItem("Beat Ledger について(&A)...", null, (_, _) => { using var d = new AboutDialog(Text); d.ShowDialog(this); }),
             });
 

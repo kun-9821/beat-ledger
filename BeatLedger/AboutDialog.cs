@@ -1,9 +1,11 @@
 namespace BeatLedger
 {
-    /// <summary>ヘルプ > Beat Ledger について: the version, the license, the GitHub link and the data folder (as the HTML export's ⓘ)</summary>
+    /// <summary>ヘルプ > Beat Ledger について: the version, the license, the GitHub links (repository, CHANGELOG) and the data folder (as the HTML export's ⓘ)</summary>
     sealed class AboutDialog : Form
     {
         const string RepositoryUrl = "https://github.com/kun-9821/beat-ledger";
+        /// <summary>The change history on GitHub (main: the released versions, as main is pushed at each release). Also ヘルプ > 更新履歴</summary>
+        public const string ChangelogUrl = RepositoryUrl + "/blob/main/CHANGELOG.md";
 
         public AboutDialog(string appTitle)
         {
@@ -27,6 +29,9 @@ namespace BeatLedger
             var link = new LinkLabel { Text = RepositoryUrl, AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
             link.LinkClicked += (_, _) => Open(RepositoryUrl);
             flow.Controls.Add(link);
+            var changelog = new LinkLabel { Text = "更新履歴（GitHub）", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+            changelog.LinkClicked += (_, _) => Open(ChangelogUrl);
+            flow.Controls.Add(changelog);
             var license = Path.Combine(AppContext.BaseDirectory, "LICENSE");
             if (File.Exists(license))
             {
@@ -43,7 +48,7 @@ namespace BeatLedger
             Controls.Add(flow);
         }
 
-        static void Open(string file, string args = null)
+        public static void Open(string file, string args = null)
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args ?? "") { UseShellExecute = true }); }
             catch { /* no browser or editor: nothing to do */ }
